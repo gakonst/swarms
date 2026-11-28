@@ -1,11 +1,12 @@
 import { readFileSync } from 'node:fs'
 import type * as Tree from '../../src/shared/Tree.ts'
 import type * as ConnectModule from '../../src/shared/Connect.ts'
+import type * as PinModule from './mh-pin.ts'
 import { applied, type Canary, load, mutant, type Outcome, pin, recorder, type Rng, rng } from './mh-kit.ts'
 
 export const limits = {
   chance: 0.5,
-  connect: { labels: 3, lockLeast: 5, queries: 3, snippets: 4, wordMost: 10 },
+  connect: { labels: 3, lockLeast: 5, queries: 3, sha: 7, snippets: 4, wordMost: 10 },
   id: 12,
   local: {
     delayMost: 3,
@@ -645,6 +646,32 @@ const handLines = [
   'cwd: shell.cwd',
 ]
 
+function pins(random: Rng, P: typeof PinModule, check: Check) {
+  const sha = hex(random, limits.connect.sha)
+  const other = sha.slice(1) + (sha.startsWith('a') ? 'b' : 'a')
+  const release = 'https://github.com/nanocodexyz/nanocode-ts/releases/download/build-' + sha + '/nanocode-ts-' + sha + '.tgz'
+  const dir = random.pick(['../rc', '/tmp/' + hex(random), '.', '../nanocode-ts/dist'])
+  const file = (build: string) => 'file:' + dir + '/nanocode-ts-' + build + '.tgz'
+  const lock = (pinned: string) =>
+    Array.from({ length: limits.connect.lockLeast + random.int(0, limits.short) }, () => '  nanocode-ts@' + pinned + ':').join('\n')
+  const judge = (ci: boolean, prerelease: boolean, pinned: string, locked = pinned) =>
+    P.problems({ ci, lock: lock(locked), old: undefined, pinned, prerelease, release }, limits.connect.lockLeast)
+  const fine = judge(false, true, file(sha))
+  if (fine.length) check.fail('prerelease accepts', file(sha) + ' for ' + release + ': ' + fine.join('; '))
+  for (const [pinned, locked] of [
+    [file(other), file(other)],
+    [file(sha), file(other)],
+    [file(other), file(sha)],
+  ] as const)
+    if (!judge(false, true, pinned, locked).length) check.fail('prerelease sha', pinned + ' locked as ' + locked + ' passed for ' + release)
+  for (const ci of [false, true]) {
+    if (!judge(ci, false, file(sha)).length) check.fail('strict refuses file', file(sha) + ' passed for ' + release + ' with ci=' + ci)
+    const strict = judge(ci, false, release)
+    if (strict.length) check.fail('strict accepts release', release + ' with ci=' + ci + ': ' + strict.join('; '))
+  }
+  if (!judge(true, true, file(sha)).length) check.fail('ci refuses file', file(sha) + ' passed under CI for ' + release)
+}
+
 async function connect(seed: string): Promise<Outcome> {
   const random = rng(seed, 'web_connect')
   const check = recorder()
@@ -665,18 +692,16 @@ async function connect(seed: string): Promise<Outcome> {
   try {
     const C = await load<typeof ConnectModule>('src/shared/Connect.ts')
     const api = await load<Api>('src/web/api.ts')
+    const P = await load<typeof PinModule>('test/dst/mh-pin.ts')
     applied()
     const manifest = JSON.parse(readFileSync('package.json', 'utf8')) as { dependencies: Record<string, string>; devDependencies: Record<string, string> }
     const lock = readFileSync('pnpm-lock.yaml', 'utf8')
-    check.same('release pinned', 'package.json nanocode-ts', manifest.dependencies['nanocode-ts'], C.release)
-    if (!/\/build-([a-f0-9]{7})\/nanocode-ts-\1\.tgz$/.test(C.release)) check.fail('release pinned', 'the release is not one immutable build: ' + C.release)
-    check.same('install', 'install command', C.install, 'npm install ' + C.release)
     const old = manifest.devDependencies['nanocode-ts-old']
-    const releases = (lock.match(/https:\/\/github\.com\/nanocodexyz\/nanocode-ts\/releases\/download\/[^\s(),}:]+/g) ?? []).filter(
-      (release) => release !== old,
-    )
-    if (releases.length < limits.connect.lockLeast) check.fail('release pinned', 'the lockfile names the release ' + releases.length + ' times')
-    check.same('release pinned', 'lockfile releases', [...new Set(releases)], [C.release])
+    const here = { ...P.mode(process.env), lock, old, pinned: manifest.dependencies['nanocode-ts'], release: C.release }
+    for (const problem of P.problems(here, limits.connect.lockLeast)) check.fail('release pinned', problem)
+    check.same('install', 'install command', C.install, 'npm install ' + C.release)
+    pins(random, P, check)
+    steps++
     const inputs = [
       { name: 'my-machine-3c1f', token: 'hand_demo_4f2a', url: 'https://gateway.test/v1/hands/attach' },
       ...Array.from({ length: random.int(1, limits.connect.snippets) }, () => ({
@@ -803,6 +828,24 @@ export const canaries: Canary[] = [
     'web_local',
   ),
   canary('web.connect.release', 'src/shared/Connect.ts', "export const release = '", "export const release = '#", 'release pinned', 'web_connect'),
+  canary(
+    'web.connect.prerelease',
+    'test/dst/mh-pin.ts',
+    'pins.prerelease && candidate?.[1] === sha ? pins.pinned',
+    'pins.prerelease && candidate?.[1] === sha && !pins.prerelease ? pins.pinned',
+    'prerelease accepts',
+    'web_connect',
+  ),
+  canary('web.connect.sha', 'test/dst/mh-pin.ts', 'candidate?.[1] === sha', '!!candidate', 'prerelease sha', 'web_connect'),
+  canary('web.connect.strict', 'test/dst/mh-pin.ts', 'const want = pins.prerelease && ', 'const want = ', 'strict refuses file', 'web_connect'),
+  canary(
+    'web.connect.ci',
+    'test/dst/mh-pin.ts',
+    'if (pins.prerelease && pins.ci)',
+    'if (pins.prerelease && pins.ci && !pins.ci)',
+    'ci refuses file',
+    'web_connect',
+  ),
   canary('web.connect.install', 'src/shared/Connect.ts', 'npm install ${release}', 'npm i ${release}', 'install', 'web_connect'),
   canary('web.connect.token', 'src/shared/Connect.ts', "  token: '${input.token}',", "  token: '${input.name}',", 'library snippet', 'web_connect'),
   canary('web.connect.cli', 'src/shared/Connect.ts', '--token ${input.token}', '--token ${input.name}', 'cli snippet', 'web_connect'),
