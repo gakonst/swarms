@@ -1,6 +1,6 @@
 export type Pins = { ci: boolean; lock: string; old: string | undefined; pinned: string | undefined; prerelease: boolean; release: string }
 
-const build = /\/build-([a-f0-9]{7})\/nanocode-ts-\1\.tgz$/
+const build = /^https:\/\/github\.com\/nanocodexyz\/nanocode-ts\/releases\/download\/build-([a-f0-9]{7})\/nanocode-ts-\1\.tgz$/
 
 const local = /^file:(?:.*\/)?nanocode-ts-([a-f0-9]{7})\.tgz$/
 

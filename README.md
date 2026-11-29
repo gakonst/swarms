@@ -25,4 +25,6 @@ scripts/check       # fmt, lint, typecheck, tidy, build + size, simulator: ends 
 pnpm dst --seed 7   # one simulator run; pnpm dst --canaries shows every mutant caught
 ```
 
+`SWARMS_DST_PRERELEASE=1 pnpm dst --job web_connect` accepts a `file:` pin of a nanocode-ts release candidate, `nanocode-ts-<sha7>.tgz` matching `Connect.release`, before its tag is published. Pin it by a relative path (`file:../rc/nanocode-ts-<sha7>.tgz`): pnpm writes an absolute one twice in the lockfile, and the check fails.
+
 [AGENTS.md](AGENTS.md) holds the rules.
