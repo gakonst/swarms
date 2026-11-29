@@ -80,7 +80,7 @@ function pin(random: Rng) {
   }
 }
 
-const mutants = { absent: false, checkpoint: false, dropped: false, field: false, lending: false, unconditional: false }
+const mutants = { absent: false, checkpoint: false, dropped: false, field: false, lending: false, order: false, unconditional: false }
 
 function mutant(key: keyof typeof mutants) {
   return () => {
@@ -431,6 +431,13 @@ async function builds(): Promise<Build[]> {
       const post = board.post.bind(board)
       board.post = (task, options) => post({ ...task, labels: { ...task.labels, v: '2' } }, options)
     }
+    if (mutants.order) {
+      const reversed = <T extends object>(task: T) => Object.fromEntries(Object.entries(task).reverse()) as T
+      const tasks = board.tasks.bind(board)
+      const held = board.held.bind(board)
+      board.tasks = async (at) => (await tasks(at)).map(reversed)
+      board.held = async (at) => (await held(at)).map(reversed)
+    }
     return board
   }
   return [
@@ -686,4 +693,5 @@ export const canaries: { flip: () => () => void; invariant: string; name: string
   { flip: mutant('dropped'), invariant: 'object dropped method', name: 'skew.dropped', scenario: 'skew', seeds: ['1'] },
   { flip: mutant('checkpoint'), invariant: 'opened', name: 'compat.checkpoint', scenario: 'compat', seeds: ['1', '2', '3'] },
   { flip: mutant('field'), invariant: 'log same', name: 'compat.field', scenario: 'compat', seeds: ['1', '2', '3'] },
+  { flip: mutant('order'), invariant: 'reopen same', name: 'compat.order', scenario: 'compat', seeds: ['1', '2', '3'] },
 ]

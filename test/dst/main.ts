@@ -184,7 +184,7 @@ async function canaryRun(list: Canary[], width: number) {
   await pool(list, width, async (canary) => {
     for (const seed of canary.seeds.slice(0, limits.canarySeeds)) {
       const outcome = await run(canary.job, seed, canary.name).catch(() => null)
-      const caught = outcome?.violations.find((one) => one.invariant === canary.invariant)
+      const caught = (outcome?.violations ?? []).find((one) => one.invariant === canary.invariant)
       if (caught) {
         process.stdout.write(
           'CAUGHT ' + canary.name + ' job=' + canary.job + ' seed=' + seed + ' ' + caught.invariant + ': ' + caught.detail.slice(0, 160) + '\n',
