@@ -1,15 +1,14 @@
-import { useState } from 'react'
-import type { Config, Steering } from '../shared/Api.ts'
+import { useEffect, useState } from 'react'
+import type { Config, OwnAi, Plan, Steering } from '../shared/Api.ts'
 import * as Drive from '../shared/Drive.ts'
 import * as Nickname from '../shared/Nickname.ts'
-import * as Setup from '../shared/Setup.ts'
 import type { Problem } from '../shared/ResearchBrief.ts'
 import * as Api from './api.ts'
 import { here, site } from './boot.ts'
 import { Box } from './Box.tsx'
 import { Card, fromProblem, pill } from './Card.tsx'
 import type { Target } from './Contribute.tsx'
-import { remember } from './hooks.ts'
+import { remember, useWallet } from './hooks.ts'
 import { launcher } from './launch.ts'
 import * as Names from './names.ts'
 import * as Pay from './pay.ts'
@@ -21,8 +20,9 @@ import * as Limits from '../shared/Limits.ts'
 
 const prefill = { amount: '5', note: '', token: undefined } as const
 
-function started(): Engine {
-  return here().searchParams.get('runs') === 'antigravity' ? 'antigravity' : 'credit'
+function asked(): Engine | undefined {
+  const runs = here().searchParams.get('runs')
+  return engines.find(([name]) => name === runs)?.[0]
 }
 
 function starter() {
@@ -42,38 +42,103 @@ async function named(input: Parameters<typeof Api.create>[0]) {
   })
 }
 
-type Engine = 'credit' | 'antigravity'
+type Engine = 'claude' | 'codex' | 'credit' | 'antigravity'
 
 const engines: readonly (readonly [Engine, string, string])[] = [
-  ['credit', "Riders' credit", 'Claude Fable 5.2, paid from what riders put in'],
-  ['antigravity', 'My Antigravity', 'Gemini on your own Antigravity plan, never on credit'],
+  ['claude', 'My Claude', 'Your Claude Pro or Max plan runs the agents.'],
+  ['codex', 'My ChatGPT', 'Your ChatGPT Plus or Pro plan runs the agents, on Codex.'],
+  ['credit', 'Credit', "Claude Fable 5.2, paid from what riders put in."],
+  ['antigravity', 'My Gemini', 'Gemini on your Antigravity plan.'],
 ]
 
-function Runs(props: { disabled?: boolean; engine: Engine; onPick: (engine: Engine) => void }) {
+const templates = { antigravity: 'antigravity', claude: 'frontier-anthropic', codex: 'frontier-openai' } as const
+
+function hosted(engine: Engine): engine is Plan & Engine {
+  return engine === 'claude' || engine === 'codex'
+}
+
+function useOwn() {
+  const wallet = useWallet()
+  const [read, setRead] = useState<OwnAi>()
+  useEffect(() => {
+    if (wallet.address) void Api.ownAi().then(setRead, () => {})
+  }, [wallet.address])
+  return read
+}
+
+function linked(read: OwnAi | undefined, engine: Engine) {
+  if (engine === 'credit') return true
+  return read?.plans[engine]?.state === 'authenticated'
+}
+
+function useEngine(read: OwnAi | undefined) {
+  const [picked, setPicked] = useState<Engine | undefined>(asked)
+  const mine = (['claude', 'codex'] as const).find((plan) => linked(read, plan))
+  return [picked ?? mine ?? 'credit', setPicked] as const
+}
+
+function waiting(read: OwnAi | undefined, engine: Engine) {
+  if (!read || linked(read, engine) || engine === 'antigravity') return undefined
+  return `Connect your ${Drive.planName(engine === 'credit' ? 'claude' : engine)} plan first`
+}
+
+function Runs(props: { disabled?: boolean; engine: Engine; onPick: (engine: Engine) => void; read: OwnAi | undefined }) {
+  const hint = engines.find(([name]) => name === props.engine)?.[2]
+  const off = !linked(props.read, props.engine)
   return (
-    <>
-      <div aria-label="Runs on" className="runs" role="radiogroup">
-        <p>Runs on</p>
-        {engines.map(([name, label, hint]) => (
-          <label data-on={props.engine === name} key={name}>
+    <div className="runs-on">
+      <div aria-label="Runs on" className="runs-chips" role="radiogroup">
+        {engines.map(([name, label]) => (
+          <label data-on={props.engine === name} data-linked={name !== 'credit' && linked(props.read, name)} key={name}>
             <input checked={props.engine === name} disabled={props.disabled} name="engine" onChange={() => props.onPick(name)} type="radio" value={name} />
-            <i aria-hidden="true" />
-            <span><b>{label}</b> <span>{hint}</span></span>
+            {label}
           </label>
         ))}
       </div>
-      {props.engine === 'antigravity' && (
-        <p className="runs-note">
-          {Setup.presets.antigravity.hint} Without the plan it waits. <Link to={Drive.ownAi}>{Drive.connect} →</Link>
-        </p>
-      )}
-    </>
+      <p className="runs-note">
+        {hint}
+        {props.engine !== 'credit' && (off ? <> <Link to={Drive.ownAi}>Connect it →</Link></> : ' Riders’ money pays only for machines and tools.')}
+      </p>
+    </div>
   )
 }
 
+function Steer(props: { disabled?: boolean; onPick: (steering: Steering) => void; steering: Steering }) {
+  return (
+    <details className="steer-more">
+      <summary>{props.steering === 'team' ? 'Steered by you and whoever you add' : 'Steered by every rider'}</summary>
+      <Steered disabled={!!props.disabled} onPick={props.onPick} steering={props.steering} />
+    </details>
+  )
+}
+
+const recall = `Read my recent prompts in ~/.claude/history.jsonl and ~/.codex/history.jsonl (whichever exist, the last few hundred lines). Find the 3 to 5 themes I keep coming back to. For each, propose one open problem a public swarm of AI agents could work on in the open: a benchmark, a proof, a faster tool or a dataset. Leave out names, secrets, code and anything private. Reply with one line per idea: the theme, then a link ${site()}/new?q= followed by a URL-encoded one-sentence goal.`
+
+function Recall() {
+  const [copied, setCopied] = useState(false)
+  const copy = () => void navigator.clipboard.writeText(recall).then(() => setCopied(true), () => setCopied(false))
+  return (
+    <p className="own-recall">
+      <button className="btn btn-medium" onClick={copy} type="button">{copied ? 'Copied ✓' : 'Copy prompt'}</button>
+      <span>Out of ideas? Paste it into Claude Code or Codex: it reads your own history and suggests swarms.</span>
+    </p>
+  )
+}
+
+async function host(engine: Engine, swarm: { id: string }) {
+  if (hosted(engine)) await Api.hostAi(swarm.id, true)
+}
+
 function useLaunch(slot: string, title: string, goal: string, problem: string | undefined, steering: Steering, nickname: string | undefined, engine: Engine) {
-  const [launch] = useState(() => launcher((input: Parameters<typeof Api.create>[0]) => named(input).then((swarm): Target => ({ id: swarm.id, ...(swarm.nickname ? { nickname: swarm.nickname } : {}) }))))
-  const input = { steering, goal: goal.trim(), title: title.trim(), ...(problem ? { problem } : {}), ...(nickname ? { nickname } : {}), ...(engine === 'antigravity' ? { template: 'antigravity' as const } : {}) }
+  const [launch] = useState(() =>
+    launcher((input: Parameters<typeof Api.create>[0]) =>
+      named(input).then(async (swarm): Promise<Target> => {
+        await host(input.template === 'frontier-openai' ? 'codex' : input.template === 'frontier-anthropic' ? 'claude' : 'credit', swarm)
+        return { id: swarm.id, ...(swarm.nickname ? { nickname: swarm.nickname } : {}) }
+      }),
+    ),
+  )
+  const input = { steering, goal: goal.trim(), title: title.trim(), ...(problem ? { problem } : {}), ...(nickname ? { nickname } : {}), ...(engine === 'credit' ? {} : { template: templates[engine] }) }
   return {
     busy: Pay.busy(Pay.useFlow(slot)),
     locked: !(input.title.length >= 1 && input.title.length <= Limits.Operations.titleChars && input.goal.length >= Limits.Operations.goalLeastChars),
@@ -108,7 +173,8 @@ function Seed(props: { config: Config | undefined; name: string | undefined; pro
   const problem = props.problem
   const [note, setNote] = useState('')
   const [steering, setSteering] = useState<Steering>('team')
-  const [engine, setEngine] = useState<Engine>(started)
+  const read = useOwn()
+  const [engine, setEngine] = useEngine(read)
   const id = `idea:${problem.id}`
   const launch = useLaunch(id, problem.title, problem.goal, problem.id, steering, props.name, engine)
   const backed = useCanBack()
@@ -130,14 +196,14 @@ function Seed(props: { config: Config | undefined; name: string | undefined; pro
             creates
             extra={
               <>
-                <Steered disabled={launch.busy} onPick={setSteering} steering={steering} />
-                <Runs disabled={launch.busy} engine={engine} onPick={setEngine} />
+                <Runs disabled={launch.busy} engine={engine} onPick={setEngine} read={read} />
+                <Steer disabled={launch.busy} onPick={setSteering} steering={steering} />
               </>
             }
             first
             focus={0}
             least="1"
-            locked={launch.locked}
+            locked={launch.locked || !!waiting(read, engine)}
             members={[]}
             note={note}
             onDone={() => undefined}
@@ -149,6 +215,7 @@ function Seed(props: { config: Config | undefined; name: string | undefined; pro
             shared={false}
             swarm={{ balance: '0', contributors: 0, id, remaining: '0', status: 'funding', title: problem.title, why: null }}
             target={launch.target}
+            wants={waiting(read, engine)}
           />
         </div>
       </div>
@@ -162,7 +229,8 @@ function Own(props: { config: Config | undefined; name: string | undefined }) {
   const [note, setNote] = useState('')
   const drafted = brief(question)
   const [steering, setSteering] = useState<Steering>('team')
-  const [engine, setEngine] = useState<Engine>(started)
+  const read = useOwn()
+  const [engine, setEngine] = useEngine(read)
   const launch = useLaunch('own', drafted.title, drafted.goal, undefined, steering, props.name, engine)
   const free = (list.data ? open(list.data.swarms) : problems).slice(0, Limits.WebNew.free)
 
@@ -174,20 +242,21 @@ function Own(props: { config: Config | undefined; name: string | undefined }) {
         <span className="sr-only">Your problem</span>
         <textarea autoFocus disabled={launch.busy} id="question" onChange={(event) => setQuestion(event.target.value)} placeholder="e.g. Find the cheapest way to make clean drinking water at home" rows={Limits.WebNew.rows} value={question} />
       </label>
+      <Recall />
       <div className="own-box">
         <Box
             config={props.config}
             creates
             extra={
               <>
-                <Steered disabled={launch.busy} onPick={setSteering} steering={steering} />
-                <Runs disabled={launch.busy} engine={engine} onPick={setEngine} />
+                <Runs disabled={launch.busy} engine={engine} onPick={setEngine} read={read} />
+                <Steer disabled={launch.busy} onPick={setSteering} steering={steering} />
               </>
             }
             first
             focus={0}
             least="1"
-            locked={launch.locked}
+            locked={launch.locked || !!waiting(read, engine)}
             members={[]}
             note={note}
             onDone={() => undefined}
@@ -200,7 +269,7 @@ function Own(props: { config: Config | undefined; name: string | undefined }) {
             shared={false}
             swarm={{ balance: '0', contributors: 0, id: 'own', remaining: '0', status: 'funding', title: drafted.title, why: null }}
             target={launch.target}
-            wants={question.trim() ? 'Say a little more first' : "Say what you're after first"}
+            wants={waiting(read, engine) ?? (question.trim() ? 'Say a little more first' : "Say what you're after first")}
           />
       </div>
       {free.length > 0 && (

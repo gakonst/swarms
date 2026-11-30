@@ -1987,3 +1987,18 @@ html {
   text-decoration: underline;
   cursor: pointer;
 }
+
+.own-lede { margin:6px 0 0; font-size:17px; line-height:1.4; color:var(--muted); }
+.own-main .own-plan { padding:6px 0; }
+.own-main .rider-title { font-size:22px; }
+.own-go { background:var(--fg); color:var(--bg); }
+.own-more { margin-top:var(--space-3, 16px); }
+.own-more summary { list-style:none; display:inline-flex; align-items:center; gap:6px; min-height:36px; font:13px var(--mono); color:var(--muted); cursor:pointer; }
+.own-more summary::-webkit-details-marker { display:none; }
+.own-more summary::after { content:'▾'; }
+.own-more[open] summary::after { content:'▴'; }
+.own-more summary:hover { color:var(--fg); }
+.own-fine { font-size:13px; }
+
+.own-main { margin-bottom:0; }
+.own-main + .own-more { margin-top:-8px; }
