@@ -83,7 +83,6 @@ export const Client = {
   flushMs: 250,
   generalPollMs: 20_000,
   idleMs: 1500,
-  idleSoonMs: 1,
   pingMs: 30_000,
   pongMs: 10_000,
   roomBackoffMostMs: 30_000,
@@ -1221,7 +1220,6 @@ export const WebApi = {
 
 export const WebApp = {
   nodePrefixChars: 3,
-  warmMs: 1500,
 } as const
 
 export const WebArt = {
