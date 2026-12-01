@@ -1,4 +1,5 @@
 import type * as StatusModule from '../../src/shared/Status.ts'
+import type * as PhaseModule from '../../src/worker/Phase.ts'
 import { applied, load, mutant } from './mh-kit.ts'
 import { checker, recorder, rng, type Checker, type Outcome } from './mi.ts'
 
@@ -12,6 +13,7 @@ async function status(seed: string): Promise<Outcome> {
   let checked = 0
   const a: Checker = checker(fail, () => void checked++)
   const Status = await load<typeof StatusModule>('src/shared/Status.ts')
+  const Phase = await load<typeof PhaseModule>('src/worker/Phase.ts')
   applied()
   a.as('a running swarm with money is working, and one out of money needs money even while a turn ends')
   {
@@ -30,6 +32,16 @@ async function status(seed: string): Promise<Outcome> {
     a.equal(Status.pill('Stuck'), 'Retrying')
     a.ok(!Status.live(stuck))
     a.equal(Status.word({ ...stuck, remaining: '0.010000' }), 'Needs money')
+  }
+  a.as('a swarm paused because its board stopped on items that made no progress says Stuck, not Starting')
+  {
+    const misses = random.int(1, 9)
+    const halted = { drive: { misses, question: 'What should it try instead?', why: 'stuck' as const }, why: 'idle' as const }
+    a.equal(Phase.halt(halted), 'stuck')
+    a.equal(Phase.halt({ why: 'idle' }), 'idle')
+    a.equal(Phase.halt({ drive: { why: 'met' }, why: 'idle' }), 'idle')
+    a.deepEqual(Status.standing({ ...swarm, why: Phase.halt(halted) }), { action: null, mood: 'stuck', word: 'Stuck' })
+    a.equal(Status.word({ ...swarm, remaining: '0.010000', why: 'stuck' }), 'Needs money')
   }
   a.as('a swarm paused for money while it still holds enough is stuck on refused payments')
   {
@@ -221,9 +233,28 @@ export const canaries: { flip: () => () => void; invariant: string; name: string
     seeds: ['1', '2', '3'],
   },
   {
-    flip: mutant('status.stuck', 'src/shared/Status.ts', "(swarm.status === 'running' && swarm.why === 'stuck')", '(false)'),
+    flip: mutant('status.stuck', 'src/shared/Status.ts', "swarm.why === 'provider' || swarm.why === 'stuck')", "swarm.why === 'provider')"),
     invariant: 'stuck is not working',
     name: 'status.stuck',
+    scenario: 'status',
+    seeds: ['1', '2', '3'],
+  },
+  {
+    flip: mutant(
+      'status.paused.stuck',
+      'src/shared/Status.ts',
+      "swarm.why === 'provider' || swarm.why === 'stuck')",
+      "swarm.why === 'provider' || (swarm.status === 'running' && swarm.why === 'stuck'))",
+    ),
+    invariant: 'a swarm paused because its board stopped on items that made no progress says Stuck, not Starting',
+    name: 'status.paused.stuck',
+    scenario: 'status',
+    seeds: ['1', '2', '3'],
+  },
+  {
+    flip: mutant('phase.halt.stuck', 'src/worker/Phase.ts', "return driven(pause)?.why === 'stuck' ? 'stuck' : pause.why", 'return pause.why'),
+    invariant: 'a swarm paused because its board stopped on items that made no progress says Stuck, not Starting',
+    name: 'phase.halt.stuck',
     scenario: 'status',
     seeds: ['1', '2', '3'],
   },

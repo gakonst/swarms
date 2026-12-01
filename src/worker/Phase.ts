@@ -156,7 +156,8 @@ export function outaged(pause: Pause | undefined): Outage | undefined {
 }
 
 export function halt(pause: Pause): Halt {
-  return outaged(pause) ? 'provider' : pause.why
+  if (outaged(pause)) return 'provider'
+  return driven(pause)?.why === 'stuck' ? 'stuck' : pause.why
 }
 
 export function driven(pause: Pause | undefined): Board.Halt | undefined {

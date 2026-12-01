@@ -32,5 +32,5 @@ Measured on main d21bb94 (nanocode-ts build-35273e2), 2026-12-01 11:00–12:00 P
 | E2B by default, Modal only for GPU | ⚪ | Not checked in code yet |
 | swarms.new serves the site | ✅ | `/` 200 on swarms.new |
 | Mobile: board and chat together, little text | ❌ | At 390 px chat and board are separate tabs, and the board card pinned in chat shows a long stuck report |
-| Shown balances and statuses match the ledger | ❌ | Solve P = NP shows "Starting" in the header while its board says "Stuck" with nothing in flight. $0.89 left matches the API (`remaining` 0.893156) |
+| Shown balances and statuses match the ledger | ✅ once deployed | Solve P = NP showed "Starting" while its board said "Stuck": a pause whose board halted as stuck reported `why: idle`. It now reports `why: stuck` and every page says Stuck (DST `status`, canaries `status.paused.stuck` and `phase.halt.stuck`). $0.89 left matches the API (`remaining` 0.893156) |
 | Payments: mock or real | real | Riders pay USDC on Tempo (chain 4217) through Tempo Wallet |

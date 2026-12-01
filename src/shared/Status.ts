@@ -152,8 +152,7 @@ export function standing(swarm: Stood): Standing {
   if (swarm.status === 'funding' && Number(swarm.balance) <= 0) return { action: 'Ride it to start it', mood: 'new', word: 'Not started' }
   if (!fueled(swarm) || swarm.why === 'unfunded' || (swarm.status === 'paused' && swarm.why === 'money' && starved(swarm.reason)))
     return { action: 'Ride it to keep it going', mood: 'money', word: 'Needs money' }
-  if (swarm.why === 'money' || swarm.why === 'provider' || (swarm.status === 'running' && swarm.why === 'stuck'))
-    return { action: null, mood: 'stuck', word: 'Stuck' }
+  if (swarm.why === 'money' || swarm.why === 'provider' || swarm.why === 'stuck') return { action: null, mood: 'stuck', word: 'Stuck' }
   if (swarm.status === 'running') return { action: null, mood: 'live', word: 'Working' }
   return { action: null, mood: 'live', word: 'Starting' }
 }

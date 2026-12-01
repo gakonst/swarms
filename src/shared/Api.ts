@@ -217,7 +217,7 @@ export type Waiting = 'tempo' | Provider
 
 export type Why = 'unfunded' | 'money' | 'provider' | 'costly' | 'rest' | 'idle' | 'stuck'
 
-export type Halt = Exclude<Why, 'stuck'>
+export type Halt = Why
 
 export type Lifecycle = { status: 'funding'; why: Halt | null } | { status: 'paused'; why: Halt } | { status: 'running'; why: 'stuck' | null }
 
