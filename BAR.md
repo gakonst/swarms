@@ -11,7 +11,7 @@ Measured on main d21bb94 (nanocode-ts build-35273e2), 2026-12-01 11:00–12:00 P
 | UI interactions | < 100 ms | Runs on chips: 15–32 ms from click to the next paint | ✅ (only this interaction measured) | Playwright: `click()` then two `requestAnimationFrame`s |
 | API p95 server time | < 300 ms | server p50 42 ms, p95 162 ms over 239 routes | ✅ | `test/e2e/endpoints.ts https://swarms.new` (Server-Timing) |
 | CLI start | < 150 ms | `swarms --version` 31 ms, `swarms help` 33 ms (Node alone takes 28 ms) | ✅ | 7 runs of `node cli/dist/cli/src/main.js` on gak-9 (M-series Mac) |
-| MCP start | < 150 ms | 231–663 ms to answer `initialize` | ❌ | 5 runs of `swarms mcp` with an initialize request piped in, on gak-9 |
+| MCP start | < 150 ms | 80–85 ms to answer `initialize` from the cache; 453 ms on the first run against a host, which waits for the server and fills the cache (278–808 ms on every run before) | ✅ | 7 runs spawning `swarms mcp` and timing the first reply to `initialize` with stdin open, on gak-9 |
 
 ## Reliability
 

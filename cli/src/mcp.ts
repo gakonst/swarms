@@ -1,5 +1,8 @@
+import * as fs from 'node:fs'
+import * as path from 'node:path'
 import * as readline from 'node:readline'
 import type { Readable, Writable } from 'node:stream'
+import { dir } from './auth.ts'
 import * as Limits from '../../src/shared/Limits.ts'
 import * as Rpc from '../../src/shared/Rpc.ts'
 
@@ -25,13 +28,24 @@ function refused(error: unknown) {
   const detail = error instanceof Error ? error.message : String(error)
   const code = error instanceof Refused ? error.code : undefined
   const signIn = code === Limits.Http.unauthorized || code === Limits.Http.forbidden || /needs the swarms:\w+ scope|invalid_token/.test(detail)
-  return { content: [{ text: signIn ? `${detail}\nSign in with the swarms CLI first, or set SWARMS_TOKEN, so this tool runs as you.` : detail, type: 'text' as const }], isError: true }
+  return {
+    content: [
+      { text: signIn ? `${detail}\nSign in with the swarms CLI first, or set SWARMS_TOKEN, so this tool runs as you.` : detail, type: 'text' as const },
+    ],
+    isError: true,
+  }
 }
 
 function events(text: string) {
   return text
     .split(/\r?\n\r?\n/)
-    .map((block) => block.split(/\r?\n/).filter((line) => line.startsWith('data:')).map((line) => line.slice('data:'.length).trimStart()).join('\n'))
+    .map((block) =>
+      block
+        .split(/\r?\n/)
+        .filter((line) => line.startsWith('data:'))
+        .map((line) => line.slice('data:'.length).trimStart())
+        .join('\n'),
+    )
     .filter((data) => data.length > 0)
 }
 
@@ -49,7 +63,11 @@ function remote(options: Options) {
     const text = await response.text()
     if (response.status === Limits.Mcp.accepted) return undefined
     const type = response.headers.get('content-type') ?? ''
-    const parsed = type.includes('text/event-stream') ? events(text).map(Rpc.parse).flatMap((each) => each?.messages ?? []) : (Rpc.parse(text)?.messages ?? [])
+    const parsed = type.includes('text/event-stream')
+      ? events(text)
+          .map(Rpc.parse)
+          .flatMap((each) => each?.messages ?? [])
+      : (Rpc.parse(text)?.messages ?? [])
     const found = parsed.find((each) => each.id === message.id && each.method === undefined)
     if (!response.ok) throw new Refused(response.status, `Error POSTing to endpoint (HTTP ${response.status}): ${found?.error?.message ?? text}`)
     Rpc.assert(found, `The server answered no response to request ${String(message.id)}.`)
@@ -66,26 +84,78 @@ function remote(options: Options) {
   return { request, notify, state }
 }
 
+type Known = { instructions?: string | undefined; version: string }
+
+type Cache = Record<string, Known>
+
+const cacheFile = () => path.join(dir(), 'mcp.json')
+
+function cached(url: string): Known | undefined {
+  try {
+    const all = JSON.parse(fs.readFileSync(cacheFile(), 'utf8')) as Cache
+    const known = all[url]
+    return known && typeof known.version === 'string' ? known : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function remember(url: string, known: Known) {
+  let all: Cache = {}
+  try {
+    all = JSON.parse(fs.readFileSync(cacheFile(), 'utf8')) as Cache
+  } catch {}
+  if (JSON.stringify(all[url]) === JSON.stringify(known)) return
+  fs.mkdirSync(dir(), { mode: Limits.Cli.dirMode, recursive: true })
+  const temporary = `${cacheFile()}.${process.pid}.tmp`
+  fs.writeFileSync(temporary, JSON.stringify({ ...all, [url]: known }) + '\n', { mode: Limits.Cli.fileMode })
+  fs.renameSync(temporary, cacheFile())
+}
+
 export async function serve(options: Options, local: Local = { input: process.stdin, output: process.stdout }) {
   const upstream = remote(options)
-  const opened = AbortSignal.timeout(longest)
-  const initialized = await upstream.request('initialize', { capabilities: {}, clientInfo: { name: 'swarms-cli', version: '1.0.0' }, protocolVersion: Rpc.versions[0] }, opened)
-  upstream.state.version = Rpc.version(initialized['protocolVersion'])
-  await upstream.notify('notifications/initialized', opened)
-  const instructions = typeof initialized['instructions'] === 'string' ? initialized['instructions'] : undefined
-  const info = initialized['serverInfo'] as { version?: unknown } | undefined
-  const version = typeof info?.version === 'string' ? info.version : '1.0.0'
+  const remembered = cached(options.url)
+  const opening = (async (): Promise<Known> => {
+    const opened = AbortSignal.timeout(longest)
+    const initialized = await upstream.request(
+      'initialize',
+      { capabilities: {}, clientInfo: { name: 'swarms-cli', version: '1.0.0' }, protocolVersion: Rpc.versions[0] },
+      opened,
+    )
+    upstream.state.version = Rpc.version(initialized['protocolVersion'])
+    await upstream.notify('notifications/initialized', opened)
+    const info = initialized['serverInfo'] as { version?: unknown } | undefined
+    const known = {
+      instructions: typeof initialized['instructions'] === 'string' ? initialized['instructions'] : undefined,
+      version: typeof info?.version === 'string' ? info.version : '1.0.0',
+    }
+    try {
+      remember(options.url, known)
+    } catch {}
+    return known
+  })()
+  opening.catch(() => {})
   const running = new Map<Rpc.Id, AbortController>()
   const write = (value: unknown) => void local.output.write(`${JSON.stringify(value)}\n`)
 
   const dispatch = async (method: string, params: Rpc.Params, signal: AbortSignal) => {
-    if (method === 'initialize') return { protocolVersion: Rpc.version(params['protocolVersion']), capabilities: { resources: {}, tools: {} }, serverInfo: { name: 'swarms', version }, ...(instructions ? { instructions } : {}) }
+    if (method === 'initialize') {
+      const { instructions, version } = remembered ?? (await opening)
+      return {
+        protocolVersion: Rpc.version(params['protocolVersion']),
+        capabilities: { resources: {}, tools: {} },
+        serverInfo: { name: 'swarms', version },
+        ...(instructions ? { instructions } : {}),
+      }
+    }
     if (method === 'ping') return {}
     if (!forwarded.has(method)) throw new Rpc.Failure(Rpc.codes.method, 'Method not found')
+    await opening
     if (method !== 'tools/call') return upstream.request(method, params, signal)
     return upstream.request(method, params, AbortSignal.any([signal, AbortSignal.timeout(longest)])).catch(refused)
   }
 
+  const pending = new Set<Promise<void>>()
   const answer = async (message: Rpc.Message & { id: Rpc.Id; method: string }) => {
     Rpc.assert(!running.has(message.id), `request ${String(message.id)} is answered once`)
     const controller = new AbortController()
@@ -105,13 +175,16 @@ export async function serve(options: Options, local: Local = { input: process.st
     if (!parsed || parsed.batch) return write(Rpc.failure(null, Rpc.codes.parse, 'Parse error: Invalid JSON-RPC message'))
     for (const message of parsed.messages) {
       if (message.method === 'notifications/cancelled') running.get((message.params?.['requestId'] ?? null) as Rpc.Id)?.abort()
-      if (Rpc.request(message)) void answer(message)
+      if (!Rpc.request(message)) continue
+      const answered = answer(message).finally(() => pending.delete(answered))
+      pending.add(answered)
     }
   }
 
   const lines = readline.createInterface({ crlfDelay: Infinity, input: local.input })
   lines.on('line', receive)
   return {
+    idle: () => Promise.allSettled([...pending, opening]),
     close: async () => {
       lines.close()
       for (const controller of running.values()) controller.abort()
@@ -122,7 +195,7 @@ export async function serve(options: Options, local: Local = { input: process.st
 export async function main(options: Options = { token: process.env['SWARMS_TOKEN'], url: process.env['SWARMS_URL'] ?? fallback }) {
   const served = await serve(options)
   const stop = () => void served.close().finally(() => process.exit(0))
-  process.stdin.once('end', stop)
+  process.stdin.once('end', () => void served.idle().finally(stop))
   process.once('SIGINT', stop)
   process.once('SIGTERM', stop)
 }

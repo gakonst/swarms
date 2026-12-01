@@ -8,7 +8,6 @@ cli/src/commands/hands.ts 1 pre-existing hand formatting
 cli/src/commands/swarms.ts 1 pre-existing hand formatting
 cli/src/commands/watch.ts 1 pre-existing hand formatting
 cli/src/context.ts 1 pre-existing hand formatting
-cli/src/mcp.ts 1 pre-existing hand formatting
 cli/src/run.ts 1 pre-existing hand formatting
 src/shared/Api.ts 1 pre-existing hand formatting
 src/shared/Boot.ts 1 pre-existing hand formatting
