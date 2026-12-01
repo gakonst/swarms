@@ -26,8 +26,10 @@ let ready: Awaited<ReturnType<typeof load>> | undefined
 
 async function load(config: Config) {
   verifyUrl = new URL(Site.at(config.auth), location.href).href
-  const [{ Accounts }, { dialog, siwe }] = await Promise.all([import('accounts'), import('accounts/plugins')])
-  return Accounts.create({ chain: config.chainId, fetch: primed, guest: true, plugins: [dialog(), siwe({ auth: Site.at(config.auth) })] })
+  const [{ Accounts }, { dialog, siwe }, internal] = await Promise.all([import('accounts'), import('accounts/plugins'), import.meta.env.SSR ? undefined : import('accounts/internal')])
+  const accounts = Accounts.create({ chain: config.chainId, fetch: primed, guest: true, plugins: [dialog(), siwe({ auth: Site.at(config.auth) })] })
+  internal?.Actions.dialog.preload(accounts.config)
+  return accounts
 }
 
 let guestInstance: ReturnType<typeof loadGuest> | undefined

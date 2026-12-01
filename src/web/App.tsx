@@ -85,12 +85,7 @@ function WalletButton(props: { config: Config | undefined }) {
   const out = !wallet.address
 
   useEffect(() => {
-    if (!props.config || !out) return
-    const config = props.config
-    const idle = window.requestIdleCallback ?? ((run: () => void) => window.setTimeout(run, Limits.Client.idleSoonMs))
-    const cancel = window.cancelIdleCallback ?? window.clearTimeout
-    const id = idle(() => Wallet.warm(config), { timeout: Limits.WebApp.warmMs })
-    return () => cancel(id)
+    if (props.config && out) Wallet.warm(props.config)
   }, [props.config, out])
 
   useEffect(() => {

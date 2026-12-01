@@ -6,6 +6,7 @@ import { fixture } from './api.ts'
 import * as Local from './local.ts'
 import { highlight, read } from './Markdown.tsx'
 import { preload } from './pages.ts'
+import * as Wallet from './wallet.ts'
 import '@pierre/words/styles.css'
 import './style.css'
 import './research.css'
@@ -48,6 +49,8 @@ const coding = route && /\/code\/?$/.test(path) ? import('./Code.tsx').then((mod
 const root = document.getElementById('root')!
 if (root.querySelector('[data-markdown="code-block"]')) void highlight()
 void read().catch(() => {})
+const config = globalThis.__SWARMS_BOOT__?.config
+if (config && !Wallet.snapshot().address) Wallet.warm(config)
 
 if (root.firstChild && globalThis.__SWARMS_BOOT__) void Promise.all([route, coding]).catch(() => {}).then(() => hydrateRoot(root, <App />, { onRecoverableError: (error) => console.warn('Hydration', error) }))
 else createRoot(root).render(<App />)
