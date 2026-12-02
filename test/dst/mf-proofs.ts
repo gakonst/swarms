@@ -339,7 +339,7 @@ async function verify(seed: string): Promise<Outcome> {
         refuse = random.chance(1 / L.asks / 2)
         const full = { ...ask, source, swarm, theorem: Verify.theorem(ask.nid) }
         const named = Verify.title(swarm, ask.nid, ask.sha, ask.claim)
-        const earlier = runs.find((run) => run.display_title === named && run.conclusion !== 'cancelled')
+        const earlier = runs.find((run) => run.display_title === named && (run.status !== 'completed' || run.conclusion === 'success'))
         const before = dispatched
         const got = await subject.request(env, full)
         const ok = Verify.reachable(source)
@@ -628,6 +628,34 @@ async function verify(seed: string): Promise<Outcome> {
     }
     if ((await Verify.hash('∃ φ : CNF, φ.Satisfiable ∧ φ.eval (majorityAssignment φ) = false')) !== 'ad8c569d9b3bda66')
       fail('verify statement', 'the frozen statement hash moved')
+    refuse = false
+    const retry = {
+      claim: 'proof' as const,
+      nid: hex(random, L.idHex),
+      sha: hex(random, L.shaHex),
+      source: 'https://gateway.test/p/0xabc/swarm-' + swarm + '/git/proofs.git',
+      statement: 'True',
+      swarm,
+    }
+    const first = await subject.request(env, { ...retry, theorem: Verify.theorem(retry.nid) })
+    const flaked = runs.at(-1)
+    if (!first.ok || !flaked) fail('verify rerun', 'the first request of ' + retry.nid + ' gave ' + JSON.stringify(first))
+    else {
+      flaked.status = 'completed'
+      flaked.conclusion = 'failure'
+      const before = dispatched
+      const again = await subject.request(env, { ...retry, theorem: Verify.theorem(retry.nid) })
+      if (!same(again, { ok: true, run: null }) || dispatched !== before + 1)
+        fail('verify rerun', 'a request after a failed run gave ' + JSON.stringify(again) + ' and dispatched ' + (dispatched - before))
+      const redone = runs.at(-1)!
+      redone.status = 'completed'
+      redone.conclusion = 'success'
+      redone.report = { ...reportFor(random, redone.inputs), axioms: undefined } as unknown as Verify.Report
+      redone.tail = ''
+      const read = await subject.read(env, hook(redone)).catch((error: unknown) => String(error))
+      if (typeof read === 'string' || !read) fail('verify shaped', 'a check record with no axioms gave ' + read)
+      else expectJudged(fail, 'verify shaped', read.outcome, { tail: '', url: redone.html_url, why: ['wrong shape'] }, 'run ' + redone.id + ' (shapeless)')
+    }
     return { steps, violations }
   } finally {
     Date.now = real.now
@@ -806,6 +834,13 @@ function allowing() {
   return () => void Verify.allowed.pop()
 }
 
+function verifyGuard(name: keyof typeof Verify.guards) {
+  return () => {
+    Verify.guards[name] = false
+    return () => void (Verify.guards[name] = true)
+  }
+}
+
 function moved() {
   const was = Verify.machine.out
   Verify.machine.out = '/work/elsewhere'
@@ -841,6 +876,8 @@ export const canaries: { flip: () => () => void; invariant: string; name: string
     seeds: ['1', '2', '3'],
   },
   { flip: moved, invariant: 'verify machine', name: 'mf.verify.machine', scenario: 'mf.verify', seeds: ['1', '2', '3'] },
+  { flip: verifyGuard('rerun'), invariant: 'verify rerun', name: 'mf.verify.rerun', scenario: 'mf.verify', seeds: ['1', '2', '3'] },
+  { flip: verifyGuard('shaped'), invariant: 'verify shaped', name: 'mf.verify.shaped', scenario: 'mf.verify', seeds: ['1', '2', '3'] },
   {
     flip: swap('create', async (env, swarm) => {
       const created = await Verify.create(env, swarm)

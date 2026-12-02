@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import * as Credit from '../shared/Credit.ts'
 import * as Site from '../shared/Site.ts'
 import type { Check } from '../shared/Tree.ts'
@@ -22,25 +23,29 @@ export type Named = { swarm: string; nid: string; sha: string; claim: Claim }
 
 export type Read = Named & { outcome: Outcome }
 
-export type Report = {
-  ok: boolean
-  swarm: string
-  problem: string
-  nid: string
-  claim: Claim
-  commit: string
-  theorem: string
-  statement: string
-  axioms: string[]
-  toolchain: string
-  mathlib: string
-  checker: string
-  command: string
-  exitCode: number
-  durationMs: number
-  contentHash: string
-  error: string | null
-}
+export const report = z.object({
+  axioms: z.array(z.string()),
+  checker: z.string(),
+  claim: z.enum(['proof', 'refutation']),
+  command: z.string(),
+  commit: z.string(),
+  contentHash: z.string(),
+  durationMs: z.number(),
+  error: z.string().nullable(),
+  exitCode: z.number(),
+  mathlib: z.string(),
+  nid: z.string(),
+  ok: z.boolean(),
+  problem: z.string(),
+  statement: z.string(),
+  swarm: z.string(),
+  theorem: z.string(),
+  toolchain: z.string(),
+})
+
+export type Report = z.infer<typeof report>
+
+export const guards = { rerun: true, shaped: true }
 
 type Run = {
   id: number
@@ -153,7 +158,7 @@ export async function request(env: Env, ask: Ask): Promise<{ ok: true; run: numb
   const invalid = valid(ask)
   if (invalid) return { detail: invalid, ok: false }
   const named = title(ask.swarm, ask.nid, ask.sha, ask.claim)
-  const earlier = (await runs(env)).find((run) => run.display_title === named && run.conclusion !== 'cancelled')
+  const earlier = (await runs(env)).find((run) => run.display_title === named && reusable(run))
   if (earlier) return { ok: true, run: earlier.id }
   const from = await source(env, ask)
   if (!from || !reachable(from)) return { detail: 'no public https source for the candidate commit', ok: false }
@@ -167,6 +172,11 @@ export async function request(env: Env, ask: Ask): Promise<{ ok: true; run: numb
   })
   if (!response.ok) return { detail: `GitHub refused the dispatch: ${response.status} ${(await response.text()).slice(0, Limits.Verify.refusalChars)}`, ok: false }
   return { ok: true, run: null }
+}
+
+function reusable(run: Run) {
+  if (!guards.rerun) return run.conclusion !== 'cancelled'
+  return run.status !== 'completed' || run.conclusion === 'success'
 }
 
 async function signed(secret: string, body: string, signature: string | null) {
@@ -226,17 +236,20 @@ async function outcome(env: Env, run: Run, named: Named): Promise<Outcome> {
   return judged(env, parse(text), named, { at: run.updated_at ? Date.parse(run.updated_at) : Date.now(), conclusion: run.conclusion, run: String(run.id), tail, url: run.html_url })
 }
 
-function parse(text: string): Report | null {
+function parse(text: string): unknown {
   try {
-    return JSON.parse(text) as Report
+    return JSON.parse(text) as unknown
   } catch {
     return null
   }
 }
 
-export function judged(env: Env, record: Report | null, named: Named, run: { at: number; conclusion: string | null; run: string; tail: string; url: string }): Outcome {
+export function judged(env: Env, raw: unknown, named: Named, run: { at: number; conclusion: string | null; run: string; tail: string; url: string }): Outcome {
   const why = (text: string) => ({ failed: `${text}${run.tail ? '\n\n' + run.tail.slice(-tailBytes) : ''}\n\n${run.url}` })
-  if (!record) return why('The check record is not JSON.')
+  if (raw === null) return why('The check record is not JSON.')
+  const shaped = guards.shaped ? report.safeParse(raw) : { data: raw as Report, success: true as const }
+  if (!shaped.success) return why('The check record has the wrong shape.')
+  const record = shaped.data
   if (record.swarm !== named.swarm || record.nid !== named.nid || record.commit !== named.sha || record.claim !== named.claim) return why('The check record is for another node, commit or claim.')
   if (record.theorem !== theorem(named.nid)) return why(`The check record names ${record.theorem}, not ${theorem(named.nid)}.`)
   if (!record.ok || record.exitCode !== 0 || run.conclusion !== 'success') return why(record.error ?? `The verifier run ended ${run.conclusion ?? 'without a conclusion'}.`)
