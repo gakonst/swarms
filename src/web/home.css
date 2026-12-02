@@ -1,5 +1,5 @@
 .home { flex:1; display:flex; flex-direction:column; min-height:0; width:100%; max-width:760px; margin:0 auto; }
-.home-top { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 16px; border-bottom:1px solid var(--line); }
+.home-top { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 16px 12px calc(var(--hub-inset, 0px) + 4px); border-bottom:1px solid var(--line); }
 .home-brand { display:inline-flex; align-items:center; gap:8px; font:var(--title); color:var(--fg); text-decoration:none; }
 .home-brand .dock-mark { width:22px; height:24px; }
 .home-top .dock-account { display:block; padding:0; border:0; }
@@ -48,7 +48,7 @@
 .home-send:disabled { background:var(--grey-300); cursor:default; }
 .home .username { padding:12px; border:1px solid var(--line); border-radius:12px; }
 @media (min-width: 900px) {
-  .home-top { padding:16px 24px; }
+  .home-top { display:none; }
   .home-talk { padding:24px 24px 8px; }
   .home-dock { padding:8px 24px 24px; }
 }

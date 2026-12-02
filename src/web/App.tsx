@@ -261,7 +261,7 @@ export function App() {
   return (
     <div className="app" data-shell={!bare.has(path) || undefined}>
       <main>
-        {bare.has(path) || path === '/' ? (
+        {bare.has(path) ? (
           content
         ) : (
           <Shell channel={swarm} config={config}>
