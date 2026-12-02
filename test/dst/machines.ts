@@ -404,7 +404,7 @@ async function run(seed: string): Promise<Outcome> {
       if (random.chance(0.3)) await pause(life)
     }
     await pause(life)
-    Run.close(store, n, make(random.chance(0.8) ? 'waiting' : 'paused', 0))
+    Run.write(store, make(random.chance(0.8) ? 'waiting' : 'paused', 0), Run.rev(Run.ending(store, n)))
   }
   const lives = new Set<Life>()
   let ids = 0

@@ -2299,7 +2299,7 @@ function providers() {
         run.pause.why === 'money' && run.pause.provider
           ? { ...run.pause, provider: { message: spendLimit, name: 'modal' as const, spent: true, tries: 1 } }
           : run.pause
-      w.swarm.set({ ...run, pause })
+      w.swarm.set({ ...run, pause }, Run.rev(run))
       state.report = { request_id: 'agt_1:1', status: 'completed' }
       const turns = state.prompts
       for (let ring = 0; ring < L.ringsMost && state.prompts === turns; ring++) {

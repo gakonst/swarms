@@ -105,7 +105,7 @@ const allowed: Record<Phase.State, readonly Phase.State[]> = {
   paused: ['paused', 'waiting'],
   starting: ['starting', 'working', 'waiting'],
   waiting: ['waiting', 'starting', 'paused'],
-  working: ['working', 'waiting', 'paused'],
+  working: ['working'],
 }
 
 const sentences = {
@@ -197,15 +197,7 @@ async function phase(seed: string): Promise<Outcome> {
     const from = random.pick(states)
     const to = random.pick(states)
     const legal = allowed[from].includes(to)
-    if (Phase.can(from, to) !== legal) fail('transition', from + ' -> ' + to + ' should be ' + (legal ? 'allowed' : 'refused'))
-    let threw = ''
-    try {
-      Phase.check(from, to)
-    } catch (error) {
-      threw = String(error)
-    }
-    if (legal ? threw !== '' : !threw.includes('cannot go from ' + from + ' to ' + to))
-      fail('transition', 'check ' + from + ' -> ' + to + ' threw ' + JSON.stringify(threw))
+    if (Run.can(from, to) !== legal) fail('transition', from + ' -> ' + to + ' should be ' + (legal ? 'allowed' : 'refused'))
     const at = random.int(0, 10) * Phase.rereadMs
     const run = make(random.pick(states), at)
     const woken = wokenSpec(run)

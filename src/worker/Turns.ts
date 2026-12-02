@@ -5,6 +5,7 @@ import type * as Board from '../shared/Drive.ts'
 import type { Hand, Note } from '../shared/Api.ts'
 import { redact } from '../shared/Trail.ts'
 import * as Answer from '../shared/Answer.ts'
+import * as Assert from '../shared/Assert.ts'
 import * as Memo from '../shared/Memo.ts'
 import * as Mention from '../shared/Mention.ts'
 import * as Setup from '../shared/Setup.ts'
@@ -137,7 +138,7 @@ export async function step(self: Swarm) {
       if (agent && run.turn) await Gateway.cancel(self.env, row.id, agent.id, run.turn).catch(() => undefined)
       return Follow.follow(self, row, await adopted(self, run))
     }
-    if (run.state !== 'paused') await hold(self, row, { why: 'idle' })
+    if (run.state !== 'paused') await hold(self, row, { why: 'idle' }, Run.rev(run))
     return Date.now() + heldMs
   }
   if (run.state === 'paused') {
@@ -168,7 +169,7 @@ async function adopted(self: Swarm, run: Turning): Promise<Turning> {
   if (!claimed.ok) return run
   leased(self, task, claimed.untilMs)
   const next = { ...run, claim: claimed.claim, task }
-  self.set(next)
+  self.set(next, Run.rev(run))
   return next
 }
 
@@ -312,7 +313,7 @@ export async function remodel(self: Swarm, row: Store.Row): Promise<Store.Row | 
 
 function held(self: Swarm, run: Phase.Run, taken: Taken) {
   if (!('untilMs' in taken)) return undefined
-  if (run.state === 'starting') self.set({ since: run.since, state: 'waiting', until: taken.untilMs })
+  if (run.state === 'starting') self.set({ since: run.since, state: 'waiting', until: taken.untilMs }, Run.rev(run))
   return taken.untilMs
 }
 
@@ -362,6 +363,7 @@ export async function advance(self: Swarm, found: Store.Row) {
             why: 'money',
           }
         : { why: 'unfunded' },
+      Run.rev(run),
     )
     return null
   }
@@ -412,13 +414,13 @@ export async function advance(self: Swarm, found: Store.Row) {
           told: again?.told ?? included.map((note) => [note.id, String(Memo.units(note.weight))]),
         }
   const prompt = start.prompt ?? text
-  await self.move(money.row, start)
+  const begun = await self.move(money.row, start, Run.rev(run))
   const credentials = money.row.ai ? Gateway.subject(money.row.ai) : planned && money.row.creator ? Gateway.subject(money.row.creator) : undefined
   const sent = await Gateway.prompt(self.env, row.id, agent.id, { ...(credentials ? { credentials } : {}), id: claim, prompt, steer: false })
   const stopped = !sent.ok && planned ? Drive.refused(self, { detail: sent.detail, now: Date.now(), status: sent.status }) : null
   if (stopped) {
-    await self.move(money.row, { sent: { id: claim, prompt, told: start.told }, since, state: 'waiting', until: Date.now() })
-    await hold(self, money.row, { drive: stopped, why: 'idle' })
+    const parked = await self.move(money.row, { sent: { id: claim, prompt, told: start.told }, since, state: 'waiting', until: Date.now() }, Run.rev(begun))
+    await hold(self, money.row, { drive: stopped, why: 'idle' }, Run.rev(parked))
     return null
   }
   if (!sent.ok && money.row.ai && sent.status === Limits.Http.invalid) {
@@ -430,7 +432,7 @@ export async function advance(self: Swarm, found: Store.Row) {
     if (sent.status < Limits.Http.failed) return fail(self, money.row, task, claim, 'The gateway did not take the next message for the agent.', sent.detail)
     failed(self, 'The gateway did not take the next message for the agent.', sent.detail)
     const until = Date.now() + Clock.retryMs
-    await self.move(money.row, { sent: { id: claim, prompt, told: start.told }, since, state: 'waiting', until })
+    const parked = await self.move(money.row, { sent: { id: claim, prompt, told: start.told }, since, state: 'waiting', until }, Run.rev(begun))
     const stall = Provider.stalled(self.kv.get<Provider.Stalled>('gateway'), sent.detail)
     if (!Provider.halted(stall)) {
       self.kv.put('gateway', stall)
@@ -438,12 +440,17 @@ export async function advance(self: Swarm, found: Store.Row) {
     }
     const tries = stall.tries + 1
     self.kv.put('gateway', { ...stall, count: 0, tries })
-    await hold(self, money.row, {
-      gateway: { message: stall.message, tries },
-      left: String(money.left),
-      wake: Date.now() + Provider.later(tries),
-      why: 'money',
-    })
+    await hold(
+      self,
+      money.row,
+      {
+        gateway: { message: stall.message, tries },
+        left: String(money.left),
+        wake: Date.now() + Provider.later(tries),
+        why: 'money',
+      },
+      Run.rev(parked),
+    )
     return null
   }
   self.kv.delete('gateway')
@@ -453,6 +460,7 @@ export async function advance(self: Swarm, found: Store.Row) {
   const until = Work.until(await self.board.renew(task, claim, leaseMs))
   if (until !== undefined) leased(self, task, until)
   await Money.cap(self, row, money.left / Hands.share, money.listed)
+  await heed(self, start.told)
   self.kv.put('agent', { ...(self.agent() ?? agent), briefed: true })
   const seeded = Session.read(sessions)
   if (seeded.kind === 'Seeding' && seeded.agent === agent.id)
@@ -465,7 +473,6 @@ export async function advance(self: Swarm, found: Store.Row) {
     String(money.row.spent),
     base,
   )
-  await heed(self, start.told)
   for (const note of notes.filter((found) => weights.get(found.id) === null))
     self.ctx.storage.sql.exec('UPDATE steered SET weight = ? WHERE note = ? AND weight IS NULL', String(Memo.units(note.weight)), note.id)
   self.touch()
@@ -483,6 +490,7 @@ export async function advance(self: Swarm, found: Store.Row) {
       turn,
       claim,
     },
+    Run.rev(begun),
     { rounds: n },
   )
   Relay.begin(self)
@@ -495,7 +503,7 @@ async function fail(self: Swarm, row: Store.Row, task: string, claim: string, er
   const run = self.run()
   failed(self, error, detail)
   const until = (await attempted(self, task, claim, { failed: `${error} ${detail}` })).due ?? Date.now()
-  await self.move(row, { since: Phase.since(run), state: 'waiting', until })
+  await self.move(row, { since: Phase.since(run), state: 'waiting', until }, Run.rev(run))
   return until
 }
 
@@ -511,11 +519,12 @@ function failed(self: Swarm, error: string, detail: string) {
 
 export function threw(self: Swarm, error: unknown) {
   const now = Date.now()
+  if (error instanceof Run.Refused && error.kind === 'Stale') return now + Clock.followMs
   console.error('A step of the swarm threw', String(error))
   failed(self, 'The swarm hit an error and will retry.', String(error))
   const run = self.run()
   const sent = Phase.sent(run)
-  if (run.state === 'starting') self.set({ ...(sent ? { sent } : {}), since: run.since, state: 'waiting', until: now + Clock.retryMs })
+  if (run.state === 'starting') self.set({ ...(sent ? { sent } : {}), since: run.since, state: 'waiting', until: now + Clock.retryMs }, Run.rev(run))
   return now + Clock.retryMs
 }
 
@@ -707,7 +716,7 @@ async function ending(self: Swarm, row: Store.Row, n: number): Promise<number | 
   })
 
   const closing = Run.ending(store, n)
-  const { attempts, balance, due, left, needs, provider, refused, remaining, short, sponsor } = facts()
+  const { due, provider, refused } = facts()
   const drive = Drive.ended(self, {
     creator: fresh.creator ? Mention.short(fresh.creator) : null,
     message,
@@ -722,21 +731,7 @@ async function ending(self: Swarm, row: Store.Row, n: number): Promise<number | 
   }
   if (status !== 'completed' && fresh.ai && aiRefused(message)) fresh = await unhost(self, fresh, message)
   if (refused) {
-    await hold(
-      self,
-      fresh,
-      {
-        balance,
-        left,
-        needs,
-        remaining,
-        wake: short ? null : Date.now() + (provider ? Provider.later(provider.tries) : wakeIn(attempts ?? 1, sponsor)),
-        why: 'money',
-        ...(sponsor ? { sponsor: true } : {}),
-        ...(provider ? { provider } : {}),
-      },
-      Run.rev(closing),
-    )
+    await hold(self, fresh, owed(facts(), Date.now()), Run.rev(closing))
     return null
   }
   const renewed =
@@ -744,17 +739,29 @@ async function ending(self: Swarm, row: Store.Row, n: number): Promise<number | 
     unusables(self) >= Limits.Session.failsToRotate &&
     rotate(self, `The agent's session failed ${Limits.Session.failsToRotate} turns in a row with restarts or host crashes and could not recover.`, message)
   const until = status === 'completed' ? Math.max(Date.now(), run.started + quickMs) : renewed ? Date.now() : (due ?? Date.now())
-  await self.move(fresh, { since: run.since, state: 'waiting', until }, {}, Run.rev(Run.ending(store, n)))
+  await self.move(fresh, { since: run.since, state: 'waiting', until }, Run.rev(closing))
   return until
 }
 
-async function probed(self: Swarm, row: Store.Row, run: Phase.Paused, down: Phase.Outage) {
+export function owed(facts: Run.Facts, now: number): Phase.Pause {
+  const { attempts, balance, left, needs, provider, remaining, short, sponsor } = facts
+  return {
+    balance,
+    left,
+    needs,
+    remaining,
+    wake: short ? null : now + (provider ? Provider.later(provider.tries) : wakeIn(attempts ?? 1, sponsor)),
+    why: 'money',
+    ...(provider ? { provider } : sponsor ? { sponsor: true } : {}),
+  }
+}
+
+async function probed(self: Swarm, row: Store.Row, run: Run.At<'paused'>, down: Phase.Outage) {
   const machine = down.name === 'gateway' ? undefined : { gpu: down.gpu === true, provider: down.name }
   const around = machine !== undefined && Provider.avoidable(machine)
   const target = machine?.provider === 'browserbase' || around ? undefined : machine?.provider
   const tried = target ? await Gateway.probe(self.env, row.id, target) : undefined
-  const now = self.run()
-  if (now.state !== 'paused' || now.at !== run.at) return null
+  if (Run.rev(self.run()) !== Run.rev(run)) return null
   const asked = target ? { gpu: machine?.gpu === true, provider: target } : undefined
   const still = tried && !tried.ok ? Provider.found('compute_create', 'HTTP ' + tried.status + ': ' + tried.detail, true, asked) : undefined
   if (!still) {
@@ -767,16 +774,19 @@ async function probed(self: Swarm, row: Store.Row, run: Phase.Paused, down: Phas
           ? Status.providers[down.name] + ' started a machine again, so the swarm goes back to work.'
           : 'Trying ' + Status.providers[down.name] + ' again.',
     )
-    self.set({ from: run.pause, since: null, state: 'waiting', until: Date.now() })
+    self.set({ from: run.pause, since: null, state: 'waiting', until: Date.now() }, Run.rev(run))
     return null
   }
   const tries = down.tries + 1
   const wake = Date.now() + Provider.later(tries)
-  self.set({
-    ...run,
-    pause: { ...run.pause, provider: { ...down, message: still.message, spent: still.spent || down.spent, tries }, wake } as Phase.Pause,
-    settled: Date.now(),
-  })
+  self.set(
+    {
+      ...run,
+      pause: { ...run.pause, provider: { ...down, message: still.message, spent: still.spent || down.spent, tries }, wake } as Phase.Pause,
+      settled: Date.now(),
+    },
+    Run.rev(run),
+  )
   return wake
 }
 
@@ -930,7 +940,8 @@ export async function sweep(self: Swarm, row: Store.Row, why = ', which was stil
   }
 }
 
-export async function hold(self: Swarm, row: Store.Row, pause: Phase.Pause, expect?: number) {
+export async function hold(self: Swarm, row: Store.Row, pause: Phase.Pause, expect: number) {
+  Assert.assert(Phase.single(pause), 'A money pause has one cause.', { pause })
   const run = self.run()
   if (run.state === 'paused' && Phase.same(run.pause, pause)) return
   const text = Phase.reason(pause)
@@ -951,7 +962,7 @@ export async function hold(self: Swarm, row: Store.Row, pause: Phase.Pause, expe
   if (alarm === null || alarm > Date.now() + settleMs) await self.ctx.storage.setAlarm(Date.now() + settleMs)
 }
 
-export async function settle(self: Swarm, row: Store.Row, run: Phase.Paused) {
+export async function settle(self: Swarm, row: Store.Row, run: Run.At<'paused'>) {
   const drive = Phase.driven(run.pause)
   if (drive) return driven(self, row, run, drive)
   const now = Date.now()
@@ -960,28 +971,33 @@ export async function settle(self: Swarm, row: Store.Row, run: Phase.Paused) {
   if (run.settled === undefined && now < run.at + calmMs && !(await quiet(self, row))) return now + Clock.minuteMs
   const money = await Money.refresh(self, row, { credit: true, hands: run.settled === undefined })
   const paused = self.run()
-  if (paused.state !== 'paused' || paused.at !== run.at) return null
+  if (paused.state !== 'paused' || Run.rev(paused) !== Run.rev(run)) return null
   if (guards.known && !money.known) return Date.now() + Clock.minuteMs
   const down = Phase.outaged(run.pause)
   if (down && money.left < Store.reserveOf(money.row)) {
-    await hold(self, row, {
-      balance: String(money.row.balance),
-      left: String(money.left),
-      needs: String(Store.reserveOf(money.row)),
-      remaining: String(BigInt(money.row.balance) - BigInt(money.row.spent)),
-      wake: null,
-      why: 'money',
-    })
+    await hold(
+      self,
+      row,
+      {
+        balance: String(money.row.balance),
+        left: String(money.left),
+        needs: String(Store.reserveOf(money.row)),
+        remaining: String(BigInt(money.row.balance) - BigInt(money.row.spent)),
+        wake: null,
+        why: 'money',
+      },
+      Run.rev(paused),
+    )
     return null
   }
   if (down && Phase.due(run, Date.now())) return probed(self, row, paused, down)
   if (
     Phase.resumes(run.pause, { balance: BigInt(money.row.balance), due: Phase.due(run, Date.now()), left: money.left, reserve: Store.reserveOf(money.row) })
   ) {
-    self.set({ from: run.pause, since: null, state: 'waiting', until: Date.now() })
+    self.set({ from: run.pause, since: null, state: 'waiting', until: Date.now() }, Run.rev(paused))
     return null
   }
-  self.set({ ...paused, settled: Date.now() })
+  self.set({ ...paused, settled: Date.now() }, Run.rev(paused))
   return Phase.waking(run, Date.now())
 }
 
@@ -994,28 +1010,28 @@ async function choose(self: Swarm, row: Store.Row, left: bigint): Promise<Machin
 
 async function halting(self: Swarm, row: Store.Row, run: Phase.Run, halt: Board.Halt) {
   const sent = Phase.sent(run)
-  if (run.state === 'starting') self.set({ ...(sent ? { sent } : {}), since: run.since, state: 'waiting', until: Date.now() })
-  await hold(self, row, { drive: halt, why: 'idle' })
+  const now = run.state === 'starting' ? self.set({ ...(sent ? { sent } : {}), since: run.since, state: 'waiting', until: Date.now() }, Run.rev(run)) : run
+  await hold(self, row, { drive: halt, why: 'idle' }, Run.rev(now))
   return null
 }
 
-async function driven(self: Swarm, row: Store.Row, run: Phase.Paused, halt: Board.Halt) {
+async function driven(self: Swarm, row: Store.Row, run: Run.At<'paused'>, halt: Board.Halt) {
   const now = Date.now()
   if (halt.why === 'limited' && now < halt.until) return halt.until
   if (halt.why !== 'limited' && halt.why !== 'revoked') {
-    self.set({ ...run, settled: now })
+    self.set({ ...run, settled: now }, Run.rev(run))
     return null
   }
   const plans = halt.why === 'revoked' ? await Drive.plans(self, row, true) : undefined
   const money = halt.why === 'revoked' ? await Money.refresh(self, row, { credit: true, hands: false }) : undefined
   const paused = self.run()
-  if (paused.state !== 'paused' || paused.at !== run.at) return null
+  if (Run.rev(paused) !== Run.rev(run) || paused.state !== 'paused') return null
   const resumed = Machine.resumes(halt, { funded: !!money && money.left >= Store.reserveOf(money.row), now: Date.now(), plans })
   if (!resumed) {
-    self.set({ ...paused, settled: Date.now() })
+    self.set({ ...paused, settled: Date.now() }, Run.rev(paused))
     return Machine.due(halt, Date.now())
   }
   Drive.resume(self, resumed)
-  self.set({ from: run.pause, since: null, state: 'waiting', until: Date.now() })
+  self.set({ from: run.pause, since: null, state: 'waiting', until: Date.now() }, Run.rev(paused))
   return null
 }

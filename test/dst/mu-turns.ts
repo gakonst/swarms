@@ -203,6 +203,126 @@ async function turns(seed: string): Promise<Outcome> {
       },
     ],
     [
+      'a pause written after its machine sweep is refused when another write moved the run during the sweep',
+      async (_t) => {
+        const Run = await import('../../src/worker/machines/Run.ts')
+        const kept = new Map<string, unknown>()
+        const kv = {
+          delete: (key: string) => kept.delete(key),
+          get: (key: string) => kept.get(key),
+          put: (key: string, value: unknown) => kept.set(key, value),
+        }
+        const store = Run.kv(kv as never)
+        Run.write(store, { since: 1, state: 'waiting', until: 0 }, 0)
+        let moved = false
+        const self = {
+          ctx: {
+            storage: { getAlarm: async () => null, setAlarm: async () => undefined, sql: { exec: () => ({ one: () => ({ n: 1 }), toArray: () => [] }) } },
+          },
+          env: {
+            GATEWAY: {
+              fetch: async () => {
+                if (!moved) Run.write(store, { since: 1, state: 'waiting', until: 5 }, Run.rev(Run.read(store)))
+                moved = true
+                return Response.json({ sandboxes: [] })
+              },
+            },
+            GATEWAY_URL: 'https://gateway.test',
+            SWARMS_GATEWAY_KEY: 'test',
+          },
+          kv,
+          last: () => 0,
+          run: () => Run.read(store),
+          set: (next: Phase.Run, expect: number) => Run.write(store, next, expect),
+        }
+        let refused = ''
+        try {
+          await Turns.hold(self as never, { id: 'abc123abc123' } as never, { failures: 3, why: 'rest' }, Run.rev(Run.read(store)))
+        } catch (error) {
+          refused = error instanceof Run.Refused ? error.kind : String(error)
+        }
+        a.ok(moved)
+        a.equal(refused, 'Stale')
+        a.deepEqual([Run.read(store).state, Run.rev(Run.read(store))], ['waiting', 2])
+      },
+    ],
+    [
+      'a money pause has one cause: an outage at the end of a turn never also waits on the fee sponsor, and hold refuses a pause with two',
+      async (_t) => {
+        const Phase = await import('../../src/worker/Phase.ts')
+        const now = Date.now()
+        const provider = { message: 'HTTP 402: spend limit', name: 'modal' as const, spent: true, tries: 1 }
+        const facts = { balance: '1', commits: [], left: '0', needs: '5', pushed: '', refused: true, short: false, spent: '0', sponsor: true }
+        const down = Turns.owed({ ...facts, provider }, now)
+        a.ok(Phase.single(down))
+        a.ok(down.why === 'money' && down.provider !== undefined && down.sponsor === undefined)
+        const sponsor = Turns.owed(facts, now)
+        a.ok(sponsor.why === 'money' && sponsor.sponsor === true && sponsor.provider === undefined)
+        let threw = ''
+        try {
+          await Turns.hold({} as never, {} as never, { left: '0', provider, sponsor: true, wake: null, why: 'money' }, 0)
+        } catch (error) {
+          threw = String(error)
+        }
+        a.match(threw, /one cause/)
+      },
+    ],
+    [
+      'a paused swarm funded while it reads its money keeps its reread due instead of writing the old read over it',
+      async (_t) => {
+        const Run = await import('../../src/worker/machines/Run.ts')
+        const now = Date.now()
+        const kept = new Map<string, unknown>()
+        const store = Run.kv({
+          delete: (key: string) => kept.delete(key),
+          get: (key: string) => kept.get(key),
+          put: (key: string, value: unknown) => kept.set(key, value),
+        } as never)
+        Run.write(store, { at: now - 3_600_000, pause: { left: '30000', wake: null, why: 'money' }, settled: now - 660_000, state: 'paused' }, 0)
+        let funded = false
+        const self = {
+          agent: () => undefined,
+          beacon: () => undefined,
+          env: {
+            DB: { prepare: () => ({ bind: () => ({ run: async () => ({}) }) }) },
+            GATEWAY: {
+              fetch: async (request: Request) => {
+                const path = new URL(request.url).pathname
+                const run = Run.read(store)
+                if (!funded && run.state === 'paused') Run.write(store, { at: run.at, pause: run.pause, state: 'paused' }, Run.rev(run))
+                funded = true
+                if (path === '/api/keys/backings') return Response.json({ backings: [], left: '0', spent: '0' })
+                if (path === '/api/keys/credit/deposits') return Response.json({ deposits: [] })
+                return Response.json(path === '/api/keys/credit' ? { deposited: '1', left: '0.03', spent: '0' } : { hands: [] })
+              },
+            },
+            GATEWAY_URL: 'https://gateway.test',
+            SWARMS_GATEWAY_KEY: 'test',
+          },
+          kv: { get: () => undefined, put: () => undefined },
+          remember: () => undefined,
+          run: () => Run.read(store),
+          set: (next: Phase.Run, expect: number) => Run.write(store, next, expect),
+        }
+        const row = {
+          balance: 10_000_000,
+          id: 'abc123abc123',
+          machines: 0,
+          pool_left: 30_000,
+          pool_spent: 0,
+          setup: null,
+          sponsor_left: 0,
+          sponsor_spent: 0,
+          spent: 0,
+        }
+        const read = Run.read(store)
+        a.equal(await Turns.settle(self as never, row as never, read as never), null)
+        a.ok(funded)
+        const after = Run.read(store)
+        a.ok(after.state === 'paused' && after.settled === undefined, 'the reread the money asked for was overwritten: ' + JSON.stringify(after))
+      },
+    ],
+    [
       "settledUsd reads the turn's settled spend from the gateway's turn report",
       async (_t) => {
         a.equal(Turns.settledUsd({ request_id: 'agt_1:10', spent_usd: 0.092138, status: 'completed' }), 92138n)
@@ -238,6 +358,42 @@ export const canaries: { flip: () => () => void; invariant: string; name: string
     ),
     invariant: "settledUsd reads the turn's settled spend from the gateway's turn report",
     name: 'turns.turns',
+    scenario: 'turns',
+    seeds: ['1', '2', '3'],
+  },
+  {
+    flip: mutant(
+      'turns.hold.fence',
+      'src/worker/Turns.ts',
+      "self.set({ at, pause, ...(pause.why === 'unfunded' ? { settled: at } : {}), state: 'paused' }, expect)",
+      "self.set({ at, pause, ...(pause.why === 'unfunded' ? { settled: at } : {}), state: 'paused' }, Run.rev(self.run()))",
+    ),
+    invariant: 'a pause written after its machine sweep is refused when another write moved the run during the sweep',
+    name: 'turns.hold.fence',
+    scenario: 'turns',
+    seeds: ['1', '2', '3'],
+  },
+  {
+    flip: mutant(
+      'turns.pause.single',
+      'src/worker/Turns.ts',
+      '...(provider ? { provider } : sponsor ? { sponsor: true } : {}),',
+      '...(provider ? { provider } : {}), ...(sponsor ? { sponsor: true } : {}),',
+    ),
+    invariant: 'a money pause has one cause: an outage at the end of a turn never also waits on the fee sponsor, and hold refuses a pause with two',
+    name: 'turns.pause.single',
+    scenario: 'turns',
+    seeds: ['1', '2', '3'],
+  },
+  {
+    flip: mutant(
+      'turns.settle.fence',
+      'src/worker/Turns.ts',
+      "if (paused.state !== 'paused' || Run.rev(paused) !== Run.rev(run)) return null",
+      "if (paused.state !== 'paused' || paused.at !== run.at) return null",
+    ),
+    invariant: 'a paused swarm funded while it reads its money keeps its reread due instead of writing the old read over it',
+    name: 'turns.settle.fence',
     scenario: 'turns',
     seeds: ['1', '2', '3'],
   },

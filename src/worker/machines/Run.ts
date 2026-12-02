@@ -39,6 +39,8 @@ export type Kind = Phase.State | 'ending'
 
 export type Stored = Phase.Run & { ending?: Ending | undefined; rev?: number | undefined; v?: number | undefined }
 
+export type At<S extends Phase.State> = Extract<Phase.Run, { state: S }> & { rev?: number | undefined; v?: number | undefined }
+
 export type Store = { get(): Stored | undefined; put(run: Stored): void }
 
 export const next: Record<Kind, readonly Kind[]> = {
@@ -77,10 +79,10 @@ export function rev(run: Stored) {
   return run.rev ?? 0
 }
 
-export function write(store: Store, run: Phase.Run | Stored, expect?: number): Stored {
+export function write(store: Store, run: Phase.Run | Stored, expect: number): Stored {
   const now = read(store)
   if (guards.legal && !can(kind(now), kind(run))) throw new Refused('Illegal', kind(now) + ' -> ' + kind(run))
-  if (guards.fence && expect !== undefined && rev(now) !== expect) throw new Refused('Stale', 'rev ' + rev(now) + ', expected ' + expect)
+  if (guards.fence && rev(now) !== expect) throw new Refused('Stale', 'rev ' + rev(now) + ', expected ' + expect)
   const { rev: _rev, v: _v, ...rest } = run as Stored
   const stored: Stored = { ...(rest as Stored), rev: rev(now) + 1, v: version }
   Assert.assert(stored.rev === rev(now) + 1 && stored.v === version, 'A run write moves its rev by one.', { from: rev(now), to: stored.rev })
@@ -95,7 +97,7 @@ export function end(store: Store, n: number, report: Report, unpaid?: Ending['un
   return write(store, { ...now, ending: { done: [], report, ...(unpaid && guards.unpaid ? { unpaid } : {}), ...(provider ? { provider } : {}) } }, rev(now))
 }
 
-export type Ended = Extract<Phase.Run, { state: 'working' }> & { ending: Ending; rev?: number | undefined; v?: number | undefined }
+export type Ended = At<'working'> & { ending: Ending }
 
 export function ending(store: Store, n: number): Ended {
   const now = read(store)
@@ -127,12 +129,6 @@ export async function step(store: Store, n: number, effect: Effect, work: () => 
   if (done(ending(store, n), effect)) return false
   mark(store, n, effect, facts ?? undefined)
   return true
-}
-
-export function close(store: Store, n: number, to: Phase.Run): Stored {
-  const now = ending(store, n)
-  if (to.state !== 'waiting' && to.state !== 'paused') throw new Refused('Illegal', 'ending -> ' + to.state)
-  return write(store, to, rev(now))
 }
 
 export function kv(storage: { delete(key: string): unknown; get<T>(key: string): T | undefined; put(key: string, value: unknown): void }): Store {

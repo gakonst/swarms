@@ -1,6 +1,25 @@
 import { DurableObject } from 'cloudflare:workers'
 import type { Address } from 'viem'
-import type { Artifact, Chatter, Code, Currency, Entry, Failure, Hand, Kind, Live, Note, Part, Pulse, Roster, Said, Snapshot, Steer, Update, Working } from '../shared/Api.ts'
+import type {
+  Artifact,
+  Chatter,
+  Code,
+  Currency,
+  Entry,
+  Failure,
+  Hand,
+  Kind,
+  Live,
+  Note,
+  Part,
+  Pulse,
+  Roster,
+  Said,
+  Snapshot,
+  Steer,
+  Update,
+  Working,
+} from '../shared/Api.ts'
 import { clip, redact } from '../shared/Trail.ts'
 import * as Answer from '../shared/Answer.ts'
 import * as Btw from '../shared/Btw.ts'
@@ -88,12 +107,51 @@ type Seen = { title: string; turn: number; version: number }
 
 export type Lead = { at?: number | undefined; briefed: boolean; cursor: number; id: string; instructed?: boolean; url: string }
 
-export type Turning = Extract<Phase.Run, { state: 'working' }>
+export type Turning = Run.At<'working'>
 
 const version = Limits.Swarm.version
 
-
-const dead = ['turn', 'started', 'since', 'paused', 'why', 'failures', 'wanted', 'checked', 'n', 'fresh', 'unreachable', 'url', 'persona', 'cursor', 'shelved', 'terms', 'left', 'expected', 'poolKey', 'poolAgent', 'poolChannel', 'poolSpent', 'round', 'resting', 'stuck', 'kicked', 'rechecked', 'retired', 'retiring', 'tallied', 'workers', 'refundAt', 'refunded', 'closing', 'returning', 'open', 'source', 'pledge', 'swept']
+const dead = [
+  'turn',
+  'started',
+  'since',
+  'paused',
+  'why',
+  'failures',
+  'wanted',
+  'checked',
+  'n',
+  'fresh',
+  'unreachable',
+  'url',
+  'persona',
+  'cursor',
+  'shelved',
+  'terms',
+  'left',
+  'expected',
+  'poolKey',
+  'poolAgent',
+  'poolChannel',
+  'poolSpent',
+  'round',
+  'resting',
+  'stuck',
+  'kicked',
+  'rechecked',
+  'retired',
+  'retiring',
+  'tallied',
+  'workers',
+  'refundAt',
+  'refunded',
+  'closing',
+  'returning',
+  'open',
+  'source',
+  'pledge',
+  'swept',
+]
 
 const gone = ['owed:', 'sent:', 'seen:', 'closing:', 'available:']
 
@@ -120,7 +178,13 @@ function migrate(storage: DurableObjectStorage, from: number) {
         const id = key.slice(prefix.length)
         if (!id.startsWith('pool') && !id.startsWith('hand:')) kv.delete(key)
       }
-    if (sql.exec<{ name: string }>('PRAGMA table_info(feed)').toArray().some((row) => row.name === 'round')) sql.exec('ALTER TABLE feed DROP COLUMN round')
+    if (
+      sql
+        .exec<{ name: string }>('PRAGMA table_info(feed)')
+        .toArray()
+        .some((row) => row.name === 'round')
+    )
+      sql.exec('ALTER TABLE feed DROP COLUMN round')
   }
   if (from < 2) {
     kv.delete('sponsored')
@@ -157,7 +221,14 @@ const columns = [
   ...Chat.columns,
 ] as const
 
-const indexes = ["CREATE INDEX IF NOT EXISTS turns_committed ON turns (n) WHERE commits != '[]'", 'CREATE INDEX IF NOT EXISTS feed_who ON feed (who)', `CREATE INDEX IF NOT EXISTS feed_machines ON feed (seq) WHERE ${Feed.machined}`, ...Runs.indexes, ...Chat.indexes, ...Drive.indexes]
+const indexes = [
+  "CREATE INDEX IF NOT EXISTS turns_committed ON turns (n) WHERE commits != '[]'",
+  'CREATE INDEX IF NOT EXISTS feed_who ON feed (who)',
+  `CREATE INDEX IF NOT EXISTS feed_machines ON feed (seq) WHERE ${Feed.machined}`,
+  ...Runs.indexes,
+  ...Chat.indexes,
+  ...Drive.indexes,
+]
 
 const healMs = Limits.Swarm.healMs
 
@@ -212,7 +283,12 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
   constructor(ctx: DurableObjectState, env: Cloudflare.Env) {
     super(ctx, env)
     const sql = ctx.storage.sql
-    const tables = new Set(sql.exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'").toArray().map((row) => row.name))
+    const tables = new Set(
+      sql
+        .exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'")
+        .toArray()
+        .map((row) => row.name),
+    )
     if (tables.has('rounds') && !tables.has('turns')) sql.exec('ALTER TABLE rounds RENAME TO turns')
     if (tables.has('researchers')) {
       for (const row of sql.exec<{ id: string; snapshot: string }>('SELECT id, snapshot FROM researchers').toArray())
@@ -227,7 +303,12 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     }
     for (const statement of schema) sql.exec(statement)
     for (const [table, column, statement] of columns)
-      if (!ctx.storage.sql.exec<{ name: string }>(`PRAGMA table_info(${table})`).toArray().some((row) => row.name === column))
+      if (
+        !ctx.storage.sql
+          .exec<{ name: string }>(`PRAGMA table_info(${table})`)
+          .toArray()
+          .some((row) => row.name === column)
+      )
         ctx.storage.sql.exec(statement)
     for (const statement of indexes) sql.exec(statement)
     const from = ctx.storage.kv.get<number>('v') ?? 0
@@ -281,7 +362,12 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
   }
 
   async found(id: string) {
-    return this.memo(`row:${id}`, id, () => Store.find(this.env, id), (row) => !!row)
+    return this.memo(
+      `row:${id}`,
+      id,
+      () => Store.find(this.env, id),
+      (row) => !!row,
+    )
   }
 
   remember(row: Store.Row) {
@@ -307,7 +393,11 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     const handle = (await Store.account(this.env, input.contributor)).handle
     const told = Payment.once(this.kv, 'told:' + input.kind + ':' + input.hash.toLowerCase(), () => {
       if (input.kind === 'noted') {
-        this.log('funds', `${Words.short(input.contributor)} put their ${Words.trim(input.amount)} ${Chain.symbol(input.token)} behind a note`, [input.note, input.hash].filter(Boolean).join('\n'))
+        this.log(
+          'funds',
+          `${Words.short(input.contributor)} put their ${Words.trim(input.amount)} ${Chain.symbol(input.token)} behind a note`,
+          [input.note, input.hash].filter(Boolean).join('\n'),
+        )
         Chat.announce(this, `${Mention.at(handle)} backed "${input.note ?? ''}" with $${Words.trim(input.amount)}.`)
         return
       }
@@ -353,13 +443,14 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     return Number(this.ctx.storage.sql.exec<{ n: number | null }>('SELECT MAX(n) AS n FROM turns').one().n ?? 0)
   }
 
-  set(run: Phase.Run, expect?: number) {
+  set(run: Phase.Run, expect: number) {
     return Run.write(Run.kv(this.kv), run, expect)
   }
 
-  async move(row: Store.Row, run: Phase.Run, fields: Store.Fields = {}, expect?: number) {
-    this.set(run, expect)
+  async move(row: Store.Row, run: Phase.Run, expect: number, fields: Store.Fields = {}) {
+    const stored = this.set(run, expect)
     await this.moved(row, fields)
+    return stored
   }
 
   async moved(row: Store.Row, fields: Store.Fields = {}) {
@@ -434,7 +525,13 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
   }
 
   pulsed(row: Store.Row): Pulse {
-    return { hands: this.kv.get<Hand[]>('hands') ?? [], reason: Store.reasoned(row, this.reason()), swarm: Store.summary(row), why: this.why(), working: this.working() }
+    return {
+      hands: this.kv.get<Hand[]>('hands') ?? [],
+      reason: Store.reasoned(row, this.reason()),
+      swarm: Store.summary(row),
+      why: this.why(),
+      working: this.working(),
+    }
   }
 
   reason(): string | null {
@@ -458,7 +555,7 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     const run = this.run()
     if (run.state === 'paused') {
       if (!Phase.wakes(run.pause, reason)) return
-      this.set({ from: run.pause, since: null, state: 'waiting', until: Date.now() })
+      this.set({ from: run.pause, since: null, state: 'waiting', until: Date.now() }, Run.rev(run))
     }
     if (run.state === 'paused' || run.state === 'waiting' || run.state === 'new') await this.ctx.storage.setAlarm(Date.now())
   }
@@ -468,7 +565,7 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     this.kv.put('id', swarm)
     this.cue('credit')
     const run = this.run()
-    if (run.state === 'paused' && run.settled !== undefined) this.set({ at: run.at, pause: run.pause, state: 'paused' })
+    if (run.state === 'paused' && run.settled !== undefined) this.set({ at: run.at, pause: run.pause, state: 'paused' }, Run.rev(run))
     if (run.state === 'paused' || run.state === 'waiting' || run.state === 'new') await this.ctx.storage.setAlarm(Date.now())
   }
 
@@ -513,7 +610,8 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
         if (row) await Turns.expose(this, row).catch((error: unknown) => console.error('Making the swarm data public failed', error))
       })
     await Feed.reindex(this)
-    if (id && now - (this.kv.get<number>('shelvedAt') ?? 0) > coverMs) await this.publish(id).catch((error: unknown) => console.error('Reading the artifacts failed', error))
+    if (id && now - (this.kv.get<number>('shelvedAt') ?? 0) > coverMs)
+      await this.publish(id).catch((error: unknown) => console.error('Reading the artifacts failed', error))
     const run = this.run()
     if (run.state === 'paused' ? !Phase.unread(run, now) : run.state === 'new' ? !id : now - (this.kv.get<number>('healed') ?? 0) < healMs) return
     const alarm = await this.ctx.storage.getAlarm()
@@ -540,13 +638,14 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     this.tend()
     const sql = this.ctx.storage.sql
     const limit = shape.feed ?? Limits.Swarm.feedDefault
-    const feed = limit > 0
-      ? sql
-          .exec<Record<string, SqlStorageValue>>('SELECT seq, at, kind, text, detail, who, event FROM feed ORDER BY seq DESC LIMIT ?', limit)
-          .toArray()
-          .reverse()
-          .map(Feed.entry)
-      : []
+    const feed =
+      limit > 0
+        ? sql
+            .exec<Record<string, SqlStorageValue>>('SELECT seq, at, kind, text, detail, who, event FROM feed ORDER BY seq DESC LIMIT ?', limit)
+            .toArray()
+            .reverse()
+            .map(Feed.entry)
+        : []
     const id = this.kv.get<string>('id')
     const repo = this.kv.get<string>('repo')
     const owner = this.kv.get<string>('owner')
@@ -556,7 +655,10 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     return {
       about: About.read(this),
       board: Drive.view(this),
-      code: id && repo && owner ? { app: Gateway.app(id), clone: `${this.env.GATEWAY_URL}/p/${owner}/${Gateway.app(id)}/git/${repo}.git`, name: repo, owner } : null,
+      code:
+        id && repo && owner
+          ? { app: Gateway.app(id), clone: `${this.env.GATEWAY_URL}/p/${owner}/${Gateway.app(id)}/git/${repo}.git`, name: repo, owner }
+          : null,
       failure: Follow.recalled(this),
       feed,
       hands: this.kv.get<Hand[]>('hands') ?? [],
@@ -568,7 +670,12 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
         .exec<{ ended_at: number; n: number }>('SELECT n, ended_at FROM turns WHERE ended_at IS NOT NULL ORDER BY n DESC LIMIT 20')
         .toArray()
         .map((row) => ({ endedAt: Number(row.ended_at), n: Number(row.n) })),
-      updates: shape.texts === false ? shown.map((update) => ({ ...update, text: '' })) : shape.excerpts ? shown.map((update) => ({ ...update, text: Answer.excerpt(update.text) })) : shown,
+      updates:
+        shape.texts === false
+          ? shown.map((update) => ({ ...update, text: '' }))
+          : shape.excerpts
+            ? shown.map((update) => ({ ...update, text: Answer.excerpt(update.text) }))
+            : shown,
       working: this.working(),
     }
   }
@@ -605,7 +712,13 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
 
   feed(
     after: number,
-    filter: { before?: number | undefined; kind?: Kind | undefined; kinds?: readonly Kind[] | undefined; limit?: number | undefined; who?: string | undefined } = {},
+    filter: {
+      before?: number | undefined
+      kind?: Kind | undefined
+      kinds?: readonly Kind[] | undefined
+      limit?: number | undefined
+      who?: string | undefined
+    } = {},
   ): Entry[] {
     const where = [
       'seq > ?',
@@ -655,17 +768,39 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     Runs.timed(this, seq, ms)
   }
 
-  async machineLogs(swarm: string, name: string, query: { before?: string | undefined; limit: number; sandbox?: string | undefined; stream?: string | undefined }) {
-    return Runs.logs(this, swarm, this.fleet().find((machine) => machine.name === name), name, query)
+  async machineLogs(
+    swarm: string,
+    name: string,
+    query: { before?: string | undefined; limit: number; sandbox?: string | undefined; stream?: string | undefined },
+  ) {
+    return Runs.logs(
+      this,
+      swarm,
+      this.fleet().find((machine) => machine.name === name),
+      name,
+      query,
+    )
   }
 
   async job(swarm: string, machine: string, seq: number) {
-    return Runs.job(this, swarm, this.fleet().find((found) => found.name === machine), machine, seq)
+    return Runs.job(
+      this,
+      swarm,
+      this.fleet().find((found) => found.name === machine),
+      machine,
+      seq,
+    )
   }
 
   page(
     after: number,
-    filter: { before?: number | undefined; kind?: Kind | undefined; kinds?: readonly Kind[] | undefined; limit?: number | undefined; who?: string | undefined } = {},
+    filter: {
+      before?: number | undefined
+      kind?: Kind | undefined
+      kinds?: readonly Kind[] | undefined
+      limit?: number | undefined
+      who?: string | undefined
+    } = {},
   ) {
     const last = this.ctx.storage.sql.exec<{ seq: number | null }>('SELECT MAX(seq) AS seq FROM feed').one().seq ?? 0
     return { entries: this.feed(after, filter), last: Number(last) }
@@ -687,7 +822,10 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
           ...terms,
           limit,
         ]
-    return this.ctx.storage.sql.exec<Record<string, SqlStorageValue>>(query, ...values).toArray().map(Feed.entry)
+    return this.ctx.storage.sql
+      .exec<Record<string, SqlStorageValue>>(query, ...values)
+      .toArray()
+      .map(Feed.entry)
   }
 
   traced(parent: string, name: string, args: unknown[]) {
@@ -767,7 +905,8 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     const id = this.kv.get<string>('id')
     const repo = this.kv.get<string>('repo') ?? name
     const graph = this.kv.get<Repo.Graph>('graph')
-    if (id && repo && Repo.stale(this, repo)) this.ctx.waitUntil(Repo.graph(this, id, repo).catch((error: unknown) => console.error('Reading the branches failed', error)))
+    if (id && repo && Repo.stale(this, repo))
+      this.ctx.waitUntil(Repo.graph(this, id, repo).catch((error: unknown) => console.error('Reading the branches failed', error)))
     return graph && graph.name === repo ? graph : null
   }
 
@@ -814,7 +953,11 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
       const seen = known[artifact.slug]
       const changed = !!seen && seen.version !== artifact.version && seen.turn !== turn
       if (!seen) {
-        this.log('status', `Published the artifact "${artifact.title}"`, [artifact.summary, `${Artifacts.base(swarm)}/${artifact.slug}/${artifact.entry}`].filter(Boolean).join('\n'))
+        this.log(
+          'status',
+          `Published the artifact "${artifact.title}"`,
+          [artifact.summary, `${Artifacts.base(swarm)}/${artifact.slug}/${artifact.entry}`].filter(Boolean).join('\n'),
+        )
         Chat.announce(this, `New artifact: ${artifact.title}${artifact.summary ? `, ${artifact.summary}` : ''}`, { slug: artifact.slug, title: artifact.title })
       }
       if (changed) this.log('status', `Updated the artifact "${artifact.title}" (version ${artifact.version})`, artifact.summary)
@@ -860,7 +1003,8 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     this.marked += 1
     this.kv.put('id', input.swarm)
     let steer: Steer | null = null
-    if (input.steer?.context) this.kv.put('collapse:' + input.steer.noteId, [...(this.kv.get<string[]>('collapse:' + input.steer.noteId) ?? []), input.steer.context])
+    if (input.steer?.context)
+      this.kv.put('collapse:' + input.steer.noteId, [...(this.kv.get<string[]>('collapse:' + input.steer.noteId) ?? []), input.steer.context])
     if (input.steer) {
       const sent = await this.steer(input.swarm, input.steer.noteId)
       const row = sent ? null : await this.found(input.swarm)
@@ -900,7 +1044,7 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
   async uncapped() {
     const run = this.run()
     if (run.state !== 'paused' || Phase.driven(run.pause)?.why !== 'capped') return
-    this.set({ from: run.pause, since: null, state: 'waiting', until: Date.now() })
+    this.set({ from: run.pause, since: null, state: 'waiting', until: Date.now() }, Run.rev(run))
     await this.ctx.storage.setAlarm(Date.now())
   }
 
@@ -931,7 +1075,13 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     const held = { ok: true as const, value: { agent, list: kept.list } }
     this.ctx.waitUntil(flight.catch(() => undefined))
     if (Date.now() - kept.at < Branching.keptMs) return held
-    return Promise.race([flight.then((listed) => (listed.ok ? listed : held), () => held), new Promise<typeof held>((resolve) => setTimeout(() => resolve(held), Branching.patienceMs))])
+    return Promise.race([
+      flight.then(
+        (listed) => (listed.ok ? listed : held),
+        () => held,
+      ),
+      new Promise<typeof held>((resolve) => setTimeout(() => resolve(held), Branching.patienceMs)),
+    ])
   }
 
   async direct(
@@ -940,7 +1090,8 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
   ): Promise<Gateway.Result<Gateway.Subagent | null>> {
     const agent = this.agent()?.id
     if (!agent) return { detail: 'The swarm has no agent yet: it starts once money arrives.', ok: false, status: Limits.Http.conflict }
-    if (agent !== input.agent) return { detail: "The swarm started a new agent since its branches were listed; list them again.", ok: false, status: Limits.Http.conflict }
+    if (agent !== input.agent)
+      return { detail: 'The swarm started a new agent since its branches were listed; list them again.', ok: false, status: Limits.Http.conflict }
     const set = input.usd === null ? undefined : await Branching.rebudget(this, swarm, agent, input.branch)
     if (set && !set.ok) return set
 
@@ -972,11 +1123,15 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
   async halt(swarm: string, input: { agent: string; branch: number; said: string }): Promise<Gateway.Result<Gateway.Subagent[]>> {
     const agent = this.agent()?.id
     if (!agent) return { detail: 'The swarm has no agent yet.', ok: false, status: Limits.Http.conflict }
-    if (agent !== input.agent) return { detail: "The swarm started a new agent since its branches were listed; list them again.", ok: false, status: Limits.Http.conflict }
+    if (agent !== input.agent)
+      return { detail: 'The swarm started a new agent since its branches were listed; list them again.', ok: false, status: Limits.Http.conflict }
     const closed = await Gateway.close(this.env, swarm, agent, input.branch)
     if (!closed.ok) return closed
     if (this.turn())
-      await Gateway.prompt(this.env, swarm, agent, { prompt: `${input.said} Backers stopped this branch: do not restart it, or give its work to another subagent, unless backers ask for it again.`, steer: true })
+      await Gateway.prompt(this.env, swarm, agent, {
+        prompt: `${input.said} Backers stopped this branch: do not restart it, or give its work to another subagent, unless backers ask for it again.`,
+        steer: true,
+      })
     this.log('status', input.said)
     Chat.announce(this, input.said)
     this.touch()
@@ -1007,15 +1162,26 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     const recent = (this.kv.get<number[]>(key) ?? []).filter((at) => at > now - Clock.hourMs)
     const oldest = recent[0]
     if (recent.length >= Btw.perHour && oldest !== undefined)
-      return { detail: `At most ${Btw.perHour} side questions an hour; the next one opens at ${Words.clock(oldest + Clock.hourMs)} UTC.`, ok: false, status: Limits.Http.tooMany }
+      return {
+        detail: `At most ${Btw.perHour} side questions an hour; the next one opens at ${Words.clock(oldest + Clock.hourMs)} UTC.`,
+        ok: false,
+        status: Limits.Http.tooMany,
+      }
     const everyone = (this.kv.get<number[]>('btw:*') ?? []).filter((at) => at > now - Clock.hourMs)
     const first = everyone[0]
     if (everyone.length >= Btw.perSwarmHour && first !== undefined)
-      return { detail: `This swarm answers at most ${Btw.perSwarmHour} side questions an hour, from everyone; the next one opens at ${Words.clock(first + Clock.hourMs)} UTC.`, ok: false, status: Limits.Http.tooMany }
+      return {
+        detail: `This swarm answers at most ${Btw.perSwarmHour} side questions an hour, from everyone; the next one opens at ${Words.clock(first + Clock.hourMs)} UTC.`,
+        ok: false,
+        status: Limits.Http.tooMany,
+      }
     this.kv.put(key, [...recent, now])
     this.kv.put('btw:*', [...everyone, now])
 
-    const answered = input.branch === undefined ? await Gateway.side(this.env, input.swarm, agent, input.prompt) : await Gateway.ask(this.env, input.swarm, agent, input.branch, input.prompt)
+    const answered =
+      input.branch === undefined
+        ? await Gateway.side(this.env, input.swarm, agent, input.prompt)
+        : await Gateway.ask(this.env, input.swarm, agent, input.branch, input.prompt)
     if (!answered.ok) {
       this.kv.put(key, recent)
       this.kv.put('btw:*', everyone)
@@ -1139,7 +1305,8 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     this.ctx.waitUntil(
       Riding.deltas(this, { after, limit: Limits.Swarm.deltasPage, nid: null })
         .then(async (backlog) => {
-          if (backlog.ok) for (const delta of backlog.value.deltas) await writer.write(encoder.encode('id: ' + delta.seq + '\ndata: ' + JSON.stringify(delta) + '\n\n'))
+          if (backlog.ok)
+            for (const delta of backlog.value.deltas) await writer.write(encoder.encode('id: ' + delta.seq + '\ndata: ' + JSON.stringify(delta) + '\n\n'))
           if (!request.signal.aborted) this.treeWatchers.add(writer)
         })
         .catch(drop),
@@ -1152,7 +1319,8 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     const asked = new URL(request.url).searchParams
     const watching = asked.get('watch') === '1'
     const watched = this.ctx.getWebSockets('watch').length
-    if (watching ? watched >= Chat.streamsMost : this.ctx.getWebSockets().length - watched >= Chat.socketsMost) return new Response('This room is full right now; read it over HTTP.', { status: Limits.Http.unavailable })
+    if (watching ? watched >= Chat.streamsMost : this.ctx.getWebSockets().length - watched >= Chat.socketsMost)
+      return new Response('This room is full right now; read it over HTTP.', { status: Limits.Http.unavailable })
     const [client, server] = Object.values(new WebSocketPair()) as [WebSocket, WebSocket]
     const listening = watching || asked.get('listen') === '1'
     this.ctx.acceptWebSocket(server, watching ? ['listen', 'watch'] : listening ? ['listen'] : [])

@@ -66,22 +66,6 @@ export type State = Run['state']
 
 export type Reason = 'money' | 'note'
 
-const next: Record<State, readonly State[]> = {
-  new: ['waiting', 'starting', 'paused'],
-  paused: ['paused', 'waiting'],
-  starting: ['starting', 'working', 'waiting'],
-  waiting: ['waiting', 'starting', 'paused'],
-  working: ['working', 'waiting', 'paused'],
-}
-
-export function can(from: State, to: State) {
-  return next[from].includes(to)
-}
-
-export function check(from: State, to: State) {
-  Assert.assert(can(from, to), `A swarm cannot go from ${from} to ${to}.`, { from, to })
-}
-
 const told = z.tuple([z.string(), z.string()])
 
 const pause = z.discriminatedUnion('why', [
@@ -177,6 +161,10 @@ export const maxPatienceMs = Limits.Phase.maxPatienceMs
 
 export function unread(run: Paused, now: number) {
   return run.settled === undefined || now - run.settled >= rereadMs || (due(run, now) && run.settled < woken(run))
+}
+
+export function single(pause: Pause) {
+  return pause.why !== 'money' || ((!pause.provider || !pause.gateway) && (!pause.sponsor || (!pause.provider && !pause.gateway)))
 }
 
 export function refused(pause: Pause) {
