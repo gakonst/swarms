@@ -5,6 +5,7 @@ import { here } from './boot.ts'
 import { mach, short, usd } from './format.ts'
 import { message, useWallet } from './hooks.ts'
 import { Alert, explain } from './Alert.tsx'
+import * as Amount from './amount.ts'
 import * as Pay from './pay.ts'
 import * as Wallet from './wallet.ts'
 import * as Limits from '../shared/Limits.ts'
@@ -26,7 +27,7 @@ function nearest(amount: string, marks: readonly number[]) {
 
 const preferred: readonly Currency[] = ['mach', 'ousd', 'usdce', 'pathusd']
 
-const smallest = '0.01'
+export { valid } from './amount.ts'
 
 export type Target = { id: string; nickname?: string | undefined; node?: string | undefined; parent?: string | undefined; title?: string | undefined }
 
@@ -51,12 +52,6 @@ export function choose(amount: string, balances: Partial<Record<Currency, bigint
   const need = needed(amount)
   const enough = preferred.find((token) => (balances[token] ?? 0n) >= need && (balances[token] ?? 0n) > 0n)
   return enough ?? preferred.reduce((best, token) => ((balances[token] ?? 0n) > (balances[best] ?? 0n) ? token : best))
-}
-
-export function valid(amount: string, minimum = smallest) {
-  const text = amount.trim()
-  if (!/^(\d+\.?\d{0,6}|\.\d{1,6})$/.test(text)) return false
-  return units(text) >= units(minimum)
 }
 
 const working = {
@@ -150,8 +145,8 @@ export function Fuel(props: {
   }, [props.config])
   const busy = Pay.busy(act)
   const token = picked ?? choose(amount, wallet.balances)
-  const floor = props.least ?? smallest
-  const ok = valid(amount, floor)
+  const floor = Amount.floor(props.least)
+  const ok = Amount.valid(amount, floor)
   const signed = !!wallet.session
   const ready = ok && !!props.config && !busy && !props.locked && !props.ended && act.at !== 'owed' && !funding
   const text = props.note.trim()
@@ -210,7 +205,7 @@ export function Fuel(props: {
         <input aria-label="Amount" aria-valuetext={dollars(String(marks[at]))} className="fuel-slide" disabled={busy} max={marks.length - 1} min={0} onChange={(event) => setAmount(String(marks[Number(event.target.value)]))} step={1} style={{ '--fill': `${(at / (marks.length - 1)) * Limits.Web.percent}%` } as CSSProperties} type="range" value={at} />
         <p className="fuel-ends"><span>{dollars(String(marks[0]))}</span><span>{dollars(String(marks[marks.length - 1]))}</span></p>
       </div>
-      {floor !== smallest && !ok && <p className="fuel-least" data-bad={amount.trim() !== ''}>At least {dollars(floor)}</p>}
+      {!ok && <p className="fuel-least" data-bad={amount.trim() !== ''}>At least {dollars(floor)}</p>}
       {props.extra}
       {!props.first && props.steers !== false && <input aria-label={props.ask ?? 'What should it try next?'} className="fuel-steer" disabled={busy} onChange={(event) => props.onNote(event.target.value)} placeholder={`${props.ask ?? 'What should it try next?'} (optional)`} ref={steer} value={props.note} />}
       <button aria-busy={busy || undefined} className="btn btn-high fuel-go" disabled={!ready} onClick={() => void submit()} type="button">

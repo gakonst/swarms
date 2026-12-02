@@ -1318,6 +1318,7 @@ export const WebCompose = {
 
 export const WebContribute = {
   caretEm: 0.4,
+  rideLeastUnits: 1_000_000n,
   stops: [1, 2, 3, 5, 8, 10, 15, 20, 25, 35, 50, 75, 100, 150, 250, 500],
 } as const
 
