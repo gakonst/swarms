@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import type { Config, Profile as Read } from '../shared/Api.ts'
 import * as Nickname from '../shared/Nickname.ts'
 import { short, usd } from './format.ts'
-import { message, usePoll, useWallet } from './hooks.ts'
+import { useAttempt, usePoll, useWallet } from './hooks.ts'
+import * as Attempt from './attempt.ts'
 import * as Api from './api.ts'
 import { Lost } from './Lost.tsx'
 import { Inline } from './Markdown.tsx'
@@ -106,7 +107,7 @@ export function Profile(props: { who: string }) {
 
 export function Me(props: { config: Config | undefined }) {
   const wallet = useWallet()
-  const [error, setError] = useState<string>()
+  const [signIn, run] = useAttempt()
   const address = wallet.address
   const name = wallet.account?.name
   useEffect(() => {
@@ -114,8 +115,8 @@ export function Me(props: { config: Config | undefined }) {
   }, [address, name])
   if (address || wallet.pending) return <section aria-busy="true" className="page lost"><span className="lost-orbit" aria-hidden="true"><i /><i /><i /></span></section>
   return (
-    <Lost title={error ?? 'Sign in to see your profile.'}>
-      <button className="lost-row" onClick={() => props.config && Wallet.signIn(props.config).catch((reason: unknown) => setError(message(reason)))} type="button">Sign in <span aria-hidden="true">→</span></button>
+    <Lost title={Attempt.error(signIn) ?? 'Sign in to see your profile.'}>
+      <button aria-busy={Attempt.busy(signIn) || undefined} className="lost-row" disabled={!props.config || Attempt.busy(signIn)} onClick={() => { const config = props.config; if (config) void run(() => Wallet.signIn(config)) }} type="button">{Attempt.busy(signIn) ? 'Signing in…' : <>Sign in <span aria-hidden="true">→</span></>}</button>
     </Lost>
   )
 }
