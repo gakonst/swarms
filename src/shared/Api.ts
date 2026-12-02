@@ -362,6 +362,8 @@ export type Room = { items?: Item[]; me: Me | null; members: Member[]; messages:
 
 export type Posted = { me: Me; message: Said }
 
+export type Thought = { ideas: { goal: string; title: string }[]; matches: string[]; reply: string }
+
 export type Part = 'artifacts' | 'branches' | 'code' | 'detail' | 'feed' | 'hands' | 'members' | 'roster'
 
 export type Pulse = { cause?: Cause | null; hands: Hand[]; reason: string | null; swarm: Summary; working: Working | null }

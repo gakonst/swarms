@@ -405,6 +405,11 @@ const schemas = {
     next: { description: 'The newest message id; pass it as after to read what comes next.', type: 'integer' },
   }),
   Shouted: object({ message: ref('Said'), name: string }),
+  Thought: object({
+    ideas: { description: 'New swarms worth starting for the ask.', items: object({ goal: string, title: string }), type: 'array' },
+    matches: { description: 'Ids of open swarms already on it, best first.', items: string, type: 'array' },
+    reply: string,
+  }),
   Exchange: object({ answer: string, question: string }),
   Seat: object({ address: string, handle: string, left: string, limit: nullable(string), role: string, spent: string }),
   Roster: object({ admins: { items: string, type: 'array' }, memberBudget: nullable(string), seats: { items: ref('Seat'), type: 'array' }, steering: string, team: nullable(string) }),
@@ -991,6 +996,16 @@ export function document(origin: string) {
           requestBody: { content: { 'application/json': { schema: input(Operations.schema.shout) } }, required: true },
           responses: { ...ok(ref('Shouted'), 'The message and the name it went out under.', '201'), ...failures(badRequest, unauthorized, forbidden, tooMany) },
           summary: 'Post to #general',
+        },
+      },
+      '/v1/ideas': {
+        post: {
+          description:
+            'Asks Swarms what to solve: a model reads the text and the open swarms, and answers in a line, with the open swarms already on it and up to three new swarms worth starting. Signed in or not; at most 12 asks an hour for each person.',
+          operationId: 'postIdeas',
+          requestBody: { content: { 'application/json': { schema: input(Operations.schema.ideas) } }, required: true },
+          responses: { ...ok(ref('Thought'), 'The answer.'), ...failures(badRequest, tooMany, badGateway) },
+          summary: 'Ask for ideas',
         },
       },
       '/v1/general/chat/live': {

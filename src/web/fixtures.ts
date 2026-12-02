@@ -1,6 +1,7 @@
 import * as Answer from '../shared/Answer.ts'
 import * as Shelf from '../shared/Artifact.ts'
-import type { Account, Artifact, Branch, Branches, Code, Chatter, Config, Contributed, Contribution, Currency, Detail, Entry, Form, Hall, Heard, Kind, Lent, OwnAi, Plan, Live as LiveEvent, Lobby, Me, Member, NodeRun, NodeSteer, NodeUpdates, NodeView, Note, Part, Posted, Profile, ProgressView, ProofsView, Proposed, Pulse, Reacted, Reaction, Replied, Replies, Room, Roster, Said, Shouted, Status, Steering, Suggested, Suggestion, Summary, Token, TreeView, Update, Way, Why } from '../shared/Api.ts'
+import type { Account, Artifact, Branch, Branches, Code, Chatter, Config, Contributed, Contribution, Currency, Detail, Entry, Form, Hall, Heard, Kind, Lent, OwnAi, Plan, Live as LiveEvent, Lobby, Me, Member, NodeRun, NodeSteer, NodeUpdates, NodeView, Note, Part, Posted, Profile, ProgressView, ProofsView, Proposed, Pulse, Reacted, Reaction, Replied, Replies, Room, Roster, Said, Shouted, Status, Steering, Suggested, Suggestion, Summary, Thought, Token, TreeView, Update, Way, Why } from '../shared/Api.ts'
+import * as Ask from '../shared/Ask.ts'
 import * as Drive from '../shared/Drive.ts'
 import { decimal, units } from '../shared/Memo.ts'
 import * as Limits from '../shared/Limits.ts'
@@ -2106,6 +2107,16 @@ const hallListeners = new Set<(event: Heard | { type: 'open' | 'closed' }) => vo
 export async function general(query: { after?: number; before?: number }): Promise<Hall> {
   const messages = query.before ? hallSaid.filter((item) => item.id < (query.before ?? 0)) : hallSaid.filter((item) => item.id > (query.after ?? 0))
   return delay(Limits.Fixture.readMs, { messages, names: Object.fromEntries(hallSaid.flatMap((item) => (item.author ? [[item.author, called(item.author)]] : []))), next: messages.at(-1)?.id ?? query.after ?? 0 })
+}
+
+export async function ideas(text: string): Promise<Thought> {
+  const listing = await swarms()
+  const ask = Ask.parse(text)
+  const topic = ask.kind === 'ideas' ? ask.topic : text
+  const found = Ask.matches(listing, topic)
+  const fresh = Ask.ideas(listing, ask.topic).map((problem) => ({ goal: problem.goal, title: problem.title }))
+  const reply = found.length ? 'A swarm is already on this, and here are a few more worth starting.' : 'No swarm is on this yet. Here are a few worth starting.'
+  return delay(Limits.Fixture.askMs, { ideas: fresh, matches: found.map((swarm) => swarm.id), reply })
 }
 
 export async function shout(text: string, who: `0x${string}` | undefined): Promise<Shouted> {

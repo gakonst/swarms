@@ -52,3 +52,11 @@
   .home-talk { padding:24px 24px 8px; }
   .home-dock { padding:8px 24px 24px; }
 }
+.home-ideas { display:grid; gap:8px; }
+.home-idea { display:grid; gap:2px; width:100%; padding:10px 12px; border:1px solid var(--edge); border-radius:12px; background:var(--bg); font:var(--body); color:var(--fg); text-align:left; cursor:pointer; overflow-wrap:anywhere; }
+.home-idea:hover { background:var(--wash); }
+.home-idea b { font-weight:400; }
+.home-idea span { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; font:var(--meta); color:var(--muted); }
+.home-thinking { animation:home-pulse 1.2s ease-in-out infinite alternate; }
+@keyframes home-pulse { from { opacity:.45; } to { opacity:1; } }
+@media (prefers-reduced-motion:reduce) { .home-thinking { animation:none; } }

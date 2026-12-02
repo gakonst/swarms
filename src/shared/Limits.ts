@@ -29,6 +29,21 @@ export const Branching = {
   settleLeaseMs: 60_000,
 } as const
 
+export const Ideas = {
+  perHour: 12,
+  perSiteHour: 400,
+  hourMs: 60 * 60_000,
+  swarmsMost: 60,
+  ideasMost: 3,
+  matchesMost: 3,
+  titleChars: 120,
+  goalChars: 400,
+  goalShownChars: 240,
+  replyChars: 600,
+  tokensMost: 900,
+  textChars: 2_000,
+} as const
+
 export const Chat = {
   helloMs: 10_000,
   holderMs: 300_000,

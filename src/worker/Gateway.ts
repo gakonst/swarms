@@ -317,6 +317,10 @@ export function signOut(env: Cloudflare.Env, rider: string, plan: Plan) {
   return send<{ deleted: boolean }>(env, credentials(rider) + '/plans/' + plan, { method: 'DELETE' })
 }
 
+export function complete(env: Cloudflare.Env, body: { max_tokens: number; messages: { content: string; role: string }[]; model: string }) {
+  return send<{ choices?: { message?: { content?: string | null } }[] }>(env, '/v1/chat/completions', { body })
+}
+
 export function side(env: Cloudflare.Env, swarm: string, agent: string, question: string) {
   return send<{ text: string; usage?: { estimated_cost?: { total_usd?: number } } }>(env, `/v1/agents/${agent}/side_question`, {
     app: app(swarm),

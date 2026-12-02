@@ -1,4 +1,4 @@
-import type { Account, Artifact, Branch, Branches, Chatter, Config, Contributed, Detail, Entry, Hall, Heard, Issued, Lent, Listing, Live, Lobby, Named, NodeUpdates, NodeView, OwnAi, Plan, Posted, Problem, Profile, ProgressView, ProofsView, Proposed, Reacted, Replied, Room, Roster, Shouted, SignIn, Snapshot, Steering, Suggested, Summary, TreeView, Update } from '../shared/Api.ts'
+import type { Account, Artifact, Branch, Branches, Chatter, Config, Contributed, Detail, Entry, Hall, Heard, Issued, Lent, Listing, Live, Lobby, Named, NodeUpdates, NodeView, OwnAi, Plan, Posted, Problem, Profile, ProgressView, ProofsView, Proposed, Reacted, Replied, Room, Roster, Shouted, SignIn, Snapshot, Steering, Suggested, Summary, Thought, TreeView, Update } from '../shared/Api.ts'
 import type * as Tree from '../shared/Tree.ts'
 import type { Chosen } from '../shared/Setup.ts'
 import type * as Btw from '../shared/Btw.ts'
@@ -340,6 +340,10 @@ export function general(query: { after?: number; before?: number } = {}) {
   if (query.after) search.set('after', String(query.after))
   if (query.before) search.set('before', String(query.before))
   return fixture ? staged((fixtures) => fixtures.general(query)) : request<Hall>(`/api/general/chat?${search}`)
+}
+
+export function ideas(text: string) {
+  return fixture ? staged((fixtures) => fixtures.ideas(text)) : request<Thought>('/api/ideas', { text })
 }
 
 export function shout(text: string) {

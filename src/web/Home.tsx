@@ -1,5 +1,5 @@
 import { type KeyboardEvent, lazy, type ReactNode, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { Config, Hall, Listing, Said, Summary } from '../shared/Api.ts'
+import type { Config, Hall, Listing, Said, Summary, Thought } from '../shared/Api.ts'
 import * as Ask from '../shared/Ask.ts'
 import * as Mention from '../shared/Mention.ts'
 import type { Problem } from '../shared/ResearchBrief.ts'
@@ -214,7 +214,9 @@ type Mine =
   | { at: number; client: string; error: string; naming: boolean; state: 'failed'; text: string }
   | { at: number; client: string; state: 'local'; text: string }
 
-type Turn = { kind: 'mine'; mine: Mine } | { ask: Ask.Ask; at: number; client: string; kind: 'reply'; said: string; signedOut: boolean }
+type Thinking = { at: 'thinking' } | { at: 'thought'; thought: Thought } | { at: 'failed'; error: string }
+
+type Turn = { kind: 'mine'; mine: Mine } | { ask: Ask.Ask; at: number; client: string; kind: 'reply'; said: string; signedOut: boolean; thinking: Thinking }
 
 type Heard = { mark: number | undefined; messages: readonly Said[]; names: Readonly<Record<string, string>> }
 
@@ -331,13 +333,58 @@ function quoted(text: string) {
   return line.length > Limits.WebHome.quoteChars ? line.slice(0, Limits.WebHome.quoteChars).trimEnd() + '…' : line
 }
 
-function Reply(props: { ask: Ask.Ask; listing: Listing | undefined; onSignIn: () => void; onStart: (ask: string) => void; said: string; signedOut: boolean }) {
+function Answered(props: { ask: Ask.Ask; listing: Listing | undefined; onStart: (ask: string) => void; said: string; thought: Thought }) {
+  const heads = props.listing?.heads ?? {}
+  const byId = new Map((props.listing?.swarms ?? []).map((swarm) => [swarm.id, swarm]))
+  const found = props.thought.matches.flatMap((id) => byId.get(id) ?? [])
+  return (
+    <>
+      <p className="home-text">{props.thought.reply}</p>
+      {found.length > 0 && (
+        <div className="home-cards">
+          {found.map((swarm) => (
+            <Found head={heads[swarm.id]} key={swarm.id} swarm={swarm} />
+          ))}
+        </div>
+      )}
+      {props.thought.ideas.length > 0 && (
+        <div className="home-ideas">
+          {props.thought.ideas.map((idea) => (
+            <button className="home-idea" key={idea.title} onClick={() => props.onStart(idea.title)} type="button">
+              <b>{idea.title}</b>
+              <span>{idea.goal}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {props.ask.kind === 'solve' && (
+        <div className="home-chips">
+          <button className="home-chip" data-start="true" onClick={() => props.onStart(props.said)} type="button">
+            Start a swarm for “{quoted(props.said)}”
+          </button>
+        </div>
+      )}
+    </>
+  )
+}
+
+function Reply(props: {
+  ask: Ask.Ask
+  listing: Listing | undefined
+  onSignIn: () => void
+  onStart: (ask: string) => void
+  said: string
+  signedOut: boolean
+  thinking: Thinking
+}) {
   const heads = props.listing?.heads ?? {}
   const topic = props.ask.kind === 'ideas' ? props.ask.topic : props.said
   const found = Ask.matches(props.listing, topic)
   return (
     <Bot>
-      {props.ask.kind === 'ideas' ? (
+      {props.thinking.at === 'thought' ? (
+        <Answered ask={props.ask} listing={props.listing} onStart={props.onStart} said={props.said} thought={props.thinking.thought} />
+      ) : props.ask.kind === 'ideas' ? (
         <>
           {props.ask.topic && <p className="home-text">{found.length ? 'Already working on this:' : 'No swarm is on this yet.'}</p>}
           {found.length > 0 && <div className="home-cards">{found.map((swarm) => <Found head={heads[swarm.id]} key={swarm.id} swarm={swarm} />)}</div>}
@@ -355,6 +402,12 @@ function Reply(props: { ask: Ask.Ask; listing: Listing | undefined; onSignIn: ()
           </div>
         </>
       )}
+      {props.thinking.at === 'thinking' && (
+        <p className="home-meta home-thinking" role="status">
+          Thinking…
+        </p>
+      )}
+      {props.thinking.at === 'failed' && <p className="home-meta">Keyword matches only: {props.thinking.error}</p>}
       {props.signedOut && (
         <p className="home-meta">
           Only you see this.{' '}
@@ -447,8 +500,18 @@ export function Home(props: { config: Config | undefined }) {
     setTurns((current) => [
       ...current,
       { kind: 'mine', mine: signedIn ? { at, client, state: 'sending', text: body } : { at, client, state: 'local', text: body } },
-      ...(answers ? [{ ask, at: at + 1, client: client + ':reply', kind: 'reply' as const, said: body, signedOut: !signedIn }] : []),
+      ...(answers
+        ? [{ ask, at: at + 1, client: client + ':reply', kind: 'reply' as const, said: body, signedOut: !signedIn, thinking: { at: 'thinking' as const } }]
+        : []),
     ])
+    if (answers) {
+      const think = (thinking: Thinking) =>
+        setTurns((current) => current.map((turn) => (turn.kind === 'reply' && turn.client === client + ':reply' ? { ...turn, thinking } : turn)))
+      Api.ideas(body).then(
+        (thought) => think({ at: 'thought', thought }),
+        (error: unknown) => think({ at: 'failed', error: message(error) }),
+      )
+    }
     if (!signedIn) return
     Api.shout(body).then(
       (posted) => {
@@ -513,7 +576,7 @@ export function Home(props: { config: Config | undefined }) {
               text={item.turn.mine.text}
             />
           ) : (
-            <Reply ask={item.turn.ask} key={item.turn.client} listing={listing} onSignIn={signIn} onStart={start} said={item.turn.said} signedOut={item.turn.signedOut && !wallet.session} />
+            <Reply ask={item.turn.ask} key={item.turn.client} listing={listing} onSignIn={signIn} onStart={start} said={item.turn.said} signedOut={item.turn.signedOut && !wallet.session} thinking={item.turn.thinking} />
           ),
         )}
       </ol>

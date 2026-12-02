@@ -8,6 +8,7 @@ import type {
   Answered,
   Hall,
   Shouted,
+  Thought,
   Branch,
   Branches,
   Roster,
@@ -83,6 +84,8 @@ import * as Filled from './Filled.ts'
 import * as Gateway from './Gateway.ts'
 import * as Hands from './Hands.ts'
 import * as Lobby from './Lobby.ts'
+import * as Ideas from './Ideas.ts'
+import * as Ask from '../shared/Ask.ts'
 import * as Key from './machines/Key.ts'
 import * as Payment from './machines/Payment.ts'
 import { assert, never } from '../shared/Assert.ts'
@@ -364,6 +367,9 @@ export const schema = {
     after: z.coerce.number().int().min(0).default(0).describe('Return the messages after this id; 0 returns the newest.'),
     before: z.coerce.number().int().min(1).optional().describe('Return the messages before this id, to read further back.'),
     limit: z.coerce.number().int().min(1).max(Limits.Operations.pageMost).default(Limits.Operations.messagesPage).describe('At most this many messages.'),
+  }),
+  ideas: z.object({
+    text: z.string().trim().min(1).max(Limits.Ideas.textChars).describe('What the visitor typed: a problem to solve, or a request for ideas.'),
   }),
   shout: z.object({
     text: z.string().trim().min(1).describe("The message, posted to #general under your username, kept whole: longer than storage holds in one entry, it is refused with its size and that bound."),
@@ -957,6 +963,30 @@ export async function shout(env: Cloudflare.Env, input: Input<'shout'>, address?
   if (long) return Problem.fail(Limits.Http.invalid, 'invalid_request', long)
   const message = await Lobby.hall(env).shout({ author: account.address, name: account.name, text: parsed.value.text })
   return message ? Problem.ok({ message, name: account.name }) : Problem.fail(Limits.Http.tooMany, 'rate_limited', 'At most 10 messages a minute in a room; wait a moment.')
+}
+
+export async function ideas(env: Cloudflare.Env, input: Input<'ideas'>, address?: Address, from?: string | null): Promise<Problem.Result<Thought>> {
+  const parsed = parse(schema.ideas, input)
+  if (!parsed.ok) return parsed
+  const who = address ? address.toLowerCase() : from ? 'ip:' + from : null
+  if (!who) return Problem.fail(Limits.Http.unauthorized, 'unauthorized', 'Sign in with Tempo ID to ask for ideas.')
+  const allowed = await Promise.resolve()
+    .then(() => Lobby.hall(env).ideate(who))
+    .catch(updating)
+  if (allowed === undefined) return Problem.fail(Limits.Http.unavailable, 'unavailable', 'Swarms is updating; ask again in a minute.')
+  if (!allowed)
+    return Problem.fail(
+      Limits.Http.tooMany,
+      'rate_limited',
+      `Swarms answers at most ${Limits.Ideas.perHour} asks an hour for each person, and ${Limits.Ideas.perSiteHour} for everyone; ask again later.`,
+    )
+  const listed = await list(env, {})
+  if (!listed.ok) return listed
+  const open = Ask.listed(listed.value).slice(0, Limits.Ideas.swarmsMost)
+  const asked = await Gateway.complete(env, { max_tokens: Limits.Ideas.tokensMost, messages: Ideas.messages(parsed.value.text, open), model: Ideas.model })
+  if (!asked.ok) return Problem.fail(Limits.Http.upstream, 'upstream_failed', `The model did not answer: ${asked.detail}`)
+  const thought = Ideas.read(asked.value.choices?.[0]?.message?.content ?? '', new Set(open.map((swarm) => swarm.id)))
+  return thought ? Problem.ok(thought) : Problem.fail(Limits.Http.upstream, 'upstream_failed', 'The model answered in a shape Swarms cannot use.')
 }
 
 export async function account(env: Cloudflare.Env, address?: Address): Promise<Problem.Result<Account>> {

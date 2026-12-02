@@ -105,6 +105,17 @@ export class Lobby extends DurableObject<Cloudflare.Env> {
     return { messages, names, next: messages.at(-1)?.id ?? query.after }
   }
 
+  ideate(who: string): boolean {
+    const now = Date.now()
+    const key = `ideas:${who}`
+    const mine = (this.ctx.storage.kv.get<number[]>(key) ?? []).filter((at) => at > now - Limits.Ideas.hourMs)
+    const all = (this.ctx.storage.kv.get<number[]>('ideas:*') ?? []).filter((at) => at > now - Limits.Ideas.hourMs)
+    if (mine.length >= Limits.Ideas.perHour || all.length >= Limits.Ideas.perSiteHour) return false
+    this.ctx.storage.kv.put(key, [...mine, now])
+    this.ctx.storage.kv.put('ideas:*', [...all, now])
+    return true
+  }
+
   shout(input: { author: Address; name: string; text: string }): Said | null {
     const now = Date.now()
     const key = `said:${input.author}`

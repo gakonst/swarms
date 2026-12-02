@@ -159,6 +159,10 @@ app.get('/api/general/chat', async (c) => Problem.respond(await Operations.gener
 
 app.post('/api/general/chat', async (c) => Problem.respond(await Operations.shout(c.env, await Rest.body(c.req.raw), await Sessions.who(c.env, c.req.raw)), Limits.Http.created))
 
+app.post('/api/ideas', async (c) =>
+  Problem.respond(await Operations.ideas(c.env, await Rest.body(c.req.raw), await Sessions.who(c.env, c.req.raw), c.req.header('cf-connecting-ip'))),
+)
+
 app.get('/api/general/chat/live', (c) => Lobby.listen(c.env, c.req.raw))
 
 app.get('/v1/general/chat/live', (c) => Lobby.listen(c.env, c.req.raw))
