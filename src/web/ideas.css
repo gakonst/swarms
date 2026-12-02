@@ -132,11 +132,11 @@ button.swarm-home { border:0; background:none; cursor:pointer; }
 .box-head h3 { margin:0; padding:0; }
 .backed { display:grid; gap:16px; }
 .backed h3 { margin:0; }
-.backed .chip { justify-self:start; }
-.chip { display:inline-flex; align-items:center; gap:6px; min-height:22px; padding:0 8px; border-radius:999px; background:var(--green-wash); font:12px/1 var(--mono); color:var(--fg); white-space:nowrap; }
-.chip i { width:6px; height:6px; border-radius:50%; background:var(--green-line); }
-.chip[data-out] { background:var(--red-wash); color:var(--red); }
-.chip[data-out] i { background:var(--red); }
+.backed .money-chip { justify-self:start; }
+.money-chip { display:inline-flex; align-items:center; gap:6px; min-height:22px; padding:0 8px; border-radius:999px; background:var(--green-wash); font:12px/1 var(--mono); color:var(--fg); white-space:nowrap; }
+.money-chip i { width:6px; height:6px; border-radius:50%; background:var(--green-line); }
+.money-chip[data-out] { background:var(--red-wash); color:var(--red); }
+.money-chip[data-out] i { background:var(--red); }
 .pick { display:grid; gap:6px; }
 .pick-row { display:flex; align-items:center; gap:12px; }
 .pick-slide { -webkit-appearance:none; appearance:none; flex:1; min-width:0; height:44px; margin:0; background:linear-gradient(var(--fg),var(--fg)) left center / var(--fill,0%) 3px no-repeat,linear-gradient(var(--edge),var(--edge)) center / 100% 1px no-repeat; cursor:pointer; touch-action:pan-y; }
