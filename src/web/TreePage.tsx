@@ -370,7 +370,7 @@ export function TreePage(props: { config: Config | undefined; detail: Detail; id
       )}
       {seen.has('about') && (
         <div className="panel panel-page" hidden={view !== 'about'}>
-          <Explainer spec={root?.spec} swarm={swarm} />
+          <Explainer spec={root?.spec} swarm={{ ...swarm, goal: '' }} />
         </div>
       )}
       {thread && (
