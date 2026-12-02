@@ -1678,9 +1678,6 @@ html {
 .own-free {
   color: var(--muted);
 }
-.strip-ai {
-  color: var(--muted);
-}
 
 .msg {
   position: relative;
