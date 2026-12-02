@@ -1044,9 +1044,8 @@ export async function ownSignedIn(env: Cloudflare.Env, input: Input<'ownCode'>, 
   if (parsed.value.plan === 'codex') {
     const read = await ownAi(env, address)
     if (!read.ok) return read
-    const state = read.value.plans.codex?.state
-    if (!state) return soon(parsed.value.plan)
-    return state === 'authenticated' ? read : Problem.fail(Limits.Http.conflict, 'conflict', 'Not connected yet: enter the code on the ChatGPT page, then Finish again.')
+    if (!read.value.plans.codex) return soon(parsed.value.plan)
+    return Key.access(read.value).plans.get('codex')?.at === 'signed-in' ? read : Problem.fail(Limits.Http.conflict, 'conflict', 'Not connected yet: enter the code on the ChatGPT page, then Finish again.')
   }
   const done = unrouted(parsed.value.plan, relayed(await Gateway.signedIn(env, gate.rider, parsed.value.plan, parsed.value.code)))
   if (!done.ok) return done

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { Config, OwnAi, Plan, Steering } from '../shared/Api.ts'
+import { signing, type Config, type OwnAi, type Plan, type Steering } from '../shared/Api.ts'
 import * as Drive from '../shared/Drive.ts'
 import * as Nickname from '../shared/Nickname.ts'
 import type { Problem } from '../shared/ResearchBrief.ts'
@@ -68,7 +68,7 @@ function useOwn() {
 
 function linked(read: OwnAi | undefined, engine: Engine) {
   if (engine === 'credit') return true
-  return read?.plans[engine]?.state === 'authenticated'
+  return signing(read?.plans[engine], Date.now()).at === 'signed-in'
 }
 
 function useEngine(read: OwnAi | undefined) {

@@ -1,6 +1,6 @@
 import type { Address } from 'viem'
 import { z } from 'zod'
-import { plans as named, type OwnAi, type Plan as Named, type PlanState, type SignIn } from '../../shared/Api.ts'
+import { plans as named, signing, type OwnAi, type Plan as Named, type PlanState, type Signing, type SignIn } from '../../shared/Api.ts'
 import { never } from '../../shared/Assert.ts'
 import type * as Setup from '../../shared/Setup.ts'
 import * as Limits from '../../shared/Limits.ts'
@@ -11,7 +11,7 @@ export type Provider = (typeof providers)[number]
 
 export type Gate = { at: 'unsigned' } | { at: 'offline' } | { at: 'open'; rider: Address }
 
-export type Plan = { at: 'signed-in'; expires: number | null } | { at: 'signed-out'; state: string }
+export type Plan = Signing
 
 export type Access = { keys: ReadonlySet<Provider>; plans: ReadonlyMap<Named, Plan> }
 
@@ -104,11 +104,11 @@ export function gate(address: Address | undefined, credentialed: boolean): Gate 
   return credentialed ? { at: 'open', rider: address } : { at: 'offline' }
 }
 
-export function access(own: OwnAi): Access {
+export function access(own: OwnAi, now = Date.now()): Access {
   const plans = named.flatMap((name): [Named, Plan][] => {
     const plan = own.plans[name]
     if (!plan) return []
-    return [[name, plan.state === 'authenticated' ? { at: 'signed-in', expires: plan.expires_at ?? null } : { at: 'signed-out', state: plan.state }]]
+    return [[name, signing(plan, now)]]
   })
   return { keys: new Set(own.keys.map((one) => one.provider)), plans: new Map(plans) }
 }

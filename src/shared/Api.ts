@@ -48,7 +48,39 @@ export const plans = ['claude', 'codex', 'antigravity'] as const
 
 export type Plan = (typeof plans)[number]
 
-export type PlanState = { email?: string; expires_at?: number; poll_after_ms?: number; state: string; user_code?: string; verification_url?: string }
+export const planStates = ['authenticated', 'pending', 'signed_out', 'expired', 'unavailable'] as const
+
+export type PlanState = {
+  email?: string
+  expires_at?: number
+  poll_after_ms?: number
+  state: (typeof planStates)[number] | (string & Record<never, never>)
+  user_code?: string
+  verification_url?: string
+}
+
+export type Signing =
+  | { at: 'signed-in'; email: string | null; expires: number | null }
+  | { at: 'pending'; code: string | null; expires: number | null; pollMs: number | null; url: string }
+  | { at: 'signed-out' }
+  | { at: 'unavailable' }
+
+export function signing(plan: PlanState | undefined, now: number): Signing {
+  if (!plan) return { at: 'unavailable' }
+  switch (plan.state) {
+    case 'authenticated':
+      return { at: 'signed-in', email: plan.email ?? null, expires: plan.expires_at ?? null }
+    case 'pending': {
+      const url = plan.verification_url
+      const live = plan.expires_at === undefined || plan.expires_at > now
+      return url && live ? { at: 'pending', code: plan.user_code ?? null, expires: plan.expires_at ?? null, pollMs: plan.poll_after_ms ?? null, url } : { at: 'signed-out' }
+    }
+    case 'unavailable':
+      return { at: 'unavailable' }
+    default:
+      return { at: 'signed-out' }
+  }
+}
 
 export type OwnAi = {
   keys: { added_at: number; hint: string; provider: 'anthropic' | 'openai' }[]
