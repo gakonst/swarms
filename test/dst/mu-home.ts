@@ -104,6 +104,8 @@ async function home(seed: string): Promise<Outcome> {
           if (open.some((one) => bounded(word, one.title)))
             a.ok(found.length > 0 && bounded(word, found[0]!.title), 'a swarm named for ' + word + ' is found first')
           a.deepEqual(Ask.matches(list, ''), [], 'an empty ask matches nothing')
+          const typed = random.pick(['prove ', 'solve ', 'make ', 'fix ']) + word + random.pick(['', ' vs ' + word, ' versus ' + word])
+          a.deepEqual(Ask.matches(list, typed), found, typed + ' matches like ' + word)
         }
       },
     ],

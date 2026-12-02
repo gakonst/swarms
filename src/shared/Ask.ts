@@ -14,7 +14,7 @@ export type State = 'Working' | 'Stuck' | 'Paused' | 'Out of money' | 'Done'
 const asking = /\b(?:ideas?|suggest(?:ions?)?|inspire|inspiration|recommend(?:ations?)?|brainstorm)\b|^\s*what (?:should|could|can) (?:i|we)\b/i
 
 const filler = new Set(
-  'a about any are around be can could do does for from give get got have help how i in into is it its let me more my need of on or our please really show so some something swarm swarms tell that the there these this to us want we what which with would you your idea ideas suggest suggestion suggestions inspire inspiration recommend recommendation recommendations brainstorm should start'.split(
+  'a about any are around be can could do does for from give get got have help how i in into is it its let me more my need of on or our please really show so some something swarm swarms tell that the there these this to us want we what which with would you your idea ideas suggest suggestion suggestions inspire inspiration recommend recommendation recommendations brainstorm should start prove solve vs versus find make build fix'.split(
     ' ',
   ),
 )
