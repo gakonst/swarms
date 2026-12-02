@@ -1069,6 +1069,10 @@ export function runsOn(own: OwnAi, harness: Setup.Harness) {
   return Key.runsOn(Key.access(own), harness)
 }
 
+function rehosted() {
+  return Problem.fail(Limits.Http.conflict, 'conflict', 'Who runs this swarm changed while you asked: read the swarm again.')
+}
+
 export async function hostAi(env: Cloudflare.Env, input: Input<'ownAi'>, address?: Address): Promise<Problem.Result<Summary>> {
   const parsed = parse(schema.ownAi, input)
   if (!parsed.ok) return parsed
@@ -1078,14 +1082,18 @@ export async function hostAi(env: Cloudflare.Env, input: Input<'ownAi'>, address
   if (row.archived_at) return Problem.fail(Limits.Http.gone, 'gone', 'This swarm is archived: nothing runs on it.')
   if (row.form === 'tree' && parsed.value.on) return Problem.fail(Limits.Http.conflict, 'conflict', "A tree swarm's items run on its own money: your own AI runs agent swarms only.")
   const rider = address.toLowerCase() as Address
+  const current = Key.host(row.ai)
   if (!parsed.value.on) {
-    const next = Key.handBack(Key.host(row.ai), rider)
+    const next = Key.handBack(current, rider)
     if (!next) return Problem.fail(Limits.Http.forbidden, 'access_denied', "Only the rider whose AI runs this swarm hands it back.")
     assert(next.at === 'swarm', 'a handed back swarm runs on its own money', next)
-    await Store.host(env, row.id, null)
+    if (!(await Store.rehost(env, row.id, Key.ai(current), null))) return rehosted()
     await stub(env, row.id).hosted(row.id)
     return Problem.ok(Store.summary({ ...row, ai: null }))
   }
+  const next = Key.take(current, rider)
+  if (!next) return Problem.fail(Limits.Http.conflict, 'conflict', "Another rider's own AI runs this swarm: only they hand it back.")
+  assert(next.at === 'rider' && next.rider.toLowerCase() === rider, 'a taken swarm runs on the AI of the rider who took it', next)
   const members = await Store.members(env, row.id)
   if (row.creator?.toLowerCase() !== rider && !members.some((member) => member.address.toLowerCase() === rider))
     return Problem.fail(Limits.Http.forbidden, 'not_member', 'Ride this swarm first: your own AI runs only swarms you ride or started.')
@@ -1096,7 +1104,7 @@ export async function hostAi(env: Cloudflare.Env, input: Input<'ownAi'>, address
   if (!Setup.credited(harness)) return Problem.fail(Limits.Http.conflict, 'conflict', hostless)
   if (!runsOn(own.value, harness))
     return Problem.fail(Limits.Http.conflict, 'conflict', needs(harness))
-  await Store.host(env, row.id, rider)
+  if (!(await Store.rehost(env, row.id, Key.ai(current), rider))) return rehosted()
   await stub(env, row.id).hosted(row.id, true)
   return Problem.ok(Store.summary({ ...row, ai: rider, ai_name: (await Store.account(env, rider)).name }))
 }

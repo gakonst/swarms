@@ -575,6 +575,13 @@ function backers(env: Cloudflare.Env, swarm: string) {
 export async function host(env: Cloudflare.Env, swarm: string, rider: `0x${string}` | null) {
   await env.DB.prepare('update swarms set ai = ? where id = ?').bind(rider && rider.toLowerCase(), swarm).run()
 }
+export async function rehost(env: Cloudflare.Env, swarm: string, from: `0x${string}` | null, to: `0x${string}` | null) {
+  const result = await env.DB.prepare('update swarms set ai = ?3 where id = ?1 and ai is ?2')
+    .bind(swarm, from && from.toLowerCase(), to && to.toLowerCase())
+    .run()
+    .finally(() => wrote(swarm))
+  return result.meta.changes > 0
+}
 
 export async function members(env: Cloudflare.Env, swarm: string): Promise<Member[]> {
   const { results } = await backers(env, swarm).all<Backer>()

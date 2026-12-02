@@ -134,6 +134,21 @@ export function host(ai: string | null | undefined): Host {
   return ai ? { at: 'rider', rider: ai as Address } : { at: 'swarm' }
 }
 
+export function take(current: Host, rider: Address): Host | null {
+  switch (current.at) {
+    case 'swarm':
+      return { at: 'rider', rider }
+    case 'rider':
+      return current.rider.toLowerCase() === rider.toLowerCase() ? current : null
+    default:
+      return never(current, 'swarm host')
+  }
+}
+
+export function ai(host: Host): Address | null {
+  return host.at === 'rider' ? (host.rider.toLowerCase() as Address) : null
+}
+
 export function handBack(current: Host, rider: Address): Host | null {
   switch (current.at) {
     case 'swarm':
