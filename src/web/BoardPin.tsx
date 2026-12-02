@@ -10,13 +10,9 @@ export function shown(swarm: Detail): Shown | null {
   const board = swarm.board
   if (!board) return null
   if (board.halt) return { ...Drive.pill(board), reason: Drive.plain(Drive.reason(board.halt)) }
-  if (swarm.status === 'paused' || (swarm.status === 'funding' && swarm.why)) {
-    const waiting = Status.waiting(swarm)
-    if (waiting) return { mood: 'stuck', reason: swarm.reason, text: 'Waiting on ' + Status.on(waiting) }
-    if (swarm.why === 'money' || swarm.why === 'unfunded') return { mood: 'money', reason: swarm.reason, text: 'Needs money' }
-    return { mood: 'stuck', reason: swarm.reason, text: 'Paused' }
-  }
-  return { ...Drive.pill(board), reason: null }
+  const stood = Status.standing(swarm)
+  if (stood.word === 'Working' || stood.word === 'Starting') return { ...Drive.pill(board), reason: null }
+  return { mood: stood.mood, reason: Status.told(swarm), text: Status.badge(swarm, stood.word) }
 }
 
 function source(board: Drive.Board) {
@@ -44,6 +40,7 @@ export function BoardPin(props: { lit: boolean; onOpen?: (() => void) | undefine
           <i />
           {pill.text}
         </span>
+        <small className="board-pin-money">{Status.money(props.swarm)}</small>
       </header>
       <p className="board-pin-goal">{props.swarm.goal}</p>
       {pill.reason && (

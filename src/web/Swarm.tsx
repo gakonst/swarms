@@ -138,8 +138,8 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
     <article className="swarm-shell" data-view={view} data-zoom={zoomed || undefined} data-replying={replying !== undefined ? '' : undefined}>
       <Strip backers={backers(swarm.contributions, names)} edit={<Edit swarm={swarm} />} onRide={archived ? undefined : (anchor) => steer('', anchor)} raised={swarm.balance} riders={swarm.contributors} title={swarm.title} topic={swarm.goal}>
         <span><b>{spent(swarm.spent)}</b> spent</span>
-        <span className="strip-left"><b>{dollars(swarm.remaining)}</b> left</span>
-        <span className="strip-mood" data-mood={stood.mood} title={Status.told(swarm)}><i />{Status.badge(swarm)}</span>
+        <span className="strip-mood" data-mood={stood.mood} title={Status.told(swarm)}><i />{Status.badge(swarm, stood.word)}</span>
+        <span className="strip-left"><b>{Status.money(swarm)}</b></span>
         {swarm.ai && <span className="strip-ai">on <span className="strip-ai-who">@{swarm.ai.handle}'s </span>own AI</span>}
       </Strip>
       <div className="panel panel-chat">
@@ -209,7 +209,7 @@ function Archived(props: { swarm: Detail }) {
   return (
     <div className="archived" role="note">
       <b>Archived{swarm.archivedAt ? ` ${stamp(swarm.archivedAt)}` : ''}.</b> Read-only: nothing here runs or takes rides.{' '}
-      {Number(swarm.remaining) >= Limits.WebSwarm.leftLeast ? <>{dollars(swarm.remaining)} is left of the {dollars(swarm.balance)} {swarm.contributors} rider{swarm.contributors === 1 ? '' : 's'} put in. It stays in the swarm's gateway credit, still theirs; archiving never spends it.</> : <>Nothing was left of the {dollars(swarm.balance)} riders put in.</>}
+      {Number(swarm.remaining) >= Limits.WebSwarm.leftLeast ? <>{dollars(swarm.remaining)} is left of the {dollars(swarm.balance)} {swarm.contributors} rider{swarm.contributors === 1 ? '' : 's'} put in. It stays in the swarm's credit, still theirs; archiving never spends it.</> : <>Nothing was left of the {dollars(swarm.balance)} riders put in.</>}
     </div>
   )
 }

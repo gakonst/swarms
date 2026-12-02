@@ -3,13 +3,12 @@ import type { Cover, Summary } from '../shared/Api.ts'
 import * as Nickname from '../shared/Nickname.ts'
 import type { Problem } from '../shared/ResearchBrief.ts'
 import * as Status from '../shared/Status.ts'
-import { usd } from './format.ts'
 import { Tile } from './Cover.tsx'
 import { Inline } from './Markdown.tsx'
 import { Link } from './router.tsx'
 import * as Limits from '../shared/Limits.ts'
 
-export type Idea = { archived?: boolean; backers: number; balance: number; cover: Cover | null; href: string; id: string; left: number; mood: Status.Mood; pitch: string; title: string; word: Status.Word }
+export type Idea = { archived?: boolean; backers: number; balance: number; cover: Cover | null; href: string; id: string; left: number; money: string | null; mood: Status.Mood; pitch: string; title: string; word: Status.Word }
 
 export const pill = Status.pill
 
@@ -19,11 +18,11 @@ export const lead = Answer.opening
 
 export function fromSwarm(swarm: Summary): Idea {
   const stood = Status.standing(swarm)
-  return { archived: !!swarm.archivedAt, backers: swarm.contributors, balance: Number(swarm.balance), cover: swarm.cover, href: Nickname.path(swarm), id: swarm.id, left: Number(swarm.remaining), mood: stood.mood, pitch: lead(swarm.goal, swarm.title), title: swarm.title, word: stood.word }
+  return { archived: !!swarm.archivedAt, backers: swarm.contributors, balance: Number(swarm.balance), cover: swarm.cover, href: Nickname.path(swarm), id: swarm.id, left: Number(swarm.remaining), money: Status.money(swarm), mood: stood.mood, pitch: lead(swarm.goal, swarm.title), title: swarm.title, word: stood.word }
 }
 
 export function fromProblem(problem: Problem): Idea {
-  return { backers: 0, balance: 0, cover: null, href: Nickname.usable(problem.id) ? `/${problem.id}` : `/new?q=${problem.id}`, id: `idea:${problem.id}`, left: 0, mood: 'new', pitch: problem.hint, title: problem.label, word: 'Not started' }
+  return { backers: 0, balance: 0, cover: null, href: Nickname.usable(problem.id) ? `/${problem.id}` : `/new?q=${problem.id}`, id: `idea:${problem.id}`, left: 0, money: null, mood: 'new', pitch: problem.hint, title: problem.label, word: 'Not started' }
 }
 
 export function Pill(props: { word: Status.Word; mood: Status.Mood }) {
@@ -56,7 +55,8 @@ export function Card(props: { idea: Idea }) {
           <span className="card-stats">
             <i />
             {pill(idea.word)}
-            {idea.balance > 0 && <> · {usd(String(idea.balance))} · {idea.backers} rider{idea.backers === 1 ? '' : 's'}</>}
+            {idea.money && <> · {idea.money}</>}
+            {idea.backers > 0 && <> · {idea.backers} rider{idea.backers === 1 ? '' : 's'}</>}
           </span>
         </span>
       </Link>
