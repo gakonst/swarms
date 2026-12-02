@@ -704,7 +704,7 @@ export const Room = memo(function Room(props: {
   const picked = picking ? messages.find((item) => item.id === picking.id) : undefined
 
   let foot: ReactNode
-  if (archived) foot = <p className="chat-gate chat-archived">Archived</p>
+  if (archived) foot = null
   else if (door === 'checking')
     foot = (
       <div aria-busy="true" className="chat-bar chat-bar-wait">
