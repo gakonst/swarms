@@ -279,6 +279,7 @@ export const OAuth = {
   redirectsMost: 10,
   clientBytes: 16,
   secretBytes: 32,
+  familyBytes: 16,
   challengeLeast: 43,
   challengeMost: 128,
   addressDigits: 40,

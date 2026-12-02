@@ -28,7 +28,35 @@ const codeMs = Limits.OAuth.codeMs
 
 const clientMs = Limits.OAuth.clientMs
 
-export type Caller = { address?: Address | undefined; bearer: 'invalid' | 'none' | 'oauth' | 'operator' | 'session'; operated: boolean; scopes: ReadonlySet<Scope> }
+export type Caller =
+  | { bearer: 'none' }
+  | { bearer: 'invalid' }
+  | { address: Address; bearer: 'oauth'; scopes: ReadonlySet<Scope> }
+  | { address: Address; bearer: 'session' }
+  | { address: Address | undefined; bearer: 'operator' }
+
+export function scoped(caller: Caller): ReadonlySet<Scope> {
+  switch (caller.bearer) {
+    case 'none':
+    case 'invalid':
+      return new Set<Scope>(['swarms:read'])
+    case 'oauth':
+      return caller.scopes
+    case 'session':
+    case 'operator':
+      return new Set<Scope>(scopes)
+    default:
+      return never(caller, 'OAuth caller')
+  }
+}
+
+export function address(caller: Caller): Address | undefined {
+  return caller.bearer === 'oauth' || caller.bearer === 'session' || caller.bearer === 'operator' ? caller.address : undefined
+}
+
+export function operated(caller: Caller) {
+  return caller.bearer === 'operator'
+}
 
 type Client = Machine.Client
 
@@ -87,7 +115,10 @@ export function challenge(site: string, options: { error?: { code: 'insufficient
 }
 
 function encode(bytes: Uint8Array) {
-  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+  return btoa(String.fromCharCode(...bytes))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '')
 }
 
 function random(size: number) {
@@ -107,7 +138,10 @@ async function put(env: Cloudflare.Env, key: string, record: Machine.Record, ms:
   const now = Date.now()
   const until = now + ms
   assert(until > now, 'an OAuth record expires after it is written', { ms })
-  await db(env).prepare('insert or replace into sessions (key, value, expires_at) values (?, ?, ?)').bind(key, JSON.stringify(Machine.store(record)), until).run()
+  await db(env)
+    .prepare('insert or replace into sessions (key, value, expires_at) values (?, ?, ?)')
+    .bind(key, JSON.stringify(Machine.store(record)), until)
+    .run()
 }
 
 type Row = { expires_at: number | null; value: string }
@@ -126,14 +160,6 @@ function live(key: string, row: Row | null): Machine.Record | undefined {
 
 async function read(env: Cloudflare.Env, key: string) {
   return live(key, await db(env).prepare('select value, expires_at from sessions where key = ?').bind(key).first<Row>())
-}
-
-async function take(env: Cloudflare.Env, key: string) {
-  return live(key, await db(env).prepare('delete from sessions where key = ? returning value, expires_at').bind(key).first<Row>())
-}
-
-function granted(record: Machine.Record | undefined, kind: 'access' | 'refresh') {
-  return record?.kind === kind ? record.grant : undefined
 }
 
 const loopback = /^(localhost|127\.0\.0\.1|\[::1\])$/
@@ -185,15 +211,44 @@ const registration = z
 
 export async function register(env: Cloudflare.Env, input: Record<string, unknown>): Promise<Outcome<Client & Record<string, unknown>>> {
   const parsed = registration.safeParse(input)
-  if (!parsed.success) return fail(Limits.Http.invalid, 'invalid_client_metadata', parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; '))
+  if (!parsed.success)
+    return fail(Limits.Http.invalid, 'invalid_client_metadata', parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; '))
   const refused = parsed.data.redirect_uris.find((uri) => !redirectable(uri))
-  if (refused) return fail(Limits.Http.invalid, 'invalid_redirect_uri', `${refused} is not a redirect URI Swarms sends codes to: use https, a loopback http address or an app's own scheme, without a fragment.`)
-  const client: Client = { client_id: `swc_${random(Limits.OAuth.clientBytes)}`, client_id_issued_at: Math.floor(Date.now() / 1000), client_name: parsed.data.client_name || 'An MCP client', redirect_uris: parsed.data.redirect_uris }
+  if (refused)
+    return fail(
+      Limits.Http.invalid,
+      'invalid_redirect_uri',
+      `${refused} is not a redirect URI Swarms sends codes to: use https, a loopback http address or an app's own scheme, without a fragment.`,
+    )
+  const client: Client = {
+    client_id: `swc_${random(Limits.OAuth.clientBytes)}`,
+    client_id_issued_at: Math.floor(Date.now() / 1000),
+    client_name: parsed.data.client_name || 'An MCP client',
+    redirect_uris: parsed.data.redirect_uris,
+  }
   await put(env, Machine.prefixes.client + client.client_id, { client, kind: 'client' }, clientMs)
-  return { ok: true, value: { ...client, grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], scope: scopes.join(' '), token_endpoint_auth_method: 'none' } }
+  return {
+    ok: true,
+    value: {
+      ...client,
+      grant_types: ['authorization_code', 'refresh_token'],
+      response_types: ['code'],
+      scope: scopes.join(' '),
+      token_endpoint_auth_method: 'none',
+    },
+  }
 }
 
-export type Asked = { client_id: string; client_name: string; code_challenge: string; redirect_host: string; redirect_uri: string; resource: string | null; scopes: { meaning: string; scope: Scope }[]; state: string | null }
+export type Asked = {
+  client_id: string
+  client_name: string
+  code_challenge: string
+  redirect_host: string
+  redirect_uri: string
+  resource: string | null
+  scopes: { meaning: string; scope: Scope }[]
+  state: string | null
+}
 
 export async function request(env: Cloudflare.Env, params: Record<string, unknown>, site: string): Promise<Outcome<Asked>> {
   const text = (key: string) => (typeof params[key] === 'string' ? (params[key] as string) : undefined)
@@ -202,13 +257,16 @@ export async function request(env: Cloudflare.Env, params: Record<string, unknow
   const client = found && found.kind === 'client' ? found.client : undefined
   if (!client) return fail(Limits.Http.invalid, 'invalid_client', 'This app is not registered with Swarms. Add the server to it again so it registers.')
   const redirect = text('redirect_uri') ?? (client.redirect_uris.length === 1 ? client.redirect_uris[0] : undefined)
-  if (!redirect || !matches(client.redirect_uris, redirect)) return fail(Limits.Http.invalid, 'invalid_request', 'The redirect URI is not one this app registered.')
+  if (!redirect || !matches(client.redirect_uris, redirect))
+    return fail(Limits.Http.invalid, 'invalid_request', 'The redirect URI is not one this app registered.')
   if (text('response_type') !== 'code') return fail(Limits.Http.invalid, 'unsupported_response_type', 'Swarms answers response_type=code only.')
   const challenged = text('code_challenge')
-  if (!challenged || !challengeShape.test(challenged) || text('code_challenge_method') !== 'S256') return fail(Limits.Http.invalid, 'invalid_request', 'Send a PKCE code_challenge with code_challenge_method=S256.')
+  if (!challenged || !challengeShape.test(challenged) || text('code_challenge_method') !== 'S256')
+    return fail(Limits.Http.invalid, 'invalid_request', 'Send a PKCE code_challenge with code_challenge_method=S256.')
   const asked = text('resource') ?? null
   const target = asked?.replace(/\/+$/, '')
-  if (target !== undefined && target !== resource(site) && target !== site) return fail(Limits.Http.invalid, 'invalid_target', `Swarms grants tokens for ${resource(site)} only.`)
+  if (target !== undefined && target !== resource(site) && target !== site)
+    return fail(Limits.Http.invalid, 'invalid_target', `Swarms grants tokens for ${resource(site)} only.`)
   const url = new URL(redirect)
   return {
     ok: true,
@@ -231,28 +289,64 @@ function back(redirect: string, params: Record<string, string | null>) {
   return url.href
 }
 
-export async function approve(env: Cloudflare.Env, input: Record<string, unknown>, token: string | undefined, site: string): Promise<Outcome<{ redirect: string }>> {
+export async function approve(
+  env: Cloudflare.Env,
+  input: Record<string, unknown>,
+  token: string | undefined,
+  site: string,
+): Promise<Outcome<{ redirect: string }>> {
   const address = token ? await Sessions.holder(env, token).catch(() => undefined) : undefined
   if (!address) return fail(Limits.Http.unauthorized, 'login_required', 'Sign in with Tempo ID to connect an app.')
   const asked = await request(env, input, site)
   if (!asked.ok) return asked
-  if (input['allow'] !== true) return { ok: true, value: { redirect: back(asked.value.redirect_uri, { error: 'access_denied', error_description: 'You did not allow it.', iss: site, state: asked.value.state }) } }
+  if (input['allow'] !== true)
+    return {
+      ok: true,
+      value: {
+        redirect: back(asked.value.redirect_uri, { error: 'access_denied', error_description: 'You did not allow it.', iss: site, state: asked.value.state }),
+      },
+    }
   const offered = new Set(asked.value.scopes.map((each) => each.scope))
   const chosen = typeof input['granted'] === 'string' ? parse(input['granted']).filter((scope) => offered.has(scope)) : [...offered]
   const code = `swk_${random(Limits.OAuth.secretBytes)}`
-  const kept: Machine.Code = { address, challenge: asked.value.code_challenge, client_id: asked.value.client_id, redirect_uri: asked.value.redirect_uri, resource: asked.value.resource, scopes: chosen.includes('swarms:read') ? chosen : ['swarms:read', ...chosen] }
+  const kept: Machine.Code = {
+    address,
+    challenge: asked.value.code_challenge,
+    client_id: asked.value.client_id,
+    redirect_uri: asked.value.redirect_uri,
+    resource: asked.value.resource,
+    scopes: chosen.includes('swarms:read') ? chosen : ['swarms:read', ...chosen],
+  }
   await put(env, Machine.prefixes.code + (await digest(code)), { code: kept, kind: 'code' }, codeMs)
   return { ok: true, value: { redirect: back(asked.value.redirect_uri, { code, iss: site, state: asked.value.state }) } }
 }
 
 export type Tokens = { access_token: string; expires_in: number; refresh_token: string; scope: string; token_type: 'Bearer' }
 
-async function issue(env: Cloudflare.Env, grant: Grant): Promise<Tokens> {
+async function issue(env: Cloudflare.Env, spent: string, family: string, grant: Grant): Promise<Tokens | undefined> {
   const access = `swa_${random(Limits.OAuth.secretBytes)}`
   const refresh = `swr_${random(Limits.OAuth.secretBytes)}`
   assert(access !== refresh, 'an access token and its refresh token differ', grant.client_id)
   const kept: Grant = { address: grant.address, client_id: grant.client_id, scopes: grant.scopes }
-  await Promise.all([put(env, Machine.prefixes.access + (await digest(access)), { grant: kept, kind: 'access' }, accessSeconds * 1000), put(env, Machine.prefixes.refresh + (await digest(refresh)), { grant: kept, kind: 'refresh' }, refreshMs)])
+  const [accessKey, refreshKey] = await Promise.all([digest(access), digest(refresh)])
+  const now = Date.now()
+  const guarded = db(env).prepare(
+    'insert into sessions (key, value, expires_at) select ?, ?, ? where exists (select 1 from sessions where key = ? and expires_at > ?)',
+  )
+  const statements = [
+    guarded.bind(
+      Machine.prefixes.access + accessKey,
+      JSON.stringify(Machine.store({ family, grant: kept, kind: 'access' })),
+      now + accessSeconds * 1000,
+      spent,
+      now,
+    ),
+    guarded.bind(Machine.prefixes.refresh + refreshKey, JSON.stringify(Machine.store({ family, grant: kept, kind: 'refresh' })), now + refreshMs, spent, now),
+    db(env).prepare('delete from sessions where key = ?').bind(spent),
+  ]
+  const [minted, paired] = await db(env).batch(statements)
+  assert(minted?.meta.changes === paired?.meta.changes, 'an access token and its refresh token are written together', family)
+  if (!minted?.meta.changes) return undefined
   return { access_token: access, expires_in: accessSeconds, refresh_token: refresh, scope: grant.scopes.join(' '), token_type: 'Bearer' }
 }
 
@@ -275,9 +369,17 @@ function refused(refusal: Machine.Refusal): Outcome<never> {
   }
 }
 
-async function exchanged(env: Cloudflare.Env, step: Machine.Step): Promise<Outcome<Tokens>> {
-  if (!step.ok) return refused(step.refusal)
-  return { ok: true, value: await issue(env, step.grant) }
+async function rotate(env: Cloudflare.Env, spent: string, step: Machine.Step, lost: Machine.Refusal): Promise<Outcome<Tokens>> {
+  if (!step.ok) {
+    await db(env).prepare('delete from sessions where key = ?').bind(spent).run()
+    return refused(step.refusal)
+  }
+  const tokens = await issue(env, spent, step.family, step.grant)
+  return tokens ? { ok: true, value: tokens } : refused(lost)
+}
+
+function fresh() {
+  return random(Limits.OAuth.familyBytes)
 }
 
 export async function token(env: Cloudflare.Env, input: Record<string, unknown>): Promise<Outcome<Tokens>> {
@@ -288,16 +390,28 @@ export async function token(env: Cloudflare.Env, input: Record<string, unknown>)
     const code = text('code')
     const verifier = text('code_verifier')
     if (!code || !verifier) return fail(Limits.Http.invalid, 'invalid_request', 'Send code and code_verifier.')
-    const found = await take(env, Machine.prefixes.code + (await digest(code)))
+    const spent = Machine.prefixes.code + (await digest(code))
+    const found = await read(env, spent)
     const state: Machine.State = found?.kind === 'code' ? { at: 'issued', code: found.code } : { at: 'spent' }
-    return exchanged(env, Machine.step(state, { client, redirect: text('redirect_uri'), type: 'exchange', verified: await digest(verifier) }))
+    return rotate(
+      env,
+      spent,
+      Machine.step(state, { client, fresh: fresh(), redirect: text('redirect_uri'), type: 'exchange', verified: await digest(verifier) }),
+      'code_spent',
+    )
   }
   if (grant === 'refresh_token') {
     const refresh = text('refresh_token')
     if (!refresh) return fail(Limits.Http.invalid, 'invalid_request', 'Send refresh_token.')
-    const kept = granted(await take(env, Machine.prefixes.refresh + (await digest(refresh))), 'refresh')
-    const state: Machine.State = kept ? { at: 'rotating', grant: kept } : { at: 'spent' }
-    return exchanged(env, Machine.step(state, { client, narrowed: text('scope') ? parse(text('scope')) : undefined, type: 'refresh' }))
+    const spent = Machine.prefixes.refresh + (await digest(refresh))
+    const found = await read(env, spent)
+    const state: Machine.State = found?.kind === 'refresh' ? { at: 'rotating', family: found.family, grant: found.grant } : { at: 'spent' }
+    return rotate(
+      env,
+      spent,
+      Machine.step(state, { client, fresh: fresh(), narrowed: text('scope') ? parse(text('scope')) : undefined, type: 'refresh' }),
+      'refresh_spent',
+    )
   }
   return fail(Limits.Http.invalid, 'unsupported_grant_type', 'Swarms answers authorization_code and refresh_token grants.')
 }
@@ -306,21 +420,33 @@ export async function revoke(env: Cloudflare.Env, input: Record<string, unknown>
   const given = typeof input['token'] === 'string' ? input['token'] : undefined
   if (!given) return
   const hashed = await digest(given)
-  await db(env).batch([db(env).prepare('delete from sessions where key = ?').bind(Machine.prefixes.access + hashed), db(env).prepare('delete from sessions where key = ?').bind(Machine.prefixes.refresh + hashed)])
+  const keys = [Machine.prefixes.access + hashed, Machine.prefixes.refresh + hashed]
+  const found = (await Promise.all(keys.map((key) => read(env, key)))).find((one) => one?.kind === 'access' || one?.kind === 'refresh')
+  const family = found?.kind === 'access' || found?.kind === 'refresh' ? found.family : null
+  const drop = db(env).prepare('delete from sessions where key = ?')
+  const kin = db(env).prepare("delete from sessions where key >= ? and key < ? and json_extract(value, '$.family') = ?")
+  const kinds = ['access', 'refresh'] as const
+  await db(env).batch([
+    ...keys.map((key) => drop.bind(key)),
+    ...(family === null ? [] : kinds.map((kind) => kin.bind(Machine.prefixes[kind], above(Machine.prefixes[kind]), family))),
+  ])
 }
 
-const anonymous: Caller = { bearer: 'none', operated: false, scopes: new Set<Scope>(['swarms:read']) }
+function above(prefix: string) {
+  return prefix.slice(0, -1) + String.fromCharCode(prefix.charCodeAt(prefix.length - 1) + 1)
+}
 
 export async function caller(env: Cloudflare.Env, request: Request): Promise<Caller> {
   const given = /^Bearer\s+(\S+)$/i.exec(request.headers.get('authorization') ?? '')?.[1]
-  if (!given) return anonymous
+  if (!given) return { bearer: 'none' }
   if (given.startsWith('swa_')) {
-    const grant = granted(await read(env, Machine.prefixes.access + (await digest(given))), 'access')
-    return grant ? { address: grant.address, bearer: 'oauth', operated: false, scopes: new Set(grant.scopes) } : { ...anonymous, bearer: 'invalid' }
+    const found = await read(env, Machine.prefixes.access + (await digest(given)))
+    return found?.kind === 'access' ? { address: found.grant.address, bearer: 'oauth', scopes: new Set(found.grant.scopes) } : { bearer: 'invalid' }
   }
-  const [address, operated] = await Promise.all([Sessions.holder(env, given).catch(() => undefined), Operations.keyed(env, given)])
-  if (!address && !operated) return anonymous
-  return { address, bearer: operated ? 'operator' : 'session', operated, scopes: new Set(scopes) }
+  const [held, keyed] = await Promise.all([Sessions.holder(env, given).catch(() => undefined), Operations.keyed(env, given)])
+  if (keyed) return { address: held, bearer: 'operator' }
+  if (held) return { address: held, bearer: 'session' }
+  return { bearer: 'invalid' }
 }
 
 export async function form(request: Request): Promise<Record<string, unknown>> {

@@ -81,14 +81,14 @@ function blocked(messages: Rpc.Message[], caller: OAuth.Caller, server: Server) 
     const args = message.params['arguments']
     const input = typeof args === 'object' && args !== null ? (args as Record<string, unknown>) : {}
     const scope = server.tools.get(name)?.scope(input)
-    if (scope && !caller.scopes.has(scope)) return { id: message.id ?? null, scope, tool: name }
+    if (scope && !OAuth.scoped(caller).has(scope)) return { id: message.id ?? null, scope, tool: name }
   }
   return undefined
 }
 
 function refuse(site: string, caller: OAuth.Caller, refused: { id: unknown; scope: OAuth.Scope; tool: string }) {
   const signed = caller.bearer !== 'none'
-  const wanted = [...new Set([...caller.scopes, refused.scope])].join(' ')
+  const wanted = [...new Set([...OAuth.scoped(caller), refused.scope])].join(' ')
   const message = signed
     ? `${refused.tool} needs the ${refused.scope} scope, which this token was not granted. Sign in again and allow it.`
     : `${refused.tool} needs the ${refused.scope} scope: connect with OAuth (sign in with Tempo ID) first. Reading tools need no account.`
@@ -240,8 +240,8 @@ const watchMost = Limits.Mcp.watchMost
 
 function create(env: Cloudflare.Env, read: Cloudflare.Env, origin: string, caller: OAuth.Caller): Server {
   const tools = new Map<string, Tool>()
-  const address = caller.address
-  const operated = caller.operated
+  const address = OAuth.address(caller)
+  const operated = OAuth.operated(caller)
   const registerTool = <shape extends z.ZodRawShape>(
     name: string,
     config: { annotations: Record<string, boolean>; description: string; inputSchema: shape },
@@ -254,7 +254,7 @@ function create(env: Cloudflare.Env, read: Cloudflare.Env, origin: string, calle
     const label = labels[name] ?? scope({})
     const run = async (input: Record<string, unknown>, extra: Extra) => {
       const wanted = scope(input)
-      if (!caller.scopes.has(wanted)) return { ...text({ code: 'insufficient_scope', detail: `${name} needs the ${wanted} scope.`, scope: wanted, status: caller.bearer === 'none' ? Limits.Http.unauthorized : Limits.Http.forbidden }), isError: true } as const
+      if (!OAuth.scoped(caller).has(wanted)) return { ...text({ code: 'insufficient_scope', detail: `${name} needs the ${wanted} scope.`, scope: wanted, status: caller.bearer === 'none' ? Limits.Http.unauthorized : Limits.Http.forbidden }), isError: true } as const
       return handler(input as z.output<z.ZodObject<shape>>, extra)
     }
     tools.set(name, { annotations: config.annotations, description: `${config.description} Scope: ${label}.`, meta: { 'swarms/scope': label }, run, scope, shape: config.inputSchema })
