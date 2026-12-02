@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { waitUntil } from 'cloudflare:workers'
+import { assert } from '../shared/Assert.ts'
 import type { Boot, Face } from '../shared/Boot.ts'
 import * as Nickname from '../shared/Nickname.ts'
 import * as Hello from '../shared/Hello.ts'
@@ -36,12 +37,19 @@ export function moved(url: URL) {
   return undefined
 }
 
-const looked = new WeakMap<Request, Promise<Store.Called | null | undefined>>()
+type Lookup = { at: 'found'; called: Store.Called } | { at: 'unclaimed' } | { at: 'late' }
+
+function settle(found: Store.Called | null | undefined): Lookup {
+  if (found === undefined) return { at: 'late' }
+  return found === null ? { at: 'unclaimed' } : { at: 'found', called: found }
+}
+
+const looked = new WeakMap<Request, Promise<Lookup>>()
 
 function lookup(env: Cloudflare.Env, request: Request, name: string) {
   const held = looked.get(request)
   if (held) return held
-  const found = within(Store.calledRecently(env, name), Limits.Page.quickMs)
+  const found = within(Store.calledRecently(env, name), Limits.Page.quickMs).then(settle)
   looked.set(request, found)
   return found
 }
@@ -66,8 +74,8 @@ export async function renamed(env: Cloudflare.Env, request: Request) {
   const named = Nickname.parse(path)
   if (!named) return undefined
   const found = await lookup(env, request, named.name)
-  if (!found || found.current === named.name) return undefined
-  return `${Nickname.path({ id: found.swarm, nickname: found.current })}${named.tail}${url.search}`
+  if (found.at !== 'found' || found.called.current === named.name) return undefined
+  return `${Nickname.path({ id: found.called.swarm, nickname: found.called.current })}${named.tail}${url.search}`
 }
 
 let template: string | undefined
@@ -121,7 +129,11 @@ function zone(cookie: string | null) {
 
 type Head = Share.Share
 
-type Calling = Promise<Store.Called | null | undefined> | undefined
+type Detailing = Promise<Awaited<ReturnType<typeof Operations.detail>> | undefined>
+
+type Rooming = Promise<Awaited<ReturnType<typeof Operations.room>> | undefined>
+
+type Calling = Promise<Lookup> | undefined
 
 async function gather(env: Cloudflare.Env, url: URL, calling: Calling): Promise<{ data: Record<string, unknown>; head: Head; status: number; whole: boolean }> {
   const path = url.pathname.replace(/\/$/, '') || '/'
@@ -152,8 +164,11 @@ async function gather(env: Cloudflare.Env, url: URL, calling: Calling): Promise<
     return { data, head: Share.share(site, Share.listing('home', []), { description: read?.ok ? `Rode ${read.value.swarms.length} swarm${read.value.swarms.length === 1 ? '' : 's'} with $${Number(read.value.ridden).toFixed(2)}.` : 'A rider on Swarms.', path, title: `${handle} · Swarms` }), status: read && !read.ok && read.status === Limits.Http.missing ? Limits.Http.missing : Limits.Http.ok, whole: false }
   }
   const named = Nickname.parse(path)
-  const found = named && (await calling)
-  if (named && !found) return found === null && !named.tail ? unclaimed(env, site, named.name) : { data, head: lost, status: found === null ? Limits.Http.missing : Limits.Http.ok, whole: false }
+  assert(!named || calling, 'a nickname page looks its name up')
+  const looked = calling && (await calling)
+  if (looked?.at === 'late') return { data, head: Share.share(site, Share.listing('home', [])), status: Limits.Http.unavailable, whole: false }
+  if (named && looked?.at === 'unclaimed') return named.tail ? { data, head: lost, status: Limits.Http.missing, whole: false } : unclaimed(env, site, named.name)
+  const found = looked?.at === 'found' ? looked.called : undefined
   const [, raw = '', tail] = named ? [path, '', named.tail] : (swarmed.exec(path) ?? [])
   const picked = /^\/[nt]\/([0-9a-z]+)$/.exec(tail ?? '')?.[1]
   const id = found ? found.swarm : decodeURIComponent(raw)
@@ -161,9 +176,11 @@ async function gather(env: Cloudflare.Env, url: URL, calling: Calling): Promise<
   const listing = within(Operations.list(env, {}), Limits.Page.quickMs).then((list) => {
     if (list?.ok) data['swarms'] = Operations.listed(list.value)
   })
+  const detailing = within(Operations.detail(env, { swarm: id }, false), Limits.Page.slowMs)
+  const rooming = within(Operations.room(env, { swarm: id }), Limits.Page.slowMs)
   const row = await within(Store.find(env, id), Limits.Page.quickMs)
   if (row?.form === 'tree' && !row.archived_at) {
-    const drawn = await grove(env, site, url, id, picked ?? 'root', lost, data)
+    const drawn = await grove(env, site, url, id, picked ?? 'root', lost, data, detailing, rooming)
     await listing
     return drawn
   }
@@ -173,8 +190,8 @@ async function gather(env: Cloudflare.Env, url: URL, calling: Calling): Promise<
     return found ? within(Artifacts.read(env, id, found.slug, found.entry).catch(() => undefined), Limits.Page.quickMs) : undefined
   })
   const [detail, room, updates, shelf, branched, progressed, snapshot, surface, team] = await Promise.all([
-    within(Operations.detail(env, { swarm: id }, false), Limits.Page.slowMs),
-    within(Operations.room(env, { swarm: id }), Limits.Page.slowMs),
+    detailing,
+    rooming,
     within(Operations.updates(env, { limit: Limits.Page.firstUpdates, swarm: id }), Limits.Page.slowMs),
     shelved,
     within(Operations.branches(env, { swarm: id }), Limits.Page.slowMs),
@@ -215,14 +232,14 @@ async function unclaimed(env: Cloudflare.Env, site: string, name: string): Promi
   return { data, head: Share.share(site, subject, { path: `/${name}`, ...(problem ? {} : { title: `Start a swarm on ${Nickname.topic(name)} · Swarms` }) }), status: Limits.Http.ok, whole: false }
 }
 
-async function grove(env: Cloudflare.Env, site: string, url: URL, id: string, nid: string, lost: Head, data: Record<string, unknown>): Promise<{ data: Record<string, unknown>; head: Head; status: number; whole: boolean }> {
+async function grove(env: Cloudflare.Env, site: string, url: URL, id: string, nid: string, lost: Head, data: Record<string, unknown>, detailing: Detailing, rooming: Rooming): Promise<{ data: Record<string, unknown>; head: Head; status: number; whole: boolean }> {
   const [detail, tree, node, burn, proofs, room, headed] = await Promise.all([
-    within(Operations.detail(env, { swarm: id }, false), Limits.Page.slowMs),
+    detailing,
     within(Operations.tree(env, { depth: 2, swarm: id }), Limits.Page.slowMs),
     within(Operations.node(env, { node: nid, swarm: id }), Limits.Page.slowMs),
     within(Operations.burn(env, { every: 'hour', swarm: id }), Limits.Page.slowMs),
     within(Operations.proofs(env, { swarm: id }), Limits.Page.slowMs),
-    within(Operations.room(env, { swarm: id }), Limits.Page.slowMs),
+    rooming,
     within(Og.head(env, site, url).catch(() => undefined), Limits.Page.slowMs),
   ])
   if (!detail) return { data, head: Share.share(site, Share.listing('home', [])), status: Limits.Http.ok, whole: false }
@@ -252,7 +269,8 @@ export async function page(request: Request, env: Cloudflare.Env) {
   const cookie = request.headers.get('cookie')
   const build = await built(env, url.origin).catch(() => '')
   const named = Nickname.parse(url.pathname)
-  const swarm = named ? ((await lookup(env, request, named.name))?.swarm ?? '') : ''
+  const looked = named ? await lookup(env, request, named.name) : undefined
+  const swarm = looked?.at === 'found' ? looked.called.swarm : ''
   return Edge.page(request, `${build}|${mobile(request) ? 'm' : 'd'}|${zone(cookie) ?? ''}|${Rail.parse(cookie)}|${swarm}|${url.pathname === '/' ? Hello.parse(cookie) : ''}`, (given) => draw(given, env))
 }
 
@@ -315,6 +333,7 @@ async function draw(request: Request, env: Cloudflare.Env) {
     return false
   })
   const id = /^\/s\/([^/]+)/.exec(url.pathname)?.[1]
-  const status = !rendered(url.pathname) ? Limits.Http.missing : id ? ((await Store.exists(env, decodeURIComponent(id)).catch(() => true)) ? Limits.Http.ok : Limits.Http.missing) : named?.tail && (await calling) === null ? Limits.Http.missing : Limits.Http.ok
+  const looked = calling && (await calling)
+  const status = !rendered(url.pathname) ? Limits.Http.missing : id ? ((await Store.exists(env, decodeURIComponent(id)).catch(() => true)) ? Limits.Http.ok : Limits.Http.missing) : looked?.at === 'late' ? Limits.Http.unavailable : named?.tail && looked?.at === 'unclaimed' ? Limits.Http.missing : Limits.Http.ok
   return { response: new Response(readable, { headers: { 'cache-control': 'private, no-cache', 'content-type': 'text/html; charset=utf-8', link: `<${Site.base}/fonts/ParadigmSerif-BetaRegular.woff2>; rel=preload; as=font; crossorigin` }, status }), whole }
 }
