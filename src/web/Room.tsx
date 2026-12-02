@@ -10,6 +10,7 @@ import * as Api from './api.ts'
 import { BoardPin } from './BoardPin.tsx'
 import { seeded } from './boot.ts'
 import * as Local from './local.ts'
+import * as Feed from './feed.ts'
 import * as Outbox from './outbox.ts'
 import { code } from './pay.ts'
 import { ago, day, minute, usd } from './format.ts'
@@ -262,9 +263,10 @@ export const Room = memo(function Room(props: {
   const [messages, setMessages] = useState<readonly Said[]>(() => seed?.messages ?? [])
   const [members, setMembers] = useState<readonly Member[]>(() => seed?.members ?? [])
   const [me, setMe] = useState<Me | null>(null)
-  const [loaded, setLoaded] = useState(!!seed)
-  const [failed, setFailed] = useState<string>()
-  const [misses, setMisses] = useState(0)
+  const [feed, setFeed] = useState<Feed.Feed>(() => (seed ? { at: 'ready', paging: false } : Feed.loading))
+  const loaded = Feed.loaded(feed)
+  const failed = Feed.why(feed)
+  const wait = Feed.retryMs(feed)
   const [earlier, setEarlier] = useState(() => (seed?.messages.length ?? 0) >= Limits.Operations.messagesPage)
   const [online, setOnline] = useState<readonly string[]>([])
   const [watching, setWatching] = useState(0)
@@ -299,24 +301,22 @@ export const Room = memo(function Room(props: {
         if (!after) setEarlier(room.messages.length >= Limits.Operations.messagesPage)
         setMembers(room.members)
         setMe(room.me)
-        setLoaded(true)
-        setFailed(undefined)
-        setMisses(0)
+        setFeed((current) => Feed.step(current, { type: 'loaded' }) ?? current)
         fetched.current = Date.now()
         if (token && !room.me) Wallet.signOut()
       } catch (error) {
-        setFailed(reason(error))
-        setMisses((count) => count + 1)
+        const why = reason(error)
+        setFeed((current) => Feed.step(current, { type: 'failed', why }) ?? current)
       }
     },
     [id, token],
   )
 
   useEffect(() => {
-    if (!misses || !token) return
-    const timer = setTimeout(() => void load(last.current), Math.min(Limits.Client.roomBackoffMostMs, Limits.Client.roomBackoffMs * 2 ** (misses - 1)))
+    if (wait === null) return
+    const timer = setTimeout(() => void load(last.current), Math.min(wait, Limits.Client.roomBackoffMostMs))
     return () => clearTimeout(timer)
-  }, [misses, load, token])
+  }, [feed, load])
 
   useEffect(() => {
     last.current = messages.at(-1)?.id ?? 0
@@ -582,9 +582,14 @@ export const Room = memo(function Room(props: {
   const older = async () => {
     const first = messages[0]
     const element = list.current
-    if (!first || !element) return
+    if (!first || !element || Feed.paging(feed)) return
     const height = element.scrollHeight
-    const room = await Api.room(id, { before: first.id }).catch(() => undefined)
+    setFeed((current) => Feed.step(current, { type: 'paging' }) ?? current)
+    const room = await Api.room(id, { before: first.id }).then(
+      (room) => room,
+      (error: unknown) => void setProblem({ text: reason(error) }),
+    )
+    setFeed((current) => Feed.step(current, { type: 'paged' }) ?? current)
     if (!room) return
     setEarlier(room.messages.length >= Limits.Operations.messagesPage)
     setMessages((previous) => merge(previous, room.messages))
@@ -726,7 +731,8 @@ export const Room = memo(function Room(props: {
         }}
         ref={list}
       >
-        {earlier && <button className="chat-earlier" onClick={() => void older()} type="button">Earlier messages</button>}
+        {feed.at === 'stale' && <p className="chat-empty" role="status">Can't reach the chat. Trying again…</p>}
+        {earlier && <button aria-busy={Feed.paging(feed) || undefined} className="chat-earlier" disabled={Feed.paging(feed)} onClick={() => void older()} type="button">{Feed.paging(feed) ? 'Loading earlier…' : 'Earlier messages'}</button>}
         {!loaded && <p className="chat-empty">{failed ? `Couldn't load the chat. ${failed}` : 'Loading…'}</p>}
         {loaded && !listed.length && <p className="chat-empty">No messages yet. Say hi.</p>}
         {listed.map((row) => {
