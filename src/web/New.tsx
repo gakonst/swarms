@@ -7,7 +7,6 @@ import { here } from './boot.ts'
 import { ConnectRow } from './Connect.tsx'
 import type { Target } from './Contribute.tsx'
 import { Fuel } from './Contribute.tsx'
-import { General } from './General.tsx'
 import { remember } from './hooks.ts'
 import { launcher } from './launch.ts'
 import * as Names from './names.ts'
@@ -154,10 +153,5 @@ export function StartSheet(props: { config: Config | undefined; name?: string | 
 }
 
 export function New(props: { config: Config | undefined; name?: string }) {
-  return (
-    <>
-      <General config={props.config} />
-      <StartSheet config={props.config} name={props.name} onClose={() => back('/')} />
-    </>
-  )
+  return <StartSheet config={props.config} name={props.name} onClose={() => back('/')} />
 }

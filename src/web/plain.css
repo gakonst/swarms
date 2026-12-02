@@ -10,7 +10,7 @@
 .plain-list { margin:0; padding:0; list-style:none; border-top:1px solid var(--line); }
 .plain-row { display:flex; align-items:center; gap:12px; min-height:48px; padding:8px 0; border-bottom:1px solid var(--line); color:var(--fg); font:400 16px/1.45 var(--serif); text-decoration:none; }
 .plain-row:hover { background:var(--wash); }
-.plain-row .chip { flex-shrink:0; }
+.plain-row .money-chip { flex-shrink:0; }
 .plain-name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .plain-out { justify-self:start; min-height:44px; padding:0; border:0; background:none; color:var(--muted); font:400 12px/1.4 var(--mono); cursor:pointer; }
 .plain-out:hover { color:var(--fg); }
