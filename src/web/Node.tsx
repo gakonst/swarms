@@ -9,7 +9,7 @@ import { Pendings } from './Compose.tsx'
 import { asked, Fuel, valid } from './Contribute.tsx'
 import { duration, short, spent, stamp, usd } from './format.ts'
 import * as Grove from './grove.ts'
-import { message, useWallet } from './hooks.ts'
+import { useAttempt, useWallet } from './hooks.ts'
 import { Inline, Markdown } from './Markdown.tsx'
 import { Overlay } from './Overlay.tsx'
 import * as Pay from './pay.ts'
@@ -88,17 +88,10 @@ export function Ride(props: { anchor?: HTMLElement | null | undefined; config: C
 function Move(props: { mine: Tree.Funder; node: Tree.Node; nodes: Readonly<Record<string, Tree.Node>>; onDone: () => void; swarm: string }) {
   const [to, setTo] = useState('')
   const [amount, setAmount] = useState(props.mine.amount.replace(/\.?0+$/, ''))
-  const [state, setState] = useState<{ at: 'idle' } | { at: 'busy' } | { at: 'failed'; error: string }>({ at: 'idle' })
+  const [state, run] = useAttempt()
   const targets = Object.values(props.nodes).filter((node) => node.id !== props.node.id && !Grove.closed(node) && node.form !== 'triage')
   const submit = async () => {
-    setState({ at: 'busy' })
-    try {
-      await Api.moveNode(props.swarm, props.node.id, { amount: amount.trim(), to })
-      setState({ at: 'idle' })
-      props.onDone()
-    } catch (error) {
-      setState({ at: 'failed', error: message(error) })
-    }
+    if (await run(() => Api.moveNode(props.swarm, props.node.id, { amount: amount.trim(), to }))) props.onDone()
   }
   return (
     <details className="node-part node-form">
