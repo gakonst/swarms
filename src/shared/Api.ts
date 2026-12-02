@@ -1,4 +1,4 @@
-import type { Board } from './Drive.ts'
+import type { Board, Item } from './Drive.ts'
 import type { Picture } from './Picture.ts'
 import type * as Setup from './Setup.ts'
 import type * as Tree from './Tree.ts'
@@ -358,7 +358,7 @@ export type Replied = { me: Me | null; members: Member[]; next: number; parent: 
 
 export type Reacted = { id: number; reactions: Reaction[] }
 
-export type Room = { me: Me | null; members: Member[]; messages: Said[]; next: number }
+export type Room = { items?: Item[]; me: Me | null; members: Member[]; messages: Said[]; next: number }
 
 export type Posted = { me: Me; message: Said }
 

@@ -39,7 +39,8 @@ import * as Archive from './machines/Archive.ts'
 import * as Payment from './machines/Payment.ts'
 import * as Phase from './Phase.ts'
 import type { Cause, Pulsed, Why } from '../shared/Api.ts'
-import type { Board } from '../shared/Drive.ts'
+import * as Topics from '../shared/Drive.ts'
+import type { Board, Item } from '../shared/Drive.ts'
 import * as Search from './Search.ts'
 import * as Sessions from './Sessions.ts'
 import * as Lobby from './Lobby.ts'
@@ -97,12 +98,14 @@ export type View = {
 export type Stamp = { quiet: boolean; version: string }
 
 export type Spoken = {
+  answers?: boolean | undefined
   author: Address
   mentions: Address[]
   parent?: number | undefined
   steer: { amount: string; context?: string; note: string; noteId: string } | null
   swarm: string
   text: string
+  topic?: string | undefined
 }
 
 type Seen = { title: string; turn: number; version: number }
@@ -1001,13 +1004,29 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     this.changed('detail')
   }
 
-  chat(query: { after: number; before?: number | undefined; limit: number }) {
+  chat(query: { after: number; before?: number | undefined; items?: number | undefined; limit: number }): {
+    items?: Item[]
+    messages: Said[]
+    stamp: ReturnType<Swarm['stamp']>
+  } {
     const stamp = this.stamp()
-    return { messages: Chat.messages(this, query), stamp }
+    return { messages: Chat.messages(this, query), stamp, ...(query.items === undefined ? {} : { items: Drive.earlier(this, query.items) }) }
   }
 
   async textLimit(): Promise<Texts.Limit> {
     return this.board.maxText()
+  }
+
+  async topical(swarm: string, text: string): Promise<{ root: number; topic: Topics.Topic } | null> {
+    const topic = Topics.topic(text)
+    const found = Drive.lifecycle(this)
+    if (!topic || found.state === 'unboarded') return null
+    const root = found.board.root
+    if (topic.kind === 'item') return this.ctx.storage.sql.exec('SELECT 1 FROM board_items WHERE id = ?', topic.id).toArray().length ? { root, topic } : null
+    const agent = this.agent()?.id
+    if (!agent) return null
+    const listed = await this.subagents(swarm)
+    return listed.ok && listed.value.list.some((one) => one.agent_id === topic.id) ? { root, topic } : null
   }
 
   async say(input: Spoken): Promise<Said | null> {
@@ -1038,6 +1057,49 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     return said
   }
 
+  async sayIn(input: Spoken & { topic: string }): Promise<Said | null> {
+    const found = await this.topical(input.swarm, input.topic)
+    if (!found) return null
+    this.marked += 1
+    this.kv.put('id', input.swarm)
+    const node = Topics.topicOf(found.topic.kind, found.topic.id)
+    const said = Chat.speak(this, input.author, redact(input.text), input.mentions, null, null, { node, parent: found.root })
+    if (found.topic.kind === 'agent') {
+      this.ctx.waitUntil(this.converse(input, said, found.topic.id, found.root))
+      return said
+    }
+    const state = Drive.commented(this, found.topic.id)
+    this.changed('detail')
+    if (state === 'open') await this.wake('note')
+    const agent = this.agent()?.id
+    if (state === 'flying' && agent && this.turn())
+      await Gateway.prompt(this.env, input.swarm, agent, {
+        prompt: `A rider replied in the thread of Board item #${found.topic.id}, which this turn is working on: ${said.text}`,
+        steer: true,
+      })
+    return said
+  }
+
+  async converse(input: Spoken, said: Said, branch: number, root: number) {
+    const node = Topics.topicOf('agent', branch)
+    const reply = (text: string) => void Chat.speak(this, null, redact(text), [], null, null, { node, parent: root })
+    const agent = this.agent()?.id
+    if (!agent) return reply('The swarm has no agent running now, so this did not reach it.')
+    const told = await Gateway.tell(this.env, input.swarm, agent, branch, `A rider wrote to you in your thread in the swarm's room: ${said.text}`)
+    if (!input.answers) {
+      if (!told.ok) reply(`This did not reach the agent: ${told.detail}`)
+      return
+    }
+    const talk = Chat.topical(this, root, node, Btw.maxThread * 2).filter((message) => message.id < said.id)
+    const thread: Btw.Exchange[] = talk.flatMap((message, index) => {
+      const next = talk[index + 1]
+      return message.author && next && !next.author ? [{ answer: next.text, question: message.text }] : []
+    })
+    const answered = await this.btw({ address: input.author, branch, prompt: Btw.ask(Btw.fit(thread), said.text), question: said.text, swarm: input.swarm })
+    if (answered.ok) return reply(answered.value)
+    reply(told.ok ? `It has your message, but could not answer here: ${answered.detail}` : `This did not reach the agent: ${told.detail}`)
+  }
+
   async onBoard(input: Spoken, said: Said) {
     const found = Drive.lifecycle(this)
     if (found.state === 'unboarded' || found.board.root !== said.parent) return false
@@ -1065,7 +1127,7 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     return Chat.react(this, input)
   }
 
-  replies(id: number, query: { after: number; limit: number }) {
+  replies(id: number, query: { after: number; limit: number; topic?: string | undefined }) {
     return Chat.thread(this, id, query)
   }
 

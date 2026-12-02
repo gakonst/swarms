@@ -842,6 +842,7 @@ export const Drive = {
   keyWordLeast: 3,
   contextItems: 12,
   shownItems: 40,
+  notesMost: 6,
   missesShown: 4,
   capMost: 100_000,
 } as const
@@ -870,7 +871,8 @@ export const DriveWhy: Record<keyof typeof Drive, string> = {
   keyWordsMost: "Dedupe compares at most this many of a title's words.",
   keyWordLeast: 'Words shorter than this do not count toward a dedupe key.',
   contextItems: 'A planning turn sees at most this many results and dead ends.',
-  shownItems: 'The Board shows at most this many items.',
+  shownItems: 'The Board shows at most this many items; older ones page in with the room.',
+  notesMost: "A turn that takes a Board item reads at most this many of the newest replies in that item's thread.",
   missesShown: 'The stuck post lists at most this many of the items that made no progress.',
   capMost: 'The largest turn cap a creator can set.',
 }

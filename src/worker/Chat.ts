@@ -89,6 +89,14 @@ export function root(self: Swarm, id: number): number | null {
   return row ? Number(row.parent ?? row.id) : null
 }
 
+export function topical(self: Swarm, root: number, topic: string, limit: number): Said[] {
+  return self.ctx.storage.sql
+    .exec<Record<string, SqlStorageValue>>(`${selected} WHERE parent = ? AND node = ? ORDER BY id DESC LIMIT ?`, root, topic, limit)
+    .toArray()
+    .reverse()
+    .map(said)
+}
+
 export function follow(self: Swarm, node: string, text: string) {
   const row = self.ctx.storage.sql.exec<{ id: number }>('SELECT id FROM chat WHERE node = ? AND parent IS NULL ORDER BY id LIMIT 1', node).toArray()[0]
   if (row) speak(self, null, redact(text), [], null, null, { parent: Number(row.id) })
@@ -156,13 +164,19 @@ export function react(self: Swarm, input: { author: Address; emoji: string; mess
   return list
 }
 
-export function thread(self: Swarm, id: number, query: { after: number; limit: number }): { next: number; parent: Said; replies: Said[] } | null {
+export function thread(self: Swarm, id: number, query: { after: number; limit: number; topic?: string | undefined }): { next: number; parent: Said; replies: Said[] } | null {
   const top = root(self, id)
   if (top === null) return null
   const sql = self.ctx.storage.sql
   const head = sql.exec<Record<string, SqlStorageValue>>(`${selected} WHERE id = ?`, top).toArray()[0]
   if (!head) return null
-  const replies = sql.exec<Record<string, SqlStorageValue>>(`${selected} WHERE parent = ? AND id > ? ORDER BY id LIMIT ?`, top, query.after, query.limit).toArray().map(said)
+  const replies = (
+    query.topic === undefined
+      ? sql.exec<Record<string, SqlStorageValue>>(`${selected} WHERE parent = ? AND node IS NULL AND id > ? ORDER BY id LIMIT ?`, top, query.after, query.limit)
+      : sql.exec<Record<string, SqlStorageValue>>(`${selected} WHERE parent = ? AND node = ? AND id > ? ORDER BY id LIMIT ?`, top, query.topic, query.after, query.limit)
+  )
+    .toArray()
+    .map(said)
   const [parent] = decorated(self, [said(head)])
   return { next: replies.at(-1)?.id ?? query.after, parent: parent!, replies: decorated(self, replies) }
 }

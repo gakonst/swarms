@@ -16,7 +16,30 @@ export type ItemState = (typeof itemStates)[number]
 
 export type Origin = 'human' | 'lead'
 
-export type Item = { at: number; id: number; message: number | null; source: Origin; state: ItemState; title: string; turn: number | null; why: string | null }
+export type Item = {
+  at: number
+  id: number
+  message: number | null
+  replies?: number
+  source: Origin
+  state: ItemState
+  title: string
+  turn: number | null
+  why: string | null
+}
+
+export type Topic = { id: number; kind: 'agent' | 'item' }
+
+export const topicPattern = /^(agent|item):([1-9][0-9]*)$/
+
+export function topic(text: string): Topic | null {
+  const found = topicPattern.exec(text)
+  return found?.[1] && found[2] ? { id: Number(found[2]), kind: found[1] === 'agent' ? 'agent' : 'item' } : null
+}
+
+export function topicOf(kind: Topic['kind'], id: number) {
+  return kind + ':' + id
+}
 
 export type Phase = { halt: null; state: 'planning' | 'driving' } | { halt: Halt; state: 'paused' }
 

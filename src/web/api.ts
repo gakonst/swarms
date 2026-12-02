@@ -311,19 +311,24 @@ export function rename(name: string | null) {
   return signed(() => fixture ? staged((fixtures) => fixtures.rename(who(), name)) : request<Account>('/api/me', { name }))
 }
 
-export function room(id: string, query: { after?: number; before?: number } = {}) {
+export function room(id: string, query: { after?: number; before?: number; items?: number } = {}) {
   const search = new URLSearchParams()
   if (query.after) search.set('after', String(query.after))
   if (query.before) search.set('before', String(query.before))
+  if (query.items) search.set('items', String(query.items))
   return fixture ? staged((fixtures) => fixtures.room(id, query, bearer ? visitor : undefined)) : request<Room>(`${path(id)}/chat?${search}`)
 }
 
-export function say(id: string, input: { artifact?: boolean; btw?: readonly Btw.Exchange[]; parent?: number; steer?: string; text: string }) {
+export function say(id: string, input: { artifact?: boolean; btw?: readonly Btw.Exchange[]; parent?: number; steer?: string; text: string; topic?: string }) {
   return signed(() => fixture ? staged((fixtures) => fixtures.say(id, input, who())) : request<Posted>(`${path(id)}/chat`, input))
 }
 
-export function replies(id: string, message: number, after = 0) {
-  return fixture ? staged((fixtures) => fixtures.replies(id, message, after, bearer ? visitor : undefined)) : request<Replied>(`${path(id)}/chat/${message}${after ? `?after=${after}` : ''}`)
+export function replies(id: string, message: number, after = 0, topic?: string) {
+  const search = new URLSearchParams()
+  if (after) search.set('after', String(after))
+  if (topic) search.set('topic', topic)
+  const query = search.size ? `?${search}` : ''
+  return fixture ? staged((fixtures) => fixtures.replies(id, message, after, bearer ? visitor : undefined, topic)) : request<Replied>(`${path(id)}/chat/${message}${query}`)
 }
 
 export function react(id: string, message: number, input: { emoji: string; on: boolean }) {

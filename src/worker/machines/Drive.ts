@@ -307,10 +307,13 @@ export function question(misses: readonly Pick<Item, 'id' | 'title' | 'why'>[], 
   ].join('\n')
 }
 
-export function dispatched(items: readonly Pick<Item, 'id' | 'source' | 'title'>[]) {
+export function dispatched(items: readonly Pick<Item, 'id' | 'source' | 'title'>[], notes: ReadonlyMap<number, readonly string[]> = new Map()) {
   return [
     "Board items for this turn, from the swarm's Board thread (riders' items first):",
-    ...items.map((item) => '#' + item.id + (item.source === 'human' ? ' (from a rider)' : '') + ' ' + item.title),
+    ...items.flatMap((item) => [
+      '#' + item.id + (item.source === 'human' ? ' (from a rider)' : '') + ' ' + item.title,
+      ...(notes.get(item.id) ?? []).map((note) => '  In its thread, ' + note),
+    ]),
     'Work on them in order. End your update with one line per item: "Done: #id" when it is finished, or "Dead end: #id why" when it cannot work. Write "Goal met" on its own line only when the goal is reached and nothing is left.',
   ].join('\n')
 }

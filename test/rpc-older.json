@@ -101,6 +101,7 @@
   "fallbacks": {
     "viewed": "view",
     "counted": "funded",
-    "textLimit": "say"
+    "textLimit": "say",
+    "sayIn": "say"
   }
 }

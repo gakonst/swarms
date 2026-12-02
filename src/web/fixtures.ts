@@ -436,10 +436,16 @@ function boardOf(swarm: Live): Drive.Board | null {
   const root = seed(swarm).chat.find((item) => item.node === Drive.node && item.parent === undefined)
   if (!root) return null
   const halt = haltOf()
+  const talk = new Map<number, number>()
+  for (const item of seed(swarm).chat) {
+    const found = item.node && item.parent !== undefined ? Drive.topic(item.node) : null
+    if (found?.kind === 'item') talk.set(found.id, (talk.get(found.id) ?? 0) + 1)
+  }
   const items = listed.map(([title, state, source], index): Drive.Item => ({
     at: at((index + 1) * Limits.FixtureBoard.itemMinutes),
     id: index + 1,
     message: null,
+    ...(talk.has(index + 1) ? { replies: talk.get(index + 1) ?? 0 } : {}),
     source,
     state: halt && state === 'flying' ? 'open' : state,
     title,
@@ -1232,12 +1238,12 @@ export async function room(key: string, query: { after?: number; before?: number
   return delay(Limits.Fixture.readMs, { me: me(swarm, who), members: members(swarm), messages, next: messages.at(-1)?.id ?? query.after ?? 0 })
 }
 
-export async function replies(key: string, message: number, after: number, who: `0x${string}` | undefined): Promise<Replied> {
+export async function replies(key: string, message: number, after: number, who: `0x${string}` | undefined, topic?: string): Promise<Replied> {
   const swarm = seed(await find(key))
   const top = rooted(swarm, message)
   const parent = swarm.chat.find((item) => item.id === top)
   if (top === undefined || !parent) throw fail(Limits.Http.missing, 'not_found', 'No message in this room has that id.')
-  const list = swarm.chat.filter((item) => item.parent === top && item.id > after).map((item) => decorated(swarm, item))
+  const list = swarm.chat.filter((item) => item.parent === top && item.id > after && item.node === topic).map((item) => decorated(swarm, item))
   return delay(Limits.Fixture.repliesMs, { me: me(swarm, who), members: members(swarm), next: list.at(-1)?.id ?? after, parent: decorated(swarm, parent), replies: list })
 }
 
@@ -1258,7 +1264,7 @@ export async function react(key: string, message: number, input: { emoji: string
   return delay(Limits.Fixture.reactMs, { id: message, reactions: kept })
 }
 
-export async function say(key: string, input: { artifact?: boolean; parent?: number; steer?: string; text: string }, who: `0x${string}` | undefined): Promise<Posted> {
+export async function say(key: string, input: { artifact?: boolean; parent?: number; steer?: string; text: string; topic?: string }, who: `0x${string}` | undefined): Promise<Posted> {
   const swarm = seed(await find(key))
   if (scene.has('stall')) return new Promise<Posted>(() => {})
   if (scene.has('mute')) return new Promise<Posted>((_, reject) => setTimeout(() => reject(fail(Limits.Http.unavailable, 'unavailable', 'The room is not answering right now.')), Limits.Fixture.askMs))
@@ -1268,6 +1274,16 @@ export async function say(key: string, input: { artifact?: boolean; parent?: num
   const seated = swarm.steering === 'team' ? rostered(swarm).seats.find((found) => found.address === who.toLowerCase()) : undefined
   if (!self?.member && !seated) throw fail(Limits.Http.forbidden, 'not_member', 'Ride this swarm first: money or a lent machine lets you post in its room.')
   const text = input.text.trim()
+  if (input.topic !== undefined) {
+    const root = swarm.chat.find((item) => item.node === Drive.node && item.parent === undefined)
+    if (!root || !Drive.topic(input.topic)) throw fail(Limits.Http.missing, 'not_found', 'No Board item or agent in this swarm has that id.')
+    const node = input.topic
+    const reply = post(key, swarm, { artifact: null, at: Date.now(), author: who, id: (swarm.chat.at(-1)?.id ?? 0) + 1, mentions: mentions(swarm, text), node, parent: root.id, steer: null, text })
+    changed(key, ['detail'])
+    if (node.startsWith('agent:'))
+      setTimeout(() => void post(key, swarm, { artifact: null, at: Date.now(), author: null, id: (swarm.chat.at(-1)?.id ?? 0) + 1, mentions: [], node, parent: root.id, steer: null, text: 'Got it. I will fold that into my next step and report back here.' }), Limits.Fixture.askMs)
+    return delay(Limits.Fixture.postMs, { me: self, message: reply })
+  }
   if (input.parent !== undefined) {
     if (Mention.steers(text)) throw fail(Limits.Http.invalid, 'invalid_request', '@swarm goes in the room, not in a thread: post it as its own message.')
     const parent = rooted(swarm, input.parent)

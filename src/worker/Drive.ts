@@ -92,6 +92,49 @@ export function items(self: Swarm, limit: number = Limits.Drive.shownItems) {
     .map(item)
 }
 
+export function earlier(self: Swarm, before: number, limit: number = Limits.Drive.shownItems) {
+  return where(self, "state IN ('done', 'dead') AND id < ? ORDER BY id DESC LIMIT ?", before, limit).map(({ attempts: _attempts, ...shown }) => shown)
+}
+
+export function replied(self: Swarm, root: number): Map<number, number> {
+  const out = new Map<number, number>()
+  for (const row of self.ctx.storage.sql.exec<{ n: number; node: string }>(
+    "SELECT node, COUNT(*) AS n FROM chat WHERE parent = ? AND node LIKE 'item:%' GROUP BY node",
+    root,
+  )) {
+    const found = Shared.topic(String(row.node))
+    if (found?.kind === 'item') out.set(found.id, Number(row.n))
+  }
+  return out
+}
+
+function notes(self: Swarm, root: number, taken: readonly Item[]): Map<number, string[]> {
+  const out = new Map<number, string[]>()
+  for (const one of taken) {
+    const said = Chat.topical(self, root, Shared.topicOf('item', one.id), Limits.Drive.notesMost)
+    if (said.length)
+      out.set(
+        one.id,
+        said.map((message) => 'a rider wrote: ' + redact(message.text)),
+      )
+  }
+  return out
+}
+
+export function commented(self: Swarm, id: number): 'open' | 'flying' | 'ended' | null {
+  const found = lifecycle(self)
+  if (found.state === 'unboarded') return null
+  const one = where(self, 'id = ?', id)[0]
+  if (!one) return null
+  if (one.state === 'done' || one.state === 'dead') return 'ended'
+  const lifted = found.board.halt !== null && Machine.wakes(found.board.halt, 'note')
+  if (lifted) {
+    const now = live(self)
+    Machine.write(store(self), now, { ...Machine.fields(found.board), halt: null, misses: 0 }, now, Machine.rev(found))
+  }
+  return one.state
+}
+
 function where(self: Swarm, clause: string, ...values: SqlStorageValue[]) {
   return self.ctx.storage.sql
     .exec<Row>(`${columns} WHERE ${clause}`, ...values)
@@ -131,7 +174,7 @@ function insert(self: Swarm, input: { message: number | null; source: Origin; ti
 }
 
 export function human(self: Swarm, said: Said): number | undefined {
-  if (!said.author || said.parent === undefined) return undefined
+  if (!said.author || said.parent === undefined || said.node !== undefined) return undefined
   const found = lifecycle(self)
   if (found.state === 'unboarded' || said.parent !== found.board.root) return undefined
   const named = Machine.title(said.text)
@@ -193,7 +236,7 @@ export function order(self: Swarm, input: { choice: Machine.Choice; n: number; n
     live(self),
     Machine.rev(found),
   )
-  if (taken.length) return { items: taken, text: Machine.dispatched(taken) }
+  if (taken.length) return { items: taken, text: Machine.dispatched(taken, notes(self, found.board.root, taken)) }
   if (!planning) return { items: [], text: '' }
   const results = where(self, "state = 'done' ORDER BY id DESC LIMIT ?", Limits.Drive.contextItems)
   const ends = where(self, "state = 'dead' ORDER BY id DESC LIMIT ?", Limits.Drive.contextItems)
@@ -339,11 +382,12 @@ export function view(self: Swarm): Board | null {
   const found = lifecycle(self)
   if (found.state === 'unboarded') return null
   const board = found.board
+  const talk = replied(self, board.root)
   return {
     cap: board.cap,
     counts: counts(self),
     ...(found.state === 'paused' ? { halt: found.halt, state: found.state } : { halt: null, state: found.state }),
-    items: items(self).map(({ attempts: _attempts, ...shown }) => shown),
+    items: items(self).map(({ attempts: _attempts, ...shown }) => (talk.has(shown.id) ? { ...shown, replies: talk.get(shown.id) ?? 0 } : shown)),
     plan: board.plan,
     root: board.root,
     source: board.source,

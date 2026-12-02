@@ -70,6 +70,7 @@ import * as Credit from '../shared/Credit.ts'
 import * as Door from '../shared/Door.ts'
 import * as Memo from '../shared/Memo.ts'
 import * as Mention from '../shared/Mention.ts'
+import * as Topics from '../shared/Drive.ts'
 import * as Reaction from '../shared/Reaction.ts'
 import * as Texts from '../shared/Texts.ts'
 import * as Nickname from '../shared/Nickname.ts'
@@ -370,6 +371,7 @@ export const schema = {
   room: z.object({
     after: z.coerce.number().int().min(0).default(0).describe('Return the messages after this id; 0 returns the newest.'),
     before: z.coerce.number().int().min(1).optional().describe('Return the messages before this id, to read further back.'),
+    items: z.coerce.number().int().min(1).optional().describe('Also return the finished Board items before this item id, newest first, to read the Board further back.'),
     limit: z.coerce.number().int().min(1).max(Limits.Operations.pageMost).default(Limits.Operations.messagesPage).describe('At most this many messages.'),
     swarm: id,
   }),
@@ -398,6 +400,13 @@ export const schema = {
       ),
     parent: z.coerce.number().int().min(1).optional().describe("Reply in this message's thread instead of the room; a reply to a reply goes in the same thread. Replies carry no @swarm steer."),
     swarm: id,
+    topic: z
+      .string()
+      .regex(Topics.topicPattern, 'A topic is item:<id> or agent:<id>.')
+      .optional()
+      .describe(
+        "Post in the thread of one Board item (item:<id>) or one agent (agent:<id>, its branch id) instead of the room. A Board item's thread goes to the lead with the item. An agent's thread is told to that agent, and a rider whose money could pay for side questions gets the agent's answer in the thread.",
+      ),
     text: z
       .string()
       .trim()
@@ -415,6 +424,7 @@ export const schema = {
     limit: z.coerce.number().int().min(1).max(Limits.Operations.pageMost).default(Limits.Operations.repliesPage).describe('At most this many replies, oldest first.'),
     message: z.coerce.number().int().min(1).describe("The thread's first message, or any reply in it."),
     swarm: id,
+    topic: z.string().regex(Topics.topicPattern, 'A topic is item:<id> or agent:<id>.').optional().describe("With the Board thread's first message: only the replies in this Board item's or agent's thread."),
   }),
   search: z.object({
     kind: z.enum(sources).optional().describe('Only hits of this kind.'),
@@ -920,14 +930,15 @@ export async function listened(env: Cloudflare.Env, input: Input<'room'>, addres
   const query = parsed.value
   const seen = Store.seen(query.swarm)
   const listing = Store.members(env, query.swarm)
-  const chatting = seen ? Promise.resolve(stub(env, query.swarm).chat({ after: query.after, before: query.before, limit: query.limit })) : undefined
+  const asked = { after: query.after, before: query.before, items: query.items, limit: query.limit }
+  const chatting = seen ? Promise.resolve(stub(env, query.swarm).chat(asked)) : undefined
   if (!seen && !(await Store.exists(env, query.swarm))) {
     listing.catch(() => undefined)
     return missing()
   }
 
-  const [{ messages, stamp }, members] = await Promise.all([chatting ?? stub(env, query.swarm).chat({ after: query.after, before: query.before, limit: query.limit }), listing])
-  return Problem.ok({ room: { me: address ? await self(env, members, address) : null, members, messages, next: messages.at(-1)?.id ?? query.after }, stamp })
+  const [{ items, messages, stamp }, members] = await Promise.all([chatting ?? stub(env, query.swarm).chat(asked), listing])
+  return Problem.ok({ room: { ...(items ? { items } : {}), me: address ? await self(env, members, address) : null, members, messages, next: messages.at(-1)?.id ?? query.after }, stamp })
 }
 
 export async function general(env: Cloudflare.Env, input: Input<'general'>): Promise<Problem.Result<Hall>> {
@@ -1123,7 +1134,8 @@ export async function say(env: Cloudflare.Env, input: Input<'say'>, address?: Ad
   if (long) return Problem.fail(Limits.Http.invalid, 'invalid_request', long)
 
   const steering = Mention.steers(request.text)
-  if (steering && request.parent !== undefined) return Problem.fail(Limits.Http.invalid, 'invalid_request', '@swarm goes in the room, not in a thread: post it as its own message.')
+  if (steering && (request.parent !== undefined || request.topic !== undefined)) return Problem.fail(Limits.Http.invalid, 'invalid_request', '@swarm goes in the room, not in a thread: post it as its own message.')
+  if (request.topic !== undefined && (request.parent !== undefined || request.steer !== undefined || request.btw)) return Problem.fail(Limits.Http.invalid, 'invalid_request', 'A topic goes alone: no parent, steer or btw with it.')
   if (steering && !door.steers)
     return Problem.fail(Limits.Http.forbidden, 'not_member', "Only this swarm's team steers it. Its admins add who may: ask one of them in the room.")
   if (!steering && request.steer !== undefined) return Problem.fail(Limits.Http.invalid, 'invalid_request', 'steer goes with a message that mentions @swarm.')
@@ -1164,6 +1176,15 @@ export async function say(env: Cloudflare.Env, input: Input<'say'>, address?: Ad
     steer = { amount: Memo.decimal(amount), note, noteId, ...(request.btw ? { context: Btw.collapse(request.btw, request.artifact) } : {}) }
   }
 
+  if (request.topic !== undefined) {
+    const answers = row.steering === 'team' ? !!seat : members.some((member) => member.address === address && units(member.backed) >= Mention.smallestSteer)
+    const posted = await stub(env, row.id)
+      .sayIn({ answers, author: address, mentions: mentioned(members, request.text), steer: null, swarm: row.id, text: request.text, topic: request.topic })
+      .catch(updating)
+    if (posted === undefined) return Problem.fail(Limits.Http.unavailable, 'unavailable', 'This swarm is updating; post again in a minute.')
+    if (!posted) return Problem.fail(Limits.Http.missing, 'not_found', 'No Board item or agent in this swarm has that id.')
+    return Problem.ok({ me: await self(env, members, address), message: posted })
+  }
   const message = await stub(env, row.id).say({
     author: address,
     mentions: mentioned(members, request.text),
@@ -1174,6 +1195,11 @@ export async function say(env: Cloudflare.Env, input: Input<'say'>, address?: Ad
   })
   if (!message) return Problem.fail(Limits.Http.missing, 'not_found', 'No message in this room has that id to reply to.')
   return Problem.ok({ me: await self(env, backing ? spend(members, address, backing) : members, address), message })
+}
+
+function updating(error: unknown): undefined {
+  if (String((error as Error)?.message ?? error).includes('does not implement the method')) return undefined
+  throw error
 }
 
 function unlimited(error: unknown): Texts.Limit {
@@ -1225,7 +1251,7 @@ export async function replies(env: Cloudflare.Env, input: Input<'replies'>, addr
   if (!parsed.ok) return parsed
   const query = parsed.value
   if (!Store.seen(query.swarm) && !(await Store.exists(env, query.swarm))) return missing()
-  const [thread, members] = await Promise.all([stub(env, query.swarm).replies(query.message, { after: query.after, limit: query.limit }), Store.members(env, query.swarm)])
+  const [thread, members] = await Promise.all([stub(env, query.swarm).replies(query.message, { after: query.after, limit: query.limit, topic: query.topic }), Store.members(env, query.swarm)])
   if (!thread) return Problem.fail(Limits.Http.missing, 'not_found', 'No message in this room has that id.')
   return Problem.ok({ me: address ? await self(env, members, address) : null, members, ...thread })
 }

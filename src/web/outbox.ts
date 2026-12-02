@@ -4,7 +4,7 @@ import { redact } from '../shared/Trail.ts'
 import { offline } from './local.ts'
 import { assert } from '../shared/Assert.ts'
 
-type Base = { after: number; at: number; author: string; client: string; parent?: number; place: string; steer?: Steer; text: string }
+type Base = { after: number; at: number; author: string; client: string; parent?: number; place: string; steer?: Steer; text: string; topic?: string }
 
 export type Draft = Base & ({ state: 'sending' } | { state: 'queued' } | { error: string; state: 'failed' } | { message: Said; state: 'sent' })
 
@@ -13,8 +13,8 @@ export type State = Draft['state']
 export type Event = { type: 'send' } | { type: 'queue' } | { error: string; type: 'fail' } | { message: Said; type: 'answer' }
 
 export function step(draft: Draft, event: Event): Draft | null {
-  const { after, at, author, client, parent, place, steer, text } = draft
-  const base: Base = { after, at, author, client, place, text, ...(parent !== undefined ? { parent } : {}), ...(steer ? { steer } : {}) }
+  const { after, at, author, client, parent, place, steer, text, topic } = draft
+  const base: Base = { after, at, author, client, place, text, ...(parent !== undefined ? { parent } : {}), ...(steer ? { steer } : {}), ...(topic !== undefined ? { topic } : {}) }
   if (event.type === 'send') return draft.state === 'queued' || draft.state === 'failed' ? { ...base, state: 'sending' } : null
   if (event.type === 'queue') return draft.state === 'sending' ? { ...base, state: 'queued' } : null
   if (event.type === 'fail') return draft.state === 'sending' ? { ...base, error: event.error, state: 'failed' } : null
@@ -44,7 +44,8 @@ function set(draft: Draft) {
 export function same(draft: Draft, message: Said) {
   if (draft.state === 'sent') return draft.message.id === message.id
   if (!message.author || message.author.toLowerCase() !== draft.author.toLowerCase()) return false
-  if ((message.parent ?? undefined) !== draft.parent || message.id <= draft.after) return false
+  if (draft.topic !== undefined ? message.node !== draft.topic : (message.parent ?? undefined) !== draft.parent) return false
+  if (message.id <= draft.after) return false
   const text = draft.text.trim()
   return message.text === text || message.text === redact(text)
 }
@@ -66,7 +67,7 @@ export function shown(place: string, messages: readonly Said[], list: readonly D
       extra.push({ ...draft.message, client: draft.client })
       return
     }
-    extra.push({ artifact: null, at: draft.at, author: draft.author as `0x${string}`, client: draft.client, id: Number.MAX_SAFE_INTEGER - list.length + index, mentions: [], sending: draft.state, steer: draft.steer ?? null, text: draft.text.trim(), ...(draft.state === 'failed' ? { error: draft.error } : {}), ...(draft.parent !== undefined ? { parent: draft.parent } : {}) })
+    extra.push({ artifact: null, at: draft.at, author: draft.author as `0x${string}`, client: draft.client, id: Number.MAX_SAFE_INTEGER - list.length + index, mentions: [], sending: draft.state, steer: draft.steer ?? null, text: draft.text.trim(), ...(draft.state === 'failed' ? { error: draft.error } : {}), ...(draft.parent !== undefined ? { parent: draft.parent } : {}), ...(draft.topic !== undefined ? { node: draft.topic } : {}) })
   })
   const kept: Shown[] = messages.map((message) => {
     const client = keys.get(`${place}:${message.id}`)
@@ -113,8 +114,8 @@ function again(draft: Draft | undefined) {
   if (next) run(next)
 }
 
-export function send(place: string, input: { after: number; author: string; parent?: number | undefined; steer?: Steer | undefined; text: string }) {
-  const draft: Draft = { after: input.after, at: Date.now(), author: input.author, client: crypto.randomUUID(), place, state: 'sending', text: input.text, ...(input.parent !== undefined ? { parent: input.parent } : {}), ...(input.steer ? { steer: input.steer } : {}) }
+export function send(place: string, input: { after: number; author: string; parent?: number | undefined; steer?: Steer | undefined; text: string; topic?: string | undefined }) {
+  const draft: Draft = { after: input.after, at: Date.now(), author: input.author, client: crypto.randomUUID(), place, state: 'sending', text: input.text, ...(input.parent !== undefined ? { parent: input.parent } : {}), ...(input.steer ? { steer: input.steer } : {}), ...(input.topic !== undefined ? { topic: input.topic } : {}) }
   if (typeof navigator !== 'undefined' && navigator.onLine === false) set({ ...draft, state: 'queued' } satisfies Draft)
   else run(draft)
   return draft.client

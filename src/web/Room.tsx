@@ -59,7 +59,7 @@ function idle(element: Element | null) {
 
 function say(draft: Outbox.Draft) {
   const swarm = draft.place.split(':')[1] ?? ''
-  return Api.say(swarm, { text: draft.text.trim(), ...(draft.parent !== undefined ? { parent: draft.parent } : {}), ...(draft.steer ? { steer: draft.steer.amount } : {}) }).then(
+  return Api.say(swarm, { text: draft.text.trim(), ...(draft.topic !== undefined ? { topic: draft.topic } : draft.parent !== undefined ? { parent: draft.parent } : {}), ...(draft.steer ? { steer: draft.steer.amount } : {}) }).then(
     (posted) => posted.message,
     (error: unknown) => {
       if (code(error) === 'username_required') void Wallet.identify()
@@ -134,6 +134,13 @@ function noted(text: string) {
 
 function opening(text: string) {
   return text.replace(/^Update: /, '').replace(/\s+/g, ' ').trim().slice(0, Limits.WebRoom.answerChars)
+}
+
+function merged(list: readonly Drive.Item[], more: readonly Drive.Item[]): readonly Drive.Item[] {
+  if (!more.length) return list
+  const byId = new Map(more.map((item) => [item.id, item]))
+  for (const item of list) byId.set(item.id, item)
+  return [...byId.values()]
 }
 
 function merge(list: readonly Said[], more: readonly Said[]) {
@@ -319,10 +326,12 @@ export function ThreadLink(props: { lit: boolean; name: (address: string) => str
 export const Room = memo(function Room(props: {
   agent?: number | undefined
   agents?: readonly Branch[] | undefined
+  item?: number | undefined
   config: Config | undefined
   items?: Items | undefined
   onArtifact: (slug: string) => void
   onAgent?: ((id: number) => void) | undefined
+  onItem?: ((item: Drive.Item) => void) | undefined
   board?: ReactNode
   onBack: (note: string) => void
   onSwarm?: ((text: string, anchor: HTMLElement | null, sent: () => void) => void) | undefined
@@ -340,6 +349,7 @@ export const Room = memo(function Room(props: {
   const token = wallet.session?.token
   const [seed] = useState(() => kept.get(id) ?? Local.value<RoomState>(`room:${id}`) ?? seeded<RoomState>(`room:${id}`))
   const [messages, setMessages] = useState<readonly Said[]>(() => seed?.messages ?? [])
+  const [older, setOlder] = useState<readonly Drive.Item[]>([])
   const [members, setMembers] = useState<readonly Member[]>(() => seed?.members ?? [])
   const [me, setMe] = useState<Me | null>(null)
   const [feed, setFeed] = useState<Feed.Feed>(() => (seed ? { at: 'ready', paging: false } : Feed.loading))
@@ -645,20 +655,28 @@ export const Room = memo(function Room(props: {
     }
   }
 
-  const older = async () => {
+  const shownItems = props.board === undefined ? merged(props.swarm.board?.items ?? [], older) : []
+  const ended = shownItems.filter((item) => item.state === 'done' || item.state === 'dead')
+  const counted = props.swarm.board?.counts
+  const moreItems = props.board === undefined && !!counted && counted.done + counted.dead > ended.length
+  const oldest = ended.reduce((low, item) => Math.min(low, item.id), Number.MAX_SAFE_INTEGER)
+
+  const earliest = async () => {
     const first = messages[0]
     const element = list.current
-    if (!first || !element || Feed.paging(feed)) return
+    if ((!first && !moreItems) || !element || Feed.paging(feed)) return
     const height = element.scrollHeight
     setFeed((current) => Feed.step(current, { type: 'paging' }) ?? current)
-    const room = await Api.room(id, { before: first.id }).then(
+    const room = await Api.room(id, { ...(first ? { before: first.id } : {}), ...(moreItems && oldest < Number.MAX_SAFE_INTEGER ? { items: oldest } : {}) }).then(
       (room) => room,
       (error: unknown) => void setProblem({ text: reason(error) }),
     )
     setFeed((current) => Feed.step(current, { type: 'paged' }) ?? current)
     if (!room) return
-    setEarlier(room.messages.length >= Limits.Operations.messagesPage)
-    setMessages((previous) => merge(previous, room.messages))
+    if (first) setEarlier(room.messages.length >= Limits.Operations.messagesPage)
+    if (first) setMessages((previous) => merge(previous, room.messages))
+    const more = room.items
+    if (more?.length) setOlder((previous) => merged(previous, more))
     requestAnimationFrame(() => {
       element.scrollTop += element.scrollHeight - height
     })
@@ -670,7 +688,7 @@ export const Room = memo(function Room(props: {
   const summed = answer ? opening(answer.text) : null
   const echo = summed === null ? undefined : messages.findLast((item) => !item.author && item.text.startsWith('Update: '))
   const hidden = (item: Said) => !!board && (item.id === board.root || (halt?.why === 'stuck' && item.text.trim() === halt.question.trim()) || (item.id === echo?.id && opening(item.text) === summed))
-  const listed = rows(outbox.shown, now, board?.items, hidden)
+  const listed = rows(outbox.shown, now, board ? shownItems : undefined, hidden)
   const crew = props.agents ? Crew.board(props.agents) : []
   const cutAt = listed.map((row) => row.kind !== 'day').lastIndexOf(true)
   const folded = props.board !== undefined && !all && props.thread === undefined && cutAt > 0
@@ -800,7 +818,7 @@ export const Room = memo(function Room(props: {
         {props.board}
         {feed.at === 'stale' && <p className="chat-empty" role="status">Can't reach the chat. Trying again…</p>}
         {folded && <button aria-label="Earlier messages" className="chat-earlier chat-fold" onClick={() => setAll(true)} type="button">↑ Earlier</button>}
-        {!folded && earlier && <button aria-busy={Feed.paging(feed) || undefined} className="chat-earlier" disabled={Feed.paging(feed)} onClick={() => void older()} type="button">{Feed.paging(feed) ? 'Loading earlier…' : 'Earlier messages'}</button>}
+        {!folded && (earlier || moreItems) && <button aria-busy={Feed.paging(feed) || undefined} className="chat-earlier" disabled={Feed.paging(feed)} onClick={() => void earliest()} type="button">{Feed.paging(feed) ? 'Loading earlier…' : 'Earlier messages'}</button>}
         {!loaded && <p className="chat-empty">{failed ? `Couldn't load the chat. ${failed}` : 'Loading…'}</p>}
         {loaded && !listed.length && !archived && <p className="chat-empty">No messages yet.</p>}
         {latest.map((row) => {
@@ -824,10 +842,10 @@ export const Room = memo(function Room(props: {
               </div>
             )
           if (row.kind === 'todo') {
-            const thread = row.item.message ?? board?.root
             const lead = row.item.source === 'lead'
+            const count = row.item.replies ?? 0
             return (
-              <div className="msg msg-todo-row" data-first={row.first} data-last="true" data-lit={(thread !== undefined && props.thread === thread) || undefined} key={row.key}>
+              <div className="msg msg-todo-row" data-first={row.first} data-last="true" data-lit={props.item === row.item.id || undefined} key={row.key}>
                 {!row.first ? <span className="avatar-gap" /> : lead ? <span aria-hidden="true" className="avatar avatar-ai">✦</span> : <Avatar address="backer" handle="Backer" />}
                 <div className="msg-col">
                   {row.first && (
@@ -837,7 +855,7 @@ export const Room = memo(function Room(props: {
                       <time dateTime={new Date(row.at).toISOString()}>{minute(row.at)}</time>
                     </p>
                   )}
-                  <button className="msg-todo" data-state={row.item.state} disabled={thread === undefined || !props.onThread} onClick={() => thread !== undefined && props.onThread?.(thread)} type="button">
+                  <button className="msg-todo" data-state={row.item.state} disabled={!props.onItem} onClick={() => props.onItem?.(row.item)} type="button">
                     <span className="msg-todo-title">
                       <Inline text={row.item.title} />
                     </span>
@@ -846,6 +864,11 @@ export const Room = memo(function Room(props: {
                       {row.item.why && ` · ${row.item.why}`}
                     </small>
                   </button>
+                  {count > 0 && (
+                    <button aria-pressed={props.item === row.item.id} className="msg-thread" onClick={() => props.onItem?.(row.item)} type="button">
+                      <b>{count} {count === 1 ? 'reply' : 'replies'}</b>
+                    </button>
+                  )}
                 </div>
               </div>
             )
