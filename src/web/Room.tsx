@@ -159,7 +159,7 @@ const agentWords: Record<Crew.State, string> = { done: 'done', failed: 'failed',
 
 function rows(messages: readonly Outbox.Shown[], now: number, todos: readonly Drive.Item[] = [], hidden: (item: Said) => boolean = () => false): Row[] {
   const shown = messages.filter((item) => !hidden(item) && (item.author || item.artifact || item.text.startsWith('Update: ') || backing(item.text)))
-  const entries: Entry[] = [...shown.map((said) => ({ at: said.at, said })), ...todos.map((todo) => ({ at: todo.at, todo }))].sort((a, b) => a.at - b.at)
+  const entries: Entry[] = [...shown.map((said) => ({ at: said.at, said })), ...todos.map((todo) => ({ at: todo.at, todo }))].sort((a, b) => a.at - b.at || ('todo' in a && 'todo' in b ? a.todo.id - b.todo.id : 0))
   const out: Row[] = []
   let label = ''
   entries.forEach((entry, index) => {
