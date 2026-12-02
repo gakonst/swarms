@@ -24,7 +24,7 @@ export const defaults: Settings = { ideaMin: '1.000000', quietRuns: Limits.Nodes
 
 export const retry: Work.Retry = { ...Limits.Nodes.retry }
 
-export const guards = { inherit: true, orphan: true, quiet: true, step: true, told: true }
+export const guards = { inherit: true, orphan: true, quiet: true, seed: true, step: true, told: true }
 
 export const stuckRuns = Limits.Nodes.stuckRuns
 
@@ -328,6 +328,15 @@ export async function statements(self: Swarm) {
 export async function seed(self: Swarm) {
   if (self.kv.get<number>('seeded')) return true
   self.kv.put('seeding', Date.now())
+  if (!guards.seed) return seeding(self)
+  return Work.serial(self.board, 'seeding', lockMs, () => seeding(self)).catch((error: unknown) => {
+    console.error('Seeding the proofs repository waited too long', error)
+    return false
+  })
+}
+
+async function seeding(self: Swarm) {
+  if (self.kv.get<number>('seeded')) return true
   const id = swarm(self)
   try {
     if (!self.kv.get<string>('proofsRepo')) {

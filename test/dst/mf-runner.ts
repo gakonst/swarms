@@ -13,6 +13,7 @@ export const limits = {
   pick: { fuzz: 300, harnesses: ['claude', 'codex'], sideUsd: 0.002, turnUsd: 0.004 },
   rebind: { failuresMost: 2, waitMs: 20_000 },
   refold: { refusalsMost: 2 },
+  seeding: { callersLeast: 2, callersMost: 4, gapMostMs: 5 },
   ride: { amountLeast: 1, amountMost: 20, childrenMost: 3, startingMost: 3, stepLeast: 2, stepMost: 8 },
   steer: { amountMost: 9, notesMost: 3, settleMs: 100 },
   stream: { deltasLeast: 5, deltasMost: 25, gapMostMs: 8, lockedMost: 1, quietMs: 600_000, stopMs: 500, untilMs: 3_000 },
@@ -87,6 +88,7 @@ const mutants = {
   pause: false,
   rebind: false,
   relay: false,
+  seed: false,
   topped: false,
 }
 
@@ -113,6 +115,7 @@ async function armed() {
     if (mutants[key]) set(Runner.guards, key, false)
   if (mutants.patience) set(Runner.timing, 'spawnMs', 0)
   if (mutants.cap) set(Nodes.defaults, 'runCap', Nodes.defaults.runMin)
+  if (mutants.seed) set(Nodes.guards, 'seed', false)
   if (mutants.harness) {
     const harnesses = Setup.metered as unknown as string[]
     harnesses.push('cursor')
@@ -639,6 +642,31 @@ async function rebind(seed: string): Promise<Outcome> {
   })
 }
 
+async function seeding(seed: string): Promise<Outcome> {
+  return scenario(seed, 'seeding', async (random, fail, D) => {
+    const Nodes = await import('../../src/worker/Nodes.ts')
+    const g = D.gateway()
+    let creates = 0
+    const route = async (request: Request, url: URL) => {
+      if (url.pathname === '/v1/git/create' || url.pathname === '/v1/git/commit') {
+        if (url.pathname === '/v1/git/create') creates += 1
+        await new Promise((resolve) => setTimeout(resolve, random.int(0, limits.seeding.gapMostMs)))
+        return Response.json({ ok: true })
+      }
+      return g.route(request, url)
+    }
+    const w = await D.planted(route as never)
+    try {
+      const callers = random.int(limits.seeding.callersLeast, limits.seeding.callersMost)
+      await Promise.all(Array.from({ length: callers }, (_, i) => (i === 0 || random.chance(0.5) ? Nodes.seed(w.swarm) : Nodes.git(w.swarm))))
+      if (creates !== 1) fail('seed once', callers + ' callers seeding at once created the proofs repository ' + creates + ' times')
+      return { steps: callers, w }
+    } finally {
+      w.restore()
+    }
+  })
+}
+
 async function stream(seed: string): Promise<Outcome> {
   return scenario(seed, 'stream', async (random, fail, D) => {
     const Runner = await import('../../src/worker/Runner.ts')
@@ -842,6 +870,7 @@ export const scenarios: Record<string, (seed: string) => Promise<Outcome>> = {
   'mf-runner.end': end,
   'mf-runner.pick': pick,
   'mf-runner.rebind': rebind,
+  'mf-runner.seeding': seeding,
   'mf-runner.refold': refold,
   'mf-runner.ride': ride,
   'mf-runner.steer': steer,
@@ -864,6 +893,7 @@ export const canaries: { flip: () => () => void; invariant: string; name: string
   { flip: mutant('forgot'), invariant: 'refold once', name: 'mf-runner.refold.forgot', scenario: 'mf-runner.refold', seeds: ['1', '2', '3'] },
   { flip: mutant('topped'), invariant: 'stream lock', name: 'mf-runner.stream.topped', scenario: 'mf-runner.stream', seeds: ['1', '2', '3'] },
   { flip: mutant('pause'), invariant: 'follow stops', name: 'mf-runner.stream.stop', scenario: 'mf-runner.stream', seeds: ['1', '2', '3'] },
+  { flip: mutant('seed'), invariant: 'seed once', name: 'mf-runner.seeding.single', scenario: 'mf-runner.seeding', seeds: ['1', '2', '3'] },
   { flip: mutant('heard'), invariant: 'stream ends', name: 'mf-runner.stream.heard', scenario: 'mf-runner.stream', seeds: ['1', '2', '3'] },
   { flip: mutant('kick'), invariant: 'claimed at once', name: 'mf-runner.busy.kick', scenario: 'mf-runner.busy', seeds: ['1', '2', '3'] },
   { flip: mutant('harness'), invariant: 'pick', name: 'mf-runner.pick.harness', scenario: 'mf-runner.pick', seeds: ['1', '2', '3'] },
