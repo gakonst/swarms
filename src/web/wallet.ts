@@ -1,5 +1,7 @@
 import type { Address, Hex } from 'viem'
+import * as z from 'zod/mini'
 import type { Account, Config, Currency } from '../shared/Api.ts'
+import { assert } from '../shared/Assert.ts'
 import { decimal } from '../shared/Memo.ts'
 import * as Site from '../shared/Site.ts'
 import * as Limits from '../shared/Limits.ts'
@@ -18,6 +20,136 @@ export type State = {
   email: string | undefined
   pending: boolean
   session: Session | undefined
+}
+
+export type Held = { at: 'read'; balances: Partial<Record<Currency, bigint>> } | { at: 'remembered'; balance: bigint | undefined }
+
+export type Wallet =
+  | { at: 'anonymous'; minting: boolean }
+  | { at: 'recalled'; face: Face }
+  | { at: 'verifying'; face: Face }
+  | { at: 'guest'; address: Address; email: string | undefined; held: Held }
+  | { at: 'signed'; session: Session; account: Account | undefined; email: string | undefined; held: Held }
+
+export type Event =
+  | { on: boolean; type: 'minting' }
+  | { address: Address; seen: Face | undefined; type: 'verifying' }
+  | { address: Address; type: 'undone' }
+  | { type: 'restored' }
+  | { account: Account | undefined; balances: Partial<Record<Currency, bigint>> | undefined; email: string | undefined; session: Session; type: 'signedIn' }
+  | { address: Address; type: 'paid' }
+  | { account: Account | undefined; type: 'named' }
+  | { type: 'signedOut' }
+  | { type: 'disconnected' }
+  | { address: Address; balances: Partial<Record<Currency, bigint>>; type: 'held' }
+
+const anonymous: Wallet = { at: 'anonymous', minting: false }
+
+function lower<T extends Address | undefined>(address: T) {
+  return address?.toLowerCase() as T
+}
+
+function owner(wallet: Wallet) {
+  return wallet.at === 'signed' ? wallet.session.address : wallet.at === 'guest' ? wallet.address : wallet.at === 'anonymous' ? undefined : wallet.face.address
+}
+
+function remembered(wallet: Wallet, address: Address): Held {
+  if (owner(wallet) !== address) return { at: 'remembered', balance: undefined }
+  if (wallet.at === 'guest' || wallet.at === 'signed') return wallet.held
+  if (wallet.at === 'anonymous') return { at: 'remembered', balance: undefined }
+  return { at: 'remembered', balance: wallet.face.balance === undefined ? undefined : BigInt(wallet.face.balance) }
+}
+
+function email(wallet: Wallet, address: Address) {
+  if (owner(wallet) !== address || wallet.at === 'anonymous') return undefined
+  return wallet.at === 'recalled' || wallet.at === 'verifying' ? wallet.face.email : wallet.email
+}
+
+export function step(wallet: Wallet, event: Event): Wallet {
+  switch (event.type) {
+    case 'minting':
+      return wallet.at === 'anonymous' ? { at: 'anonymous', minting: event.on } : wallet
+    case 'verifying': {
+      if (wallet.at !== 'anonymous' || wallet.minting) return wallet
+      const address = lower(event.address)
+      return { at: 'verifying', face: event.seen && lower(event.seen.address) === address ? { ...event.seen, address } : { address } }
+    }
+    case 'undone':
+      return wallet.at === 'verifying' && wallet.face.address === lower(event.address) ? anonymous : wallet
+    case 'restored':
+      return wallet.at === 'recalled' ? { address: wallet.face.address, at: 'guest', email: wallet.face.email, held: remembered(wallet, wallet.face.address) } : wallet
+    case 'signedIn': {
+      const session = { ...event.session, address: lower(event.session.address) }
+      const held: Held = event.balances ? { at: 'read', balances: event.balances } : remembered(wallet, session.address)
+      return { account: event.account, at: 'signed', email: event.email, held, session }
+    }
+    case 'paid': {
+      const address = lower(event.address)
+      if (owner(wallet) === address && (wallet.at === 'guest' || wallet.at === 'signed')) return wallet
+      return { address, at: 'guest', email: email(wallet, address), held: remembered(wallet, address) }
+    }
+    case 'named':
+      return wallet.at === 'signed' ? { ...wallet, account: event.account } : wallet
+    case 'signedOut':
+      return wallet.at === 'signed' ? { address: wallet.session.address, at: 'guest', email: wallet.email, held: wallet.held } : wallet
+    case 'disconnected':
+      return anonymous
+    case 'held':
+      return (wallet.at === 'guest' || wallet.at === 'signed') && owner(wallet) === lower(event.address) ? { ...wallet, held: { at: 'read', balances: event.balances } } : wallet
+  }
+}
+
+function sum(held: Held) {
+  return held.at === 'read' ? Object.values(held.balances).reduce((total, value) => total + value, 0n) : held.balance
+}
+
+const empty: State = { account: undefined, address: undefined, balance: undefined, balances: {}, email: undefined, pending: false, session: undefined }
+
+export function shown(wallet: Wallet): State {
+  switch (wallet.at) {
+    case 'anonymous':
+      return empty
+    case 'recalled':
+    case 'verifying':
+      return { ...empty, account: wallet.face.account, address: wallet.face.address, balance: wallet.face.balance === undefined ? undefined : BigInt(wallet.face.balance), email: wallet.face.email, pending: true }
+    case 'guest':
+      return { ...empty, address: wallet.address, balance: sum(wallet.held), balances: wallet.held.at === 'read' ? wallet.held.balances : {}, email: wallet.email }
+    case 'signed':
+      return { account: wallet.account, address: wallet.session.address, balance: sum(wallet.held), balances: wallet.held.at === 'read' ? wallet.held.balances : {}, email: wallet.email, pending: false, session: wallet.session }
+  }
+}
+
+const address = z.custom<Address>((value) => typeof value === 'string' && /^0x[0-9a-fA-F]{40}$/.test(value))
+
+const sessionFields = { address, token: z.string().check(z.minLength(1)) }
+
+const StoredSession = z.union([z.object({ ...sessionFields, v: z.literal(1) }), z.object(sessionFields)])
+
+const faceFields = {
+  account: z.optional(z.custom<Account>((value) => typeof value === 'object' && value !== null)),
+  address,
+  balance: z.optional(z.string()),
+  email: z.optional(z.string()),
+}
+
+const StoredFace = z.union([z.object({ ...faceFields, v: z.literal(1) }), z.object(faceFields)])
+
+function json(raw: string | null): unknown {
+  try {
+    return JSON.parse(raw ?? 'null')
+  } catch {
+    return null
+  }
+}
+
+export function readSession(raw: string | null): Session | undefined {
+  const read = StoredSession.safeParse(json(raw))
+  return read.success ? { address: read.data.address, token: read.data.token } : undefined
+}
+
+export function readFace(raw: string | null): Face | undefined {
+  const read = StoredFace.safeParse(json(raw))
+  return read.success ? { account: read.data.account, address: read.data.address, balance: read.data.balance, email: read.data.email } : undefined
 }
 
 let instance: ReturnType<typeof load> | undefined
@@ -45,8 +177,6 @@ function guests(config: Config) {
 }
 
 let verifyUrl: string | undefined
-
-let minting = false
 
 let primer: { at: number; response: Promise<Response>; url: string } | undefined
 
@@ -76,15 +206,10 @@ async function primed(input: RequestInfo | URL, init?: RequestInit) {
 }
 
 async function verified(input: RequestInfo | URL, init: RequestInit) {
-  const before = state
   const address = signer(init.body)
-  const opened = !minting && !!address && !state.session && !state.address
-  if (opened) {
-    const same = seen?.address.toLowerCase() === address.toLowerCase()
-    set({ account: same ? seen?.account : undefined, address, balance: same && seen?.balance !== undefined ? BigInt(seen.balance) : undefined, email: same ? seen?.email : undefined, pending: true })
-  }
+  if (address) apply({ address, seen, type: 'verifying' })
   const undo = () => {
-    if (opened && !state.session && state.address === lower(address)) set({ account: before.account, address: before.address, balance: before.balance, balances: before.balances, email: before.email, pending: before.pending })
+    if (address) apply({ address, type: 'undone' })
   }
   try {
     const response = await fetch(input, init)
@@ -112,50 +237,37 @@ const kept = 'swarms.session'
 function stored(): Session | undefined {
   if (server) return undefined
   if (fixture) return scene.has('in') ? { address: visitor, token: 'fixture' } : scene.has('expired') ? { address: visitor, token: 'expired' } : undefined
-  try {
-    const value = JSON.parse(localStorage.getItem(kept) ?? 'null') as Session | null
-    return value?.address && value.token ? value : undefined
-  } catch {
-    return undefined
-  }
+  return readSession(localStorage.getItem(kept))
 }
 
 const faced = 'swarms.face'
 
-
 function face(): Face | undefined {
   if (server || fixture) return undefined
-  try {
-    const value = JSON.parse(localStorage.getItem(faced) ?? 'null') as Face | null
-    return value?.address ? value : undefined
-  } catch {
-    return undefined
-  }
+  return readFace(localStorage.getItem(faced))
 }
 
 const seen = face()
 
-const session = stored()
-
-const same = (address: Address | undefined) => !!address && seen?.address.toLowerCase() === address.toLowerCase()
-
-function lower<T extends Address | undefined>(address: T) {
-  return address?.toLowerCase() as T
+function first(session: Session | undefined): Wallet {
+  if (!session) return seen ? { at: 'recalled', face: { ...seen, address: lower(seen.address) } } : anonymous
+  const recalled: Wallet = seen ? { at: 'recalled', face: { ...seen, address: lower(seen.address) } } : anonymous
+  const address = lower(session.address)
+  return { account: owner(recalled) === address && recalled.at === 'recalled' ? recalled.face.account : undefined, at: 'signed', email: email(recalled, address), held: remembered(recalled, address), session: { ...session, address } }
 }
 
-let state: State = {
-  account: session && same(session.address) ? seen?.account : undefined,
-  address: lower(session?.address ?? (fixture ? undefined : seen?.address)),
-  balance: same(session?.address ?? seen?.address) && seen?.balance !== undefined ? BigInt(seen.balance) : undefined,
-  balances: {},
-  email: same(session?.address ?? seen?.address) ? seen?.email : undefined,
-  pending: !session && !!seen && !fixture,
-  session: session && { ...session, address: lower(session.address) },
+let now: Wallet = first(stored())
+
+let state: State = shown(now)
+
+function faceOf(): Face | undefined {
+  return state.address ? { account: state.account, address: state.address, balance: state.balance?.toString(), email: state.email } : undefined
 }
 
 function mirror() {
   if (server || fixture) return
-  const value = state.address ? encodeURIComponent(JSON.stringify({ account: state.account, address: state.address, balance: state.balance?.toString(), email: state.email } satisfies Face)) : ''
+  const remembered = faceOf()
+  const value = remembered ? encodeURIComponent(JSON.stringify(remembered satisfies Face)) : ''
   document.cookie = value ? `${faceCookie}=${value}; path=/; max-age=31536000; samesite=lax` : `${faceCookie}=; path=/; max-age=0; samesite=lax`
 }
 
@@ -163,21 +275,16 @@ mirror()
 
 const seeds = new WeakMap<object, State>()
 
-const empty: State = { account: undefined, address: undefined, balance: undefined, balances: {}, email: undefined, pending: false, session: undefined }
-
 export function initial(): State {
   const current = boot()
   if (!current) return empty
   let seed = seeds.get(current)
   if (!seed) {
-    const remembered = current.face
-    seed = { ...empty, account: remembered?.account, address: remembered?.address, balance: remembered?.balance === undefined ? undefined : BigInt(remembered.balance), email: remembered?.email, pending: !!remembered }
+    seed = current.face ? shown({ at: 'recalled', face: current.face }) : empty
     seeds.set(current, seed)
   }
   return seed
 }
-
-let checked = fixture
 
 Api.authorize(state.session?.token)
 
@@ -188,18 +295,23 @@ function wallet(config: Config) {
   return instance
 }
 
-function set(change: Partial<State>) {
-  const next = { ...change, ...(change.address ? { address: lower(change.address) } : {}), ...(change.session ? { session: { ...change.session, address: lower(change.session.address) } } : {}) }
-  state = { ...state, ...next }
-  if ('session' in next) {
-    Api.authorize(next.session?.token)
+function apply(event: Event) {
+  const before = state
+  const next = step(now, event)
+  if (next === now) return
+  now = next
+  state = shown(now)
+  assert(state.address === lower(state.address) && (!state.session || state.session.address === state.address), 'the wallet shows one lowercase address, the session one when signed in', { address: state.address, session: state.session?.address })
+  if (state.session?.token !== before.session?.token) {
+    Api.authorize(state.session?.token)
     if (!fixture) {
-      if (next.session) localStorage.setItem(kept, JSON.stringify(next.session))
+      if (state.session) localStorage.setItem(kept, JSON.stringify({ ...state.session, v: 1 }))
       else localStorage.removeItem(kept)
     }
   }
   if (!fixture) {
-    if (state.address) localStorage.setItem(faced, JSON.stringify({ account: state.account, address: state.address, balance: state.balance?.toString(), email: state.email } satisfies Face))
+    const remembered = faceOf()
+    if (remembered) localStorage.setItem(faced, JSON.stringify({ ...remembered, v: 1 }))
     else localStorage.removeItem(faced)
     mirror()
   }
@@ -224,10 +336,7 @@ function asked() {
 }
 
 export async function restore(config: Config) {
-  if (!checked) {
-    checked = true
-    if (state.pending) set({ pending: false })
-  }
+  apply({ type: 'restored' })
   if (state.address) await refresh(config)
 }
 
@@ -259,7 +368,7 @@ export async function signIn(config: Config) {
   if (fixture) {
     await asked()
     const session = { address: visitor, token: 'fixture' } satisfies Session
-    set({ address: session.address, pending: false, session })
+    apply({ account: undefined, balances: undefined, email: undefined, session, type: 'signedIn' })
     void identify()
     return session
   }
@@ -271,7 +380,7 @@ export async function signIn(config: Config) {
   const session = { address: signed.address, token }
   Api.authorize(token)
   const [account, held] = await Promise.all([Api.account().catch(() => undefined), holdings(config, lower(signed.address)).catch(() => undefined)])
-  set({ account, address: signed.address, ...held, email: signed.user?.email, pending: false, session })
+  apply({ account, balances: held?.balances, email: signed.user?.email, session, type: 'signedIn' })
   if (!account) void identify()
   return session
 }
@@ -282,7 +391,7 @@ export async function mint(config: Config): Promise<Session> {
     return { address: visitor, token: 'fixture' }
   }
   const accounts = await wallet(config)
-  minting = true
+  apply({ on: true, type: 'minting' })
   try {
     const signed = await accounts.dialog.signIn().catch(declined)
     void accounts.signOut().catch(() => {})
@@ -290,7 +399,7 @@ export async function mint(config: Config): Promise<Session> {
     if (!signed.address || typeof token !== 'string') throw new Error('Tempo ID returned no sign-in.')
     return { address: signed.address, token }
   } finally {
-    minting = false
+    apply({ on: false, type: 'minting' })
   }
 }
 
@@ -316,7 +425,7 @@ async function read(token: string, at: number) {
     const account = await Api.account()
     if (state.session?.token !== token) return undefined
     if (renamed !== at) return state.account
-    set({ account })
+    apply({ account, type: 'named' })
     return account
   } catch (error) {
     if (error instanceof Api.Failure && error.status === Limits.Http.unauthorized && state.session?.token === token) signOut()
@@ -332,19 +441,19 @@ export async function named() {
 export async function rename(name: string | null) {
   const account = await Api.rename(name)
   renamed += 1
-  set({ account })
+  apply({ account, type: 'named' })
   return account
 }
 
 export function signOut() {
   const token = state.session?.token
-  set({ account: undefined, session: undefined })
+  apply({ type: 'signedOut' })
   if (token && !fixture) void fetch(Site.at('/v1/auth/logout'), { headers: { authorization: `Bearer ${token}` }, method: 'POST' }).catch(() => {})
 }
 
 export function disconnect() {
   signOut()
-  set({ address: undefined, balance: undefined, balances: {}, email: undefined, pending: false })
+  apply({ type: 'disconnected' })
   void guestInstance?.then((accounts) => accounts.signOut()).catch(() => {})
 }
 
@@ -361,7 +470,7 @@ export async function send(config: Config, input: { amount: bigint; memo: Hex; t
       owed -= taken
     }
     void refresh(config)
-    if (!state.session) set({ address: visitor, pending: false })
+    if (!state.session) apply({ address: visitor, type: 'paid' })
     return hash
   }
   const token = config.tokens.find((item) => item.id === input.token)
@@ -374,8 +483,7 @@ export async function send(config: Config, input: { amount: bigint; memo: Hex; t
     return transaction
   }
   const paid = await (await guests(config)).pay(payment).catch(declined)
-  const switched = paid.address.toLowerCase() !== state.address
-  set({ ...(switched ? { account: undefined, balance: undefined, balances: {}, email: undefined } : {}), address: paid.address, pending: false })
+  apply({ address: paid.address, type: 'paid' })
   void refresh(config).catch(() => {})
   return paid.transaction
 }
@@ -407,7 +515,7 @@ export async function refresh(config: Config) {
   const address = state.address
   if (!address) return undefined
   const { balance, balances } = await holdings(config, address)
-  if (state.address === address) set({ balance, balances })
+  apply({ address, balances, type: 'held' })
   return balance
 }
 
