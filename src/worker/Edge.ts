@@ -1,4 +1,5 @@
 import { waitUntil } from 'cloudflare:workers'
+import { within } from './Clock.ts'
 import { Held, limits } from './Held.ts'
 import * as Timing from './Timing.ts'
 import * as Limits from '../shared/Limits.ts'
@@ -7,28 +8,30 @@ const memory = new Held<unknown>(limits.edge)
 
 const refreshing = new Held<true>(limits.refreshes)
 
+export type Cached<E> = { entry: E; kind: 'fresh' | 'stale' } | { kind: 'expired' }
+
+export function classify<E extends { at: number }>(entry: E | undefined, now: number, freshMs: number, staleMs: number): Cached<E> {
+  if (!entry || now - entry.at >= staleMs) return { kind: 'expired' }
+  return { entry, kind: now - entry.at < freshMs ? 'fresh' : 'stale' }
+}
+
 export async function cached<T>(env: Cloudflare.Env, key: string, seconds: number, read: () => Promise<T>, stale: number = seconds * Limits.Edge.staleFactor, patience = 0): Promise<T> {
   const now = Date.now()
   const local = memory.entry(key, now)
-  if (local && now - local.at < seconds * 1000) return local.value as T
+  const near = classify(local, now, seconds * 1000, stale * 1000)
+  if (near.kind === 'fresh') return near.entry.value as T
   const request = new Request(new URL(`/__cache/${key}`, env.SWARMS_URL))
   const colo = await shared(request)
-  const kept = local && (!colo || local.at >= colo.at) ? local : colo
-  if (kept && now - kept.at < seconds * 1000) {
-    memory.set(key, kept.value, kept.at)
-    return kept.value as T
-  }
-  if (kept && now - kept.at < stale * 1000) {
-    memory.set(key, kept.value, kept.at)
-    if (refreshing.has(key, now)) return kept.value as T
-    refreshing.set(key, true, now)
-    const task = refresh(key, request, stale, read).finally(() => refreshing.delete(key))
-    const raced = patience > 0 ? await Promise.race([task.then((value) => ({ value }), () => undefined), new Promise<undefined>((resolve) => setTimeout(resolve, patience))]) : undefined
-    if (raced) return raced.value as T
-    waitUntil(task.catch(() => undefined))
-    return kept.value as T
-  }
-  return (await refresh(key, request, stale, read)) as T
+  const kept = classify(local && (!colo || local.at >= colo.at) ? local : colo, now, seconds * 1000, stale * 1000)
+  if (kept.kind === 'expired') return (await refresh(key, request, stale, read)) as T
+  memory.set(key, kept.entry.value, kept.entry.at)
+  if (kept.kind === 'fresh' || refreshing.has(key, now)) return kept.entry.value as T
+  refreshing.set(key, true, now)
+  const task = refresh(key, request, stale, read).finally(() => refreshing.delete(key))
+  const raced = patience > 0 ? await within(task.then((value) => ({ value })), patience) : undefined
+  if (raced) return raced.value as T
+  waitUntil(task.catch(() => undefined))
+  return kept.entry.value as T
 }
 
 export async function held<T>(env: Cloudflare.Env, key: string): Promise<T | undefined> {
@@ -125,9 +128,9 @@ export async function page(request: Request, variant: string, draw: Draw): Promi
   search.sort()
   const key = new Request(new URL(`/__page${url.pathname}?${search}`, url.origin))
   const now = Date.now()
-  const kept = drawn.get(key.url, now) ?? (await recall(key))
-  if (kept && now - kept.at < pageStale) {
-    if (now - kept.at >= pageFresh && !drawing.has(key.url, now)) {
+  const kept = classify(drawn.get(key.url, now) ?? (await recall(key)), now, pageFresh, pageStale)
+  if (kept.kind !== 'expired') {
+    if (kept.kind === 'stale' && !drawing.has(key.url, now)) {
       const again = new Request(request.url, { headers: request.headers })
       const task = draw(again)
         .then(({ response, whole }) => keepPage(key, response, whole))
@@ -136,7 +139,7 @@ export async function page(request: Request, variant: string, draw: Draw): Promi
       drawing.set(key.url, true, now)
       waitUntil(task)
     }
-    return served(kept, now - kept.at < pageFresh ? 'hit' : 'stale')
+    return served(kept.entry, kept.kind === 'fresh' ? 'hit' : 'stale')
   }
   const { response, whole } = await draw(request)
   if (response.status !== Limits.Http.ok || !response.body) return response
