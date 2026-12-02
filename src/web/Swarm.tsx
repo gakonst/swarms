@@ -15,12 +15,10 @@ import { usePoll, useWallet } from './hooks.ts'
 import { Lost } from './Lost.tsx'
 import { Machines } from './Machines.tsx'
 import { Overlay } from './Overlay.tsx'
-import { Host } from './OwnAi.tsx'
 import * as Names from './names.ts'
 import { Results } from './Results.tsx'
 import { Room } from './Room.tsx'
 import * as Pay from './pay.ts'
-import { useShown } from './Share.tsx'
 import { Reins, steerer, useRoster } from './Steering.tsx'
 import { at, Explainer, Head, type Tab } from './Strip.tsx'
 import { back, Link, navigate, useBase, useQuery, useThread } from './router.tsx'
@@ -90,7 +88,6 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
 
   const heard = useCallback((_said: readonly Said[], _me: Me | null, list: readonly Member[]) => setMembers(list), [])
 
-  useShown(detail.data)
   Wire.useListed(detail.data)
   Pay.useKept(id, () => setRiding((current) => current ?? {}))
 
@@ -190,26 +187,20 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
         </div>
       )}
       {riding && !archived && (
-        <Overlay anchor={riding.anchor} className="ride ride-box" label="Back it" onClose={() => setRiding(undefined)}>
+        <Overlay className="ride ride-box" label="Back it" onClose={() => setRiding(undefined)} sheet>
           <Box
             config={props.config}
             focus={focus}
-            members={members}
             note={steers ? note : ''}
-            onDone={() => {
-              setRiding(undefined)
-              reload()
-            }}
+            onClose={() => setRiding(undefined)}
+            onDone={reload}
             onNote={setNote}
             onOpen={() => steer('')}
             open
             prefill={prefill}
-            shared={false}
-            steers={steers}
             swarm={swarm}
             target={() => Promise.resolve({ id: swarm.id })}
           />
-          <Host config={props.config} onChange={reload} swarm={swarm} />
         </Overlay>
       )}
       {viewing && <Viewer artifact={viewing} onClose={() => back(at(base, view))} />}

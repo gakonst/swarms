@@ -8,6 +8,7 @@ import type * as Tree from '../shared/Tree.ts'
 import * as Limits from '../shared/Limits.ts'
 import * as Api from './api.ts'
 import { BoardPin } from './BoardPin.tsx'
+import { SignIn } from './SignIn.tsx'
 import { seeded } from './boot.ts'
 import * as Local from './local.ts'
 import * as Feed from './feed.ts'
@@ -259,6 +260,7 @@ export const Room = memo(function Room(props: {
   config: Config | undefined
   items?: Items | undefined
   onArtifact: (slug: string) => void
+  board?: ReactNode
   onBack: (note: string) => void
   onSwarm?: ((text: string, anchor: HTMLElement | null, sent: () => void) => void) | undefined
   onThread?: ((id: number) => void) | undefined
@@ -292,7 +294,8 @@ export const Room = memo(function Room(props: {
   const [caret, setCaret] = useState(0)
   const [pick, setPick] = useState(0)
   const [closed, setClosed] = useState(false)
-  const [signing, setSigning] = useState(false)
+  const [gate, setGate] = useState(false)
+  const [all, setAll] = useState(false)
   const [problem, setProblem] = useState<{ text: string }>()
   const [fresh, setFresh] = useState(0)
   const [far, setFar] = useState(false)
@@ -500,8 +503,7 @@ export const Room = memo(function Room(props: {
 
   const archived = !!props.swarm.archivedAt
   const admins = new Set((roster?.admins ?? []).map((address) => address.toLowerCase()))
-  const backed = new Set(props.swarm.contributions.map((gift) => gift.contributor.toLowerCase()))
-  const role = (address: string) => (admins.has(address.toLowerCase()) ? 'starter' : backed.has(address.toLowerCase()) ? 'backer' : null)
+  const role = (address: string) => (admins.has(address.toLowerCase()) ? 'starter' : null)
   const newItem = () => {
     if (!mine) return props.onBack('')
     setProblem(undefined)
@@ -512,6 +514,7 @@ export const Room = memo(function Room(props: {
   const post = (body: string, steer?: Said['steer']) => {
     if (!mine) return
     setProblem(undefined)
+    setAll(true)
     stick.current = true
     setFresh(0)
     setText('')
@@ -582,19 +585,6 @@ export const Room = memo(function Room(props: {
     }
   }
 
-  const signIn = async () => {
-    if (!props.config) return
-    setSigning(true)
-    setProblem(undefined)
-    try {
-      await Wallet.signIn(props.config)
-    } catch (error) {
-      setProblem({ text: reason(error) })
-    } finally {
-      setSigning(false)
-    }
-  }
-
   const older = async () => {
     const first = messages[0]
     const element = list.current
@@ -615,6 +605,9 @@ export const Room = memo(function Room(props: {
   }
 
   const listed = rows(outbox.shown, now)
+  const cutAt = listed.map((row) => row.kind !== 'day').lastIndexOf(true)
+  const folded = !all && props.thread === undefined && cutAt > 0
+  const latest = folded ? listed.slice(cutAt) : listed
   const named = (address: string) => {
     const handle = handleOf(address)
     return handle.startsWith('0x') ? Mention.short(address) : `@${handle}`
@@ -653,14 +646,14 @@ export const Room = memo(function Room(props: {
     )
   else if (door === 'signed-out')
     foot = (
-      <button className="chat-gate" disabled={!props.config || signing} onClick={() => void signIn()} type="button">
-        {signing ? 'Signing in…' : 'Sign in to chat'}
+      <button className="chat-gate chat-gate-quiet" onClick={() => setGate(true)} type="button">
+        Message the swarm
       </button>
     )
   else if (door === 'unnamed') foot = <Username why="Pick a name to chat." />
   else if (door.at === 'not-member')
     foot = (
-      <button className="chat-gate" onClick={() => props.onBack('')} type="button">
+      <button className="chat-gate chat-gate-quiet" onClick={() => props.onBack('')} type="button">
         Back it to chat
       </button>
     )
@@ -727,13 +720,13 @@ export const Room = memo(function Room(props: {
         }}
         ref={list}
       >
-        <BoardPin lit={props.thread} onNew={archived ? undefined : newItem} onOpen={props.onThread} swarm={props.swarm} />
-        <p className="chat-channel"><i aria-hidden="true">#</i>general</p>
+        {props.board ?? <BoardPin lit={props.thread} onNew={archived ? undefined : newItem} onOpen={props.onThread} swarm={props.swarm} />}
         {feed.at === 'stale' && <p className="chat-empty" role="status">Can't reach the chat. Trying again…</p>}
-        {earlier && <button aria-busy={Feed.paging(feed) || undefined} className="chat-earlier" disabled={Feed.paging(feed)} onClick={() => void older()} type="button">{Feed.paging(feed) ? 'Loading earlier…' : 'Earlier messages'}</button>}
+        {folded && <button aria-label="Earlier messages" className="chat-earlier chat-fold" onClick={() => setAll(true)} type="button">↑ Earlier</button>}
+        {!folded && earlier && <button aria-busy={Feed.paging(feed) || undefined} className="chat-earlier" disabled={Feed.paging(feed)} onClick={() => void older()} type="button">{Feed.paging(feed) ? 'Loading earlier…' : 'Earlier messages'}</button>}
         {!loaded && <p className="chat-empty">{failed ? `Couldn't load the chat. ${failed}` : 'Loading…'}</p>}
         {loaded && !listed.length && !archived && <p className="chat-empty">No messages yet.</p>}
-        {listed.map((row) => {
+        {latest.map((row) => {
           if (row.kind === 'day') return <p className="chat-day" key={row.key}><span>{row.label}</span></p>
           if (row.kind === 'backed')
             return (
@@ -823,6 +816,7 @@ export const Room = memo(function Room(props: {
         {props.out}
         {foot}
       </footer>
+      {gate && <SignIn config={props.config} onClose={() => setGate(false)} />}
       {picking && picked && mine && <Picker anchor={picking.anchor} onClose={() => setPicking(undefined)} onPick={(emoji) => toggle(picked, emoji, !(picked.reactions ?? []).some((each) => each.emoji === emoji && each.who.some((address) => address.toLowerCase() === mine.address.toLowerCase())))} />}
     </section>
   )

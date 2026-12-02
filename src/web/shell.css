@@ -18,14 +18,14 @@
 .dock-search svg { flex:none; width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; }
 .dock-key { margin-left:auto; font:var(--meta); color:var(--faint); }
 @media (pointer:coarse) { .dock-key { display:none; } }
-.dock-list { flex:1; display:grid; align-content:start; gap:2px; min-height:0; }
+.dock-list { flex:1; display:grid; grid-template-columns:minmax(0, 1fr); align-content:start; gap:2px; min-height:0; }
+.dock-swarm > .money-chip { flex:none; }
 .dock-list[data-loading] { visibility:hidden; }
 .dock-name { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .dock-name :is(p, ul, ol) { display:inline; }
 .dock-start i { font-style:normal; }
 .dock-account { display:grid; gap:6px; padding-top:12px; border-top:1px solid var(--line); }
 .dock-meta { font:var(--meta); color:var(--muted); }
-.dock-error { padding:0 8px; font:var(--meta); color:var(--red); }
 .hub-toggle { display:none; }
 
 .yours { display:grid; gap:16px; width:min(420px, calc(100vw - 32px)); padding:20px; }
@@ -125,6 +125,12 @@
   :is(.grove, .swarm-shell)[data-zoom] > :is(.panel-chat, .split-handle) { display:none; }
   :is(.grove, .swarm-shell)[data-zoom] > .pane { grid-column:1 / -1; padding-left:0; }
   .tab-chat { display:none; }
+  .grove > .head { grid-column:1 / -1; grid-row:1; }
+  .grove[data-view='chat']:not([data-opened]) { grid-template-columns:minmax(0, 1fr); max-width:800px; }
+  .grove[data-view='chat']:not([data-opened]) > :is(.split-handle, .pane) { display:none; }
+  .grove:not([data-view='chat']) > :is(.panel-chat, .split-handle) { display:none; }
+  .grove:not([data-view='chat']) > .pane { grid-column:1 / -1; padding-left:0; }
+  .grove:not([data-view='chat']) .tab-chat { display:inline-flex; }
   .tab[data-default] { border-bottom-color:var(--fg); color:var(--fg); }
   .split-handle { position:relative; display:grid; place-items:center; width:13px; cursor:col-resize; touch-action:none; }
   .split-handle::before { content:''; position:absolute; top:0; bottom:0; left:6px; width:1px; background:var(--line); }
@@ -143,6 +149,7 @@
   .pane > :is(.thread, .chat-thread) { position:fixed; inset:0; z-index:40; height:var(--screen, 100dvh); padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); animation:thread-in .2s var(--ease); }
   .thread-x { display:none; }
   .tab-zoom { display:none; }
+  .grove[data-view='chat'] > .pane > .tabs { display:none; }
 }
 
 @media (min-width:800px) and (max-width:899px) {

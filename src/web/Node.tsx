@@ -51,25 +51,25 @@ function Checked(props: { check: Tree.Check; title: string }) {
 }
 
 export function verb(node: Tree.Node) {
-  return node.form === 'goal' ? 'Ride the whole swarm' : node.form === 'lemma' ? 'Ride this lemma' : `Ride ${noun(node)}`
+  return node.form === 'goal' ? 'Back the whole swarm' : node.form === 'lemma' ? 'Back this lemma' : `Back ${noun(node)}`
 }
 
-export function RideFuel(props: { compact?: boolean; config: Config | undefined; focus?: number | undefined; node: Tree.Node; onDone: () => void; swarm: string }) {
+export function RideFuel(props: { compact?: boolean; config: Config | undefined; focus?: number | undefined; node: Tree.Node; onClose?: () => void; onDone: () => void; swarm: string }) {
   const [prefill] = useState(() => asked())
   return (
     <Fuel
       compact={props.compact}
       config={props.config}
-      ended={Grove.closed(props.node) ? 'This item has ended. Ride the whole swarm instead.' : undefined}
+      ended={Grove.closed(props.node) ? 'This item has ended. Back the whole swarm instead.' : undefined}
       focus={props.focus}
       note=""
+      onClose={props.onClose}
       onDone={props.onDone}
       onNote={() => {}}
       prefill={prefill}
       slot={Pay.slot(props.swarm, props.node.id)}
       steers={false}
       target={() => Promise.resolve({ id: props.swarm, node: props.node.id, ...(props.node.form === 'goal' ? {} : { title: props.node.title }) })}
-      verb="Ride it"
     />
   )
 }
@@ -77,10 +77,9 @@ export function RideFuel(props: { compact?: boolean; config: Config | undefined;
 export function Ride(props: { anchor?: HTMLElement | null | undefined; config: Config | undefined; node: Tree.Node; onClose: () => void; onDone: () => void; swarm: string }) {
   const root = props.node.form === 'goal'
   return (
-    <Overlay anchor={props.anchor} className="ride" label={verb(props.node)} onClose={props.onClose}>
-      <h3>{root ? 'Ride the whole swarm' : props.node.title}</h3>
-      <p className="ride-what">{root ? 'Your dollars serve every program, split by what is runnable.' : `Your dollars run ${noun(props.node)} first, then what grows under it.`}</p>
-      <RideFuel compact config={props.config} focus={1} node={props.node} onDone={() => { props.onDone(); props.onClose() }} swarm={props.swarm} />
+    <Overlay className="ride" label={verb(props.node)} onClose={props.onClose} sheet>
+      <h3>{root ? 'Back it' : props.node.title}</h3>
+      <RideFuel compact config={props.config} focus={1} node={props.node} onClose={props.onClose} onDone={props.onDone} swarm={props.swarm} />
     </Overlay>
   )
 }
@@ -155,12 +154,12 @@ export function NodePanel(props: {
       <h2 className="node-title"><Inline text={node.title} /></h2>
       <p className="node-status" data-status={node.status}><Mark checking={node.run?.checking} status={node.status} /><b>{node.run?.checking ? 'Checking' : word(node.status)}</b> {why(node, props.nodes)}</p>
       <p className="node-money">
-        <b>{usd(node.money.pledged)}</b> ridden by {node.riders} rider{node.riders === 1 ? '' : 's'} · {spent(node.money.spent)} spent · {usd(node.money.left)} left
+        <b>{usd(node.money.pledged)}</b> backed · {spent(node.money.spent)} spent · {usd(node.money.left)} left
         {node.children.length > 0 && <> · subtree {spent(node.money.subtree.spent)} spent</>}
       </p>
       {open && node.form !== 'triage' && (
         <div className="node-acts">
-          <button className="btn btn-high node-ride-btn" onClick={(event) => props.onRide(event.currentTarget)} type="button">Ride it</button>
+          <button className="btn btn-high node-ride-btn" onClick={(event) => props.onRide(event.currentTarget)} type="button">Back it</button>
           <Add asked={asked} config={props.config} key={`${node.id}:${asked}`} nodes={props.nodes} parent={node} swarm={props.swarm} />
         </div>
       )}
@@ -190,7 +189,7 @@ export function NodePanel(props: {
       )}
       <section className="node-part">
         <h3>People</h3>
-        <p>{node.by.agent === 'seed' ? "Seeded by the swarm's authors" : node.by.agent ? 'Split off by the worker on its parent' : <>Idea by <Link className="node-who" to={`/u/${node.by.address ?? node.by.handle}`}>@{node.by.handle}</Link></>}</p>
+        <p>{node.by.agent === 'seed' ? "Seeded by the swarm's authors" : node.by.agent ? 'Split off from its parent' : <>Idea by <Link className="node-who" to={`/u/${node.by.address ?? node.by.handle}`}>@{node.by.handle}</Link></>}</p>
         {(view?.funders ?? node.funders).length > 0 && (
           <ul className="node-list node-riders">
             {(view?.funders ?? node.funders).map((funder) => <li key={`${funder.who.handle}:${funder.since}`}><Link className="node-who" to={`/u/${funder.who.address ?? funder.who.handle}`}>@{funder.who.handle}</Link><span>{usd(funder.amount)}</span></li>)}

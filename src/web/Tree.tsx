@@ -1,7 +1,7 @@
 import type * as Tree from '../shared/Tree.ts'
 import * as Grove from './grove.ts'
 
-const words: Record<Tree.Status, string> = { 'dead end': 'Dead end', funded: 'Ridden', 'in flight': 'In flight', proposed: 'Proposed', proven: 'Proven' }
+const words: Record<Tree.Status, string> = { 'dead end': 'Dead end', funded: 'Backed', 'in flight': 'In flight', proposed: 'Proposed', proven: 'Proven' }
 
 export function word(status: Tree.Status) {
   return words[status]

@@ -7,7 +7,7 @@ import { message, useWallet } from './hooks.ts'
 import { Inline, Markdown } from './Markdown.tsx'
 import { Overlay } from './Overlay.tsx'
 import { Avatar, tint, typist } from './Room.tsx'
-import * as Wallet from './wallet.ts'
+import { SignIn } from './SignIn.tsx'
 import * as Limits from '../shared/Limits.ts'
 
 export type Line = { at: number; id: string; text: string; who: { address: string | null; bot: boolean; name: string }; tag?: string | undefined }
@@ -129,26 +129,16 @@ export function Composer(props: { autoFocus?: boolean; config: Config | undefine
     }
   }
 
-  const signIn = async () => {
-    if (!props.config) return
-    setSigning(true)
-    setProblem(undefined)
-    try {
-      await Wallet.signIn(props.config)
-    } catch (error) {
-      setProblem(message(error))
-    } finally {
-      setSigning(false)
-    }
-  }
-
   return (
     <footer className="chat-foot talk-foot">
       {problem && <p className="chat-error" role="alert">{problem}</p>}
       {props.disabled ? (
         <p className="talk-closed">{props.disabled}</p>
       ) : !wallet.session ? (
-        <button className="chat-gate" disabled={!props.config || signing || wallet.pending} onClick={() => void signIn()} type="button">{signing ? 'Signing in…' : 'Sign in to post'}</button>
+        <>
+          <button className="chat-gate chat-gate-quiet" disabled={wallet.pending} onClick={() => setSigning(true)} type="button">{props.placeholder}</button>
+          {signing && <SignIn config={props.config} onClose={() => setSigning(false)} />}
+        </>
       ) : (
         <>
           <div className="chat-bar">

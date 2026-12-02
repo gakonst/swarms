@@ -181,7 +181,7 @@ export function ChatThread(props: { config: Config | undefined; id: number; item
       <Composer
         autoFocus
         config={props.config}
-        disabled={thread?.me && !member ? 'Ride this swarm to reply.' : undefined}
+        disabled={thread?.me && !member ? 'Back this swarm to reply.' : undefined}
         label="Reply in thread"
         onPost={async (text) => {
           if (!me) return

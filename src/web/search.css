@@ -80,9 +80,7 @@
 }
 
 
-.hub-main > .hello { flex:none; overflow:visible; }
-.hello { display:flex; align-items:center; gap:12px; padding:10px 12px 10px max(16px, var(--hub-inset, 0px)); border-bottom:1px solid var(--line); background:var(--wash); }
-.hello-line { flex:1; min-width:0; font:var(--body); }
-.hello-find { flex:none; }
-.hello-close { flex:none; display:grid; place-items:center; width:32px; height:32px; padding:0; border:0; border-radius:8px; background:none; font:var(--title); color:var(--faint); cursor:pointer; }
+.hello { display:flex; align-items:flex-start; gap:8px; margin:0 0 8px; padding:10px 6px 10px 12px; border-radius:10px; background:var(--wash); }
+.hello-line { flex:1; min-width:0; margin:0; font:var(--meta); color:var(--muted); }
+.hello-close { flex:none; display:grid; place-items:center; width:24px; height:24px; padding:0; border:0; border-radius:6px; background:none; font:var(--meta); color:var(--faint); cursor:pointer; }
 .hello-close:hover { background:var(--bg); color:var(--fg); }

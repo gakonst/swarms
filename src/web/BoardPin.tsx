@@ -1,4 +1,6 @@
+import { useState } from 'react'
 import type { Detail } from '../shared/Api.ts'
+import * as Limits from '../shared/Limits.ts'
 import * as Drive from '../shared/Drive.ts'
 import { Inline } from './Markdown.tsx'
 
@@ -6,7 +8,9 @@ const labels: Record<Drive.ItemState, string> = { dead: 'Dead end', done: 'Done'
 
 export function BoardPin(props: { lit: number | undefined; onNew?: (() => void) | undefined; onOpen?: ((id: number) => void) | undefined; swarm: Detail }) {
   const board = props.swarm.board
+  const [all, setAll] = useState(false)
   if (!board) return null
+  const most = Limits.WebRoom.boardMost
   const open = props.onOpen
   return (
     <section aria-label="Board" className="todo">
@@ -30,7 +34,7 @@ export function BoardPin(props: { lit: number | undefined; onNew?: (() => void) 
       )}
       {board.items.length > 0 && (
         <ol className="todo-items">
-          {board.items.map((item) => {
+          {(all ? board.items : board.items.slice(0, most)).map((item) => {
             const thread = item.message ?? board.root
             return (
               <li key={item.id}>
@@ -52,6 +56,11 @@ export function BoardPin(props: { lit: number | undefined; onNew?: (() => void) 
             )
           })}
         </ol>
+      )}
+      {!all && board.items.length > most && (
+        <button aria-label="Show every item" className="todo-new todo-all" onClick={() => setAll(true)} type="button">
+          +{board.items.length - most}
+        </button>
       )}
     </section>
   )

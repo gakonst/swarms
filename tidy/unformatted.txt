@@ -26,7 +26,6 @@ src/shared/Trail.ts 1 pre-existing hand formatting
 src/shared/Tree.ts 1 pre-existing hand formatting
 src/shared/Wishlist.ts 1 pre-existing hand formatting
 src/web/Alert.tsx 1 pre-existing hand formatting
-src/web/App.tsx 1 pre-existing hand formatting
 src/web/Art.tsx 1 pre-existing hand formatting
 src/web/Artifacts.tsx 1 pre-existing hand formatting
 src/web/Authorize.tsx 1 pre-existing hand formatting
@@ -46,7 +45,6 @@ src/web/Edit.tsx 1 pre-existing hand formatting
 src/web/Explored.tsx 1 pre-existing hand formatting
 src/web/General.tsx 1 pre-existing hand formatting
 src/web/Headline.tsx 1 pre-existing hand formatting
-src/web/Hello.tsx 1 pre-existing hand formatting
 src/web/Home.tsx 1 pre-existing hand formatting
 src/web/Lost.tsx 1 pre-existing hand formatting
 src/web/Machines.tsx 1 pre-existing hand formatting
@@ -60,8 +58,6 @@ src/web/Repo.tsx 1 pre-existing hand formatting
 src/web/Results.tsx 1 pre-existing hand formatting
 src/web/Room.tsx 1 pre-existing hand formatting
 src/web/Search.tsx 1 pre-existing hand formatting
-src/web/Share.tsx 1 pre-existing hand formatting
-src/web/Shell.tsx 1 pre-existing hand formatting
 src/web/Steering.tsx 1 pre-existing hand formatting
 src/web/Strip.tsx 1 pre-existing hand formatting
 src/web/Surface.tsx 1 pre-existing hand formatting

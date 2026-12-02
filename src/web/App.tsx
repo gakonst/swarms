@@ -4,13 +4,11 @@ import * as Nickname from '../shared/Nickname.ts'
 import * as Limits from '../shared/Limits.ts'
 import { useConfig, usePoll } from './hooks.ts'
 import * as Api from './api.ts'
-import { Welcome, useHello } from './Hello.tsx'
 import { Join } from './Home.tsx'
 import { Base, Link, navigate, usePath, warmer } from './router.tsx'
 import { Lost } from './Lost.tsx'
 import * as Local from './local.ts'
 import * as Names from './names.ts'
-import { Cheered } from './Share.tsx'
 import { featured, Shell } from './Shell.tsx'
 import { Me, Profile } from './Profile.tsx'
 import { OwnAi } from './OwnAi.tsx'
@@ -147,10 +145,8 @@ function Picked(props: { base: string; config: Config | undefined; id: string; n
 
 function Landing(props: { config: Config | undefined; swarm: string | undefined }) {
   const list = Wire.useSwarms()
-  const hello = useHello()
   return (
     <>
-      {hello === 'new' && <Welcome />}
       {props.swarm ? (
         <Picked base="/" config={props.config} id={props.swarm} key={props.swarm} nid={undefined} tail="" view="chat" />
       ) : list.data ? (
@@ -286,7 +282,6 @@ export function App() {
 
   return (
     <div className="app" data-shell={!bare.has(path) || undefined}>
-      <Cheered />
       <main>
         {bare.has(path) ? (
           content

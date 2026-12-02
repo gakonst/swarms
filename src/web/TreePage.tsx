@@ -10,7 +10,7 @@ import { Composer } from './Channel.tsx'
 import { Compose } from './Compose.tsx'
 import { Code, useWarmCode } from './Repo.tsx'
 import { Divider } from './Divider.tsx'
-import { ago } from './format.ts'
+import { ago, usd } from './format.ts'
 import { Headline, Since } from './Headline.tsx'
 import { useMedia, useNow, usePoll, useWallet } from './hooks.ts'
 import { Lost } from './Lost.tsx'
@@ -21,7 +21,6 @@ import * as Pay from './pay.ts'
 import { Room, ThreadLink } from './Room.tsx'
 import { back, Link, navigate, useBase, useThread } from './router.tsx'
 import { shareTree } from './channels.ts'
-import { useShown } from './Share.tsx'
 import { useSwipe } from './Shell.tsx'
 import { ChatThread } from './Thread.tsx'
 import { scene } from './stage.ts'
@@ -91,6 +90,7 @@ export function TreePage(props: { config: Config | undefined; detail: Detail; id
   const [more, setMore] = useState<Readonly<Record<string, number>>>({})
   const [seen, setSeen] = useState<ReadonlySet<Tab>>(() => new Set([view]))
   const [panel, setPanel] = useState<Panel>(closed)
+  const [listedAll, setListedAll] = useState(false)
   const riding = panel.at === 'riding' ? panel : undefined
   const asking = panel.at === 'asking' ? panel : undefined
   const composing = panel.at === 'composing' ? panel.parent : undefined
@@ -104,7 +104,6 @@ export function TreePage(props: { config: Config | undefined; detail: Detail; id
   const awaited = useRef<string | undefined>(undefined)
   const chatMade = useRef(new Set<string>())
   const swarm = detail.data ?? props.detail
-  useShown(swarm)
   Pay.useKept(Pay.slot(id, 'root'), () => setPanel((current) => (current.at === 'riding' ? current : { at: 'riding', nid: 'root' })))
 
   useEffect(() => {
@@ -289,14 +288,61 @@ export function TreePage(props: { config: Config | undefined; detail: Detail; id
   const root = nodes['root']
   const repo = proofs.data?.proofs[0]?.check.repo
   const count = root ? root.children.length : 0
+  const tops = (root?.children ?? [])
+    .map((nid) => nodes[nid])
+    .filter((node): node is Tree.Node => !!node)
+    .sort((a, b) => Number(b.money.subtree.pledged) - Number(a.money.subtree.pledged))
+  const most = Limits.WebRoom.boardMost
+  const share = () => {
+    const url = location.origin + location.pathname
+    if (navigator.share) void navigator.share({ title: Prose.plain(swarm.title), url }).catch(() => {})
+    else void navigator.clipboard?.writeText(url)
+  }
+  const pinned = (
+    <section aria-label="Board" className="todo">
+      <header className="todo-head">
+        <h2>Board</h2>
+        {root && (
+          <button className="todo-new" onClick={(event) => setPanel({ anchor: event.currentTarget, at: 'asking', sent: () => {}, text: '' })} type="button">
+            New item
+          </button>
+        )}
+      </header>
+      <ol className="todo-items">
+        {(listedAll ? tops : tops.slice(0, most)).map((node) => (
+          <li key={node.id}>
+            <button aria-pressed={selected === node.id} className="todo-item" onClick={() => pick(node)} type="button">
+              <span className="todo-item-title">
+                <Inline text={node.title} />
+              </span>
+              <small>
+                {usd(node.money.subtree.pledged)}
+                <span className="todo-backed"> backed</span>
+              </small>
+              <i aria-hidden="true">›</i>
+            </button>
+          </li>
+        ))}
+      </ol>
+      {!listedAll && tops.length > most && (
+        <button aria-label="Show every item" className="todo-new todo-all" onClick={() => setListedAll(true)} type="button">
+          +{tops.length - most}
+        </button>
+      )}
+    </section>
+  )
   return (
-    <article className="grove" data-view={view} data-zoom={zoomed || undefined} data-replying={replying !== undefined && !thread ? '' : undefined} data-thread={thread || undefined} data-wire={wired}>
+    <article className="grove" data-view={view} data-zoom={zoomed || undefined} data-replying={replying !== undefined && !thread ? '' : undefined} data-thread={thread || undefined} data-opened={opened || undefined} data-wire={wired}>
       <Head onBack={root ? ride : undefined} swarm={swarm}>
         <button className="head-item" onClick={() => show('about')} role="menuitem" type="button">About</button>
+        <button className="head-item" onClick={share} role="menuitem" type="button">Share</button>
         <Edit swarm={swarm} />
+        <button className="head-item" onClick={() => show('board')} role="menuitem" type="button">{count ? 'Threads ' + count : 'Threads'}</button>
+        <button className="head-item" onClick={() => show('results')} role="menuitem" type="button">Results</button>
+        <button className="head-item" onClick={() => show('code')} role="menuitem" type="button">Code</button>
       </Head>
       <div className="panel panel-chat">
-        <Room config={props.config} items={items} onArtifact={results} onBack={steer} onMessages={heard} onResults={results} onSwarm={root ? ask : undefined} onThread={setReplying} steer={false} swarm={swarm} thread={replying} visible />
+        <Room board={pinned} config={props.config} items={items} onArtifact={results} onBack={steer} onMessages={heard} onResults={results} onSwarm={root ? ask : undefined} onThread={setReplying} steer={false} swarm={swarm} thread={replying} visible />
       </div>
       <Divider label="Resize the chat and the artifacts" name="swarm" />
       <section aria-label="Artifacts" className="pane" data-open={opened || undefined}>

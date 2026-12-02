@@ -14,18 +14,21 @@
 
 .swarm-body { flex:1; display:flex; min-height:0; }
 .swarm-body > .chat { flex:1; min-width:0; border:0; border-radius:0; }
-.swarm :is(.chat-list, .chat-foot) { padding-inline:24px; }
-.swarm .chat-channel { margin:0; padding:20px 0 4px; font:12px var(--mono); color:var(--muted); }
-.swarm :is(.msg-who, .msg-who b, .msg-who time, .msg-who span, .msg-aimed, .msg-count, .chat-day, .chat-event p, .chat-idle p, .chat-idle b, .chat-empty, .chat-typing, .chat-earlier, .chat-jump, .msg-thread, .msg-thread b, .msg-thread time, .msg-card small, .msg-card span) { font:12px/1.5 var(--mono); }
-.swarm .msg-who > span { color:var(--muted); }
-.swarm .msg-who > span::before { content:'· '; }
-.swarm :is(.msg-bubble, .msg-bubble .markdown, .msg-bubble p, .msg-card b, .chat-gate, .chat-bar textarea) { font-size:var(--size-body); }
+:is(.swarm, .grove) :is(.chat-list, .chat-foot) { padding-inline:24px; }
+:is(.swarm, .grove) .chat-list > :first-child { margin-top:0; }
+:is(.swarm, .grove) :is(.msg-who, .msg-who b, .msg-who time, .msg-who span, .msg-aimed, .msg-count, .chat-day, .chat-event p, .chat-idle p, .chat-idle b, .chat-empty, .chat-typing, .chat-earlier, .chat-jump, .msg-thread, .msg-thread b, .msg-thread time, .msg-card small, .msg-card span) { font:12px/1.5 var(--mono); }
+:is(.swarm, .grove) .msg-who > span { color:var(--muted); }
+:is(.swarm, .grove) .msg-who > span::before { content:'· '; }
+:is(.swarm, .grove) :is(.msg-bubble, .msg-bubble .markdown, .msg-bubble p, .msg-card b, .chat-gate, .chat-bar textarea) { font-size:var(--size-body); }
 
 .todo { display:grid; gap:4px; padding-top:16px; }
 .todo-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
 .todo-head h2 { margin:0; font:12px var(--mono); color:var(--muted); }
 .todo-new { min-height:32px; padding:0 10px; border:0; border-radius:16px; background:none; font:12px var(--mono); color:var(--fg); cursor:pointer; }
 .todo-new:hover { background:var(--wash); }
+.todo-all { justify-self:start; }
+:is(.swarm, .grove) .chat-earlier { margin:8px 0 6px; }
+@media (max-width:639px) { .todo-backed { display:none; } }
 .todo-items { margin:0; padding:0; list-style:none; }
 .todo-item { display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; gap:10px; width:100%; min-height:44px; padding:8px 6px; border:0; border-bottom:1px solid var(--line); background:none; font:var(--size-body)/1.35 var(--serif); color:var(--fg); text-align:left; cursor:pointer; }
 .todo-item:disabled { cursor:default; }

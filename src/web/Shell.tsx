@@ -7,15 +7,16 @@ import { Alert, explain } from './Alert.tsx'
 import { MoneyChip } from './Chip.tsx'
 import { ConnectRow } from './Connect.tsx'
 import { signed, usd } from './format.ts'
+import { useHello, Welcome } from './Hello.tsx'
 import { board } from './Home.tsx'
-import { message, useFunding, useWallet } from './hooks.ts'
+import { useFunding, useWallet } from './hooks.ts'
 import { Inline } from './Markdown.tsx'
 import { Overlay } from './Overlay.tsx'
+import { SignIn } from './SignIn.tsx'
 import { mine } from './Profile.tsx'
 import { Avatar } from './Room.tsx'
 import { Link, navigate, usePath } from './router.tsx'
 import { Opener, Palette, remember, useShortcut } from './Search.tsx'
-import * as Api from './api.ts'
 import * as Wallet from './wallet.ts'
 import * as Wire from './wire.ts'
 
@@ -120,7 +121,6 @@ function Account(props: { config: Config | undefined }) {
   const wallet = useWallet()
   const [open, setOpen] = useState(false)
   const [signing, setSigning] = useState(false)
-  const [error, setError] = useState<string>()
   const token = wallet.session?.token
   const known = !!wallet.account
   const out = !wallet.address
@@ -136,30 +136,10 @@ function Account(props: { config: Config | undefined }) {
   if (!wallet.address)
     return (
       <div className="dock-account">
-        <button
-          aria-busy={signing || undefined}
-          className="dock-row dock-signin"
-          disabled={signing}
-          onClick={() => {
-            setSigning(true)
-            setError(undefined)
-            void (props.config ? Promise.resolve(props.config) : Api.config())
-              .then((config) => Wallet.signIn(config))
-              .catch((reason: unknown) => setError(message(reason)))
-              .finally(() => setSigning(false))
-          }}
-          onFocus={prime}
-          onPointerDown={prime}
-          onPointerEnter={prime}
-          type="button"
-        >
-          {signing ? 'Signing in…' : 'Sign in'}
+        <button className="dock-row dock-signin" onClick={() => setSigning(true)} onFocus={prime} onPointerDown={prime} onPointerEnter={prime} type="button">
+          Sign in
         </button>
-        {error && (
-          <p className="dock-error" role="alert">
-            {error}
-          </p>
-        )}
+        {signing && <SignIn config={props.config} onClose={() => setSigning(false)} />}
       </div>
     )
   const name = signed(wallet.account, wallet.address, wallet.email)
@@ -183,12 +163,14 @@ function Account(props: { config: Config | undefined }) {
 }
 
 function Side(props: { config: Config | undefined; current: string | undefined; items: readonly Summary[]; loading: boolean }) {
+  const hello = useHello()
   return (
     <nav aria-label="Swarms" className="dock">
       <Link className="dock-brand" label="Swarms" to="/">
         <Mark />
         <span aria-hidden="true">Swarms</span>
       </Link>
+      {hello === 'new' && <Welcome />}
       <Opener className="dock-row dock-search" label="Search swarms">
         <svg aria-hidden="true" viewBox="0 0 16 16">
           <circle cx="7" cy="7" r="4.5" />
