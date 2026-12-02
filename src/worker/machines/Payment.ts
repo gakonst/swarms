@@ -91,6 +91,26 @@ function deliver(state: Transfer, delivery: Delivery): Transfer | null {
   }
 }
 
+export type Placement = { at: 'placed'; ids: readonly string[] } | { at: 'replayed'; ids: readonly string[] }
+
+export type Refusal = { at: 'undone'; ids: readonly string[] } | { at: 'kept'; ids: readonly string[] }
+
+export function placement(first: boolean, ids: readonly string[]): Placement {
+  Assert.assert(ids.length > 0, 'A placement holds the money it placed.', ids)
+  return first ? { at: 'placed', ids } : { at: 'replayed', ids }
+}
+
+export function refused(placement: Placement): Refusal {
+  switch (placement.at) {
+    case 'placed':
+      return { at: 'undone', ids: placement.ids }
+    case 'replayed':
+      return { at: 'kept', ids: placement.ids }
+    default:
+      return Assert.never(placement, 'placement')
+  }
+}
+
 export function id(kind: Kind, scope: string, contributor: string, key: string | null | undefined) {
   const suffix = guards.keyed && key ? 'k' + key : crypto.randomUUID().replace(/-/g, '').slice(0, Limits.MachinePayment.suffixChars)
   return kind + ':' + scope + ':' + contributor.toLowerCase() + ':' + suffix

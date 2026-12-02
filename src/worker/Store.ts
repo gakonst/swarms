@@ -772,7 +772,13 @@ export async function unsteer(env: Cloudflare.Env, ids: readonly string[]) {
     .run()
 }
 
-export async function shift(env: Cloudflare.Env, input: { agent: string; amount: bigint; contributor: string; from: number; swarm: string; to: number }) {
+export async function shifted(env: Cloudflare.Env, swarm: string, id: string, contributor: string) {
+  const { results } = await env.DB.prepare("select id from steers where swarm = ?1 and contributor = ?3 and substr(id, 1, length(?2) + 1) = ?2 || ':'")
+    .bind(swarm, id, contributor.toLowerCase())
+    .all<{ id: string }>()
+  return results.map((row) => row.id)
+}
+export async function shift(env: Cloudflare.Env, input: { agent: string; amount: bigint; contributor: string; from: number; id: string; swarm: string; to: number }) {
   const { results } = await env.DB.prepare(
     `with held as (
       select coalesce(sum(case when budget = 0 then cast(amount as integer) end), 0) as own, coalesce(sum(cast(amount as integer)), 0) as total,
@@ -786,14 +792,14 @@ export async function shift(env: Cloudflare.Env, input: { agent: string; amount:
       select cast(?4 as integer) as branch, -1 as sign union all select cast(?5 as integer), 1
     )
     insert into steers (id, swarm, contributor, note, note_id, amount, created_at, budget, branch, agent)
-    select lower(hex(randomblob(6))), ?1, ?3, 'branch ' || legs.branch, 'branch:' || legs.branch, legs.sign * parts.part, parts.at, parts.budget, legs.branch, ?2
+    select ?8 || ':' || legs.branch || ':' || parts.budget, ?1, ?3, 'branch ' || legs.branch, 'branch:' || legs.branch, legs.sign * parts.part, parts.at, parts.budget, legs.branch, ?2
     from parts, legs, held
     where parts.part > 0 and held.total >= cast(?6 as integer) and not exists (
       select 1 from branches where swarm = ?1 and agent = ?2 and branch in (?4, ?5) and settled_at is not null
-    )
+    ) and not exists (select 1 from steers where swarm = ?1 and substr(id, 1, length(?8) + 1) = ?8 || ':')
     returning id`,
   )
-    .bind(input.swarm, input.agent, input.contributor.toLowerCase(), input.from, input.to, String(input.amount), Date.now())
+    .bind(input.swarm, input.agent, input.contributor.toLowerCase(), input.from, input.to, String(input.amount), Date.now(), input.id)
     .all<{ id: string }>()
     .finally(() => wrote(input.swarm))
   return results.map((row) => row.id)

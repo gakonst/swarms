@@ -316,6 +316,7 @@ export const schema = {
       .refine((value) => units(value) <= Limits.Operations.steerMostUnits, 'Move at most 100.')
       .describe('How many dollars of what the caller put behind the branch, and the branch has not spent, go behind the other branch.'),
     branch: subagentId.describe('The branch to take the money from.'),
+    key: idempotency,
     swarm: id,
     to: subagentId.describe('The branch to put it behind.'),
   }),
@@ -1420,6 +1421,7 @@ export async function fund(env: Cloudflare.Env, input: Input<'fund'>, address?: 
         : `You have ${dollars(author?.available ?? '0')} of backing not yet behind a note or branch, less than ${dollars(Memo.decimal(amount))}, or ${target.who} was just stopped. Put new money behind this branch instead.`,
     )
   if (seat) retold(env, row)
+  const placing = Payment.placement(first, [identity])
 
   const capped = target.budget !== null
   if (capped) await Store.base(env, row.id, agent, target.id, Memo.units(target.budget ?? '0'))
@@ -1432,7 +1434,7 @@ export async function fund(env: Cloudflare.Env, input: Input<'fund'>, address?: 
     stub(env, row.id).direct(row.id, {
       agent,
       branch: target.id,
-      said: !first
+      said: placing.at === 'replayed'
         ? null
         : message
         ? `${who} steered ${target.who} (branch ${target.id}) with ${dollars(Memo.decimal(amount))}. ${standing} “${note}”`
@@ -1451,7 +1453,10 @@ export async function fund(env: Cloudflare.Env, input: Input<'fund'>, address?: 
     }),
   )
   if (!set.ok) {
-    await Store.unsteer(env, [identity])
+    const refusal = Payment.refused(placing)
+    if (refusal.at === 'kept')
+      return Problem.fail(Limits.Http.upstream, 'upstream_failed', `The gateway did not take the budget yet; your money stays behind the branch, so send the same request again: ${set.detail}`)
+    await Store.unsteer(env, refusal.ids)
     if (total !== null) await reached(stub(env, row.id).direct(row.id, { agent, branch: target.id, said: null, usd: Number(target.budget), wake: null }))
     return Problem.fail(Limits.Http.upstream, 'upstream_failed', `The gateway did not take it, so nothing was put behind the branch: ${set.detail}`)
   }
@@ -1524,11 +1529,14 @@ export async function move(env: Cloudflare.Env, input: Input<'move'>, address?: 
   if (ended(target)) return Problem.fail(Limits.Http.conflict, 'conflict', `${target.who} is stopped; move the money to another branch.`)
 
   const amount = units(request.amount)
-  if (source.budget !== null && (source.left === null || Memo.units(source.left) < amount))
+  const identity = Payment.id('move', row.id + ':' + source.id + '>' + target.id, allowed.value.address, request.key)
+  const prior = request.key ? await Store.shifted(env, row.id, identity, allowed.value.address) : []
+  if (!prior.length && source.budget !== null && (source.left === null || Memo.units(source.left) < amount))
     return Problem.fail(Limits.Http.conflict, 'insufficient_balance', `${source.who} has ${dollars(source.left ?? '0')} of its budget left, less than ${dollars(Memo.decimal(amount))}: money a branch spent stays spent.`)
-  const ids = await Store.shift(env, { agent, amount, contributor: allowed.value.address, from: source.id, swarm: row.id, to: target.id })
+  const ids = prior.length ? prior : await Store.shift(env, { agent, amount, contributor: allowed.value.address, from: source.id, id: identity, swarm: row.id, to: target.id })
   if (!ids.length)
     return Problem.fail(Limits.Http.conflict, 'insufficient_balance', `You put less than ${dollars(Memo.decimal(amount))} behind ${source.who}; you move only what you put behind a branch.`)
+  const placing = Payment.placement(!prior.length, ids)
 
   if (target.budget !== null) await Store.base(env, row.id, agent, target.id, Memo.units(target.budget))
   const money = await Store.funds(env, row.id, agent)
@@ -1544,13 +1552,16 @@ export async function move(env: Cloudflare.Env, input: Input<'move'>, address?: 
           stub(env, row.id).direct(row.id, {
             agent,
             branch: target.id,
-            said,
+            said: placing.at === 'replayed' ? null : said,
             usd: target.budget === null ? null : Number(backed(money, target.id)) / Limits.SharedSetup.microsPerDollar,
-            wake: target.starved && target.budget !== null ? `Backers raised your budget to ${dollars(Memo.decimal(backed(money, target.id)))}. Carry on with your task.` : null,
+            wake: placing.at === 'placed' && target.starved && target.budget !== null ? `Backers raised your budget to ${dollars(Memo.decimal(backed(money, target.id)))}. Carry on with your task.` : null,
           }),
         )
   if (!raised.ok) {
-    await Store.unsteer(env, ids)
+    const refusal = Payment.refused(placing)
+    if (refusal.at === 'kept')
+      return Problem.fail(Limits.Http.upstream, 'upstream_failed', `The gateway did not move the budget yet; the money already moved between the branches, so send the same request again: ${raised.detail}`)
+    await Store.unsteer(env, refusal.ids)
     if (lowered?.ok) await reached(stub(env, row.id).direct(row.id, { agent, branch: source.id, said: null, usd: Number(source.budget), wake: null }))
     return Problem.fail(Limits.Http.upstream, 'upstream_failed', `The gateway did not move the budget, so nothing moved: ${raised.detail}`)
   }

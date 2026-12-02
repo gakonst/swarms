@@ -1080,7 +1080,15 @@ async function branchMoney(seed: string): Promise<Outcome> {
               ] as const
             ).flatMap(([budget, part, at]) => (part > 0n ? [branch + '/' + budget + '/' + -part + '/' + at, to + '/' + budget + '/' + part + '/' + at] : []))
           : []
-        const ids = await Store.shift(env, { agent, amount, contributor: c, from: branch, swarm: 's', to })
+        const ids = await Store.shift(env, {
+          agent,
+          amount,
+          contributor: c,
+          from: branch,
+          id: 'move:' + steers.length + ':' + branch + '>' + to,
+          swarm: 's',
+          to,
+        })
         const rows = ids.length
           ? d1.sqlite.prepare('select id, branch, budget, amount, created_at from steers where id in (' + ids.map(() => '?').join(', ') + ')').all(...ids)
           : []
