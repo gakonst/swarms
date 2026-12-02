@@ -94,10 +94,15 @@ export function Told(props: { act: Pay.Act; config: Config | undefined; onFund: 
       </Alert>
     )
   if (act.at !== 'failed') return null
-  if (act.why === 'cancelled') return <Alert title="Cancelled." tone="warn">Nothing was charged.</Alert>
-  if (act.why === 'broke') return <Alert action={{ label: 'Add funds', onClick: props.onFund }} title="Not enough in your wallet." tone="bad">Nothing was charged.</Alert>
   const told = explain(act.error)
-  return <Alert title={told.title} tone="bad">{told.detail}</Alert>
+  switch (told.why) {
+    case 'cancelled':
+      return <Alert title="Cancelled." tone="warn">Nothing was charged.</Alert>
+    case 'broke':
+      return <Alert action={{ label: 'Add funds', onClick: props.onFund }} title="Not enough in your wallet." tone="bad">Nothing was charged.</Alert>
+    default:
+      return <Alert title={told.title} tone="bad">{told.detail}</Alert>
+  }
 }
 
 export function Fuel(props: {

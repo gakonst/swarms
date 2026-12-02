@@ -6,8 +6,6 @@ import { message } from './hooks.ts'
 
 export type Owed = { amount: string; hash: string; node?: string | undefined; note: string; parent?: string | undefined; started?: boolean | undefined; swarm: string; title?: string | undefined }
 
-export type Why = 'broke' | 'cancelled' | 'offline' | 'other'
-
 export type Act =
   | { at: 'idle' }
   | { at: 'signing' }
@@ -16,7 +14,7 @@ export type Act =
   | { at: 'counting'; owed: Owed; tries: number }
   | { at: 'owed'; owed: Owed; tries: number }
   | { amount: string; at: 'counted'; node?: string | undefined; parent?: string | undefined; started?: boolean | undefined; swarm: string; title?: string | undefined; unsent?: string | undefined }
-  | { at: 'failed'; error: string; why: Why }
+  | { at: 'failed'; error: string }
   | { at: 'refused'; error: string; owed: Owed }
 
 export type Event =
@@ -49,13 +47,6 @@ function home(owed: Owed) {
   return slot(owed.swarm, owed.node)
 }
 
-export function why(error: string): Why {
-  if (/declined|rejected|denied|cancel|closed the/i.test(error)) return 'cancelled'
-  if (/less than|insufficient|too little|balance/i.test(error)) return 'broke'
-  if (/fetch|network|unavailable|not answering|timeout/i.test(error)) return 'offline'
-  return 'other'
-}
-
 function startable(act: Act) {
   return act.at === 'idle' || act.at === 'failed' || act.at === 'counted' || act.at === 'refused'
 }
@@ -77,7 +68,7 @@ export function next(act: Act, event: Event): Act | null {
     case 'refused':
       return act.at === 'counting' ? { at: 'refused', error: event.error, owed: act.owed } : null
     case 'failed':
-      return act.at === 'signing' || act.at === 'creating' || act.at === 'paying' ? { at: 'failed', error: event.error, why: why(event.error) } : null
+      return act.at === 'signing' || act.at === 'creating' || act.at === 'paying' ? { at: 'failed', error: event.error } : null
     case 'retry':
       return act.at === 'owed' ? { at: 'counting', owed: act.owed, tries: act.tries + 1 } : null
     case 'reset':

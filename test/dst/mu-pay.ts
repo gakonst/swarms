@@ -50,7 +50,7 @@ async function pay(seed: string): Promise<Outcome> {
     counted: { amount: '5.000000', at: 'counted', swarm: 's1' },
     counting: { at: 'counting', owed: sent, tries: 0 },
     creating: { at: 'creating' },
-    failed: { at: 'failed', error: 'You declined the request in Tempo ID.', why: 'cancelled' },
+    failed: { at: 'failed', error: 'You declined the request in Tempo ID.' },
     idle: { at: 'idle' },
     owed: { at: 'owed', owed: sent, tries: 1 },
     paying: { at: 'paying' },
@@ -121,13 +121,10 @@ async function pay(seed: string): Promise<Outcome> {
       },
     ],
     [
-      'a failure before anything is sent says why',
+      'a failure before anything is sent keeps its error',
       async (_t) => {
         const failed = (error: string) => Pay.next({ at: 'paying' }, { error, type: 'failed' })
-        a.deepEqual(failed('You declined the request in Tempo ID.'), { at: 'failed', error: 'You declined the request in Tempo ID.', why: 'cancelled' })
-        a.equal(Pay.why('Your wallet holds less than this.'), 'broke')
-        a.equal(Pay.why('Swarms is not answering right now.'), 'offline')
-        a.equal(Pay.why('The parent node is not open.'), 'other')
+        a.deepEqual(failed('You declined the request in Tempo ID.'), { at: 'failed', error: 'You declined the request in Tempo ID.' })
         a.ok(Pay.busy({ at: 'signing' }) && Pay.busy({ at: 'counting', owed: sent, tries: 0 }))
         a.ok(!Pay.busy({ at: 'owed', owed: sent, tries: 0 }) && !Pay.busy(Pay.idle))
       },
@@ -293,13 +290,13 @@ async function pay(seed: string): Promise<Outcome> {
         leave()
         a.deepEqual(Pay.flow('s1'), { at: 'paying' })
         Pay.move('s1', { error: 'You declined the request in Tempo Wallet.', type: 'failed' })
-        a.deepEqual(Pay.flow('s1'), { at: 'failed', error: 'You declined the request in Tempo Wallet.', why: 'cancelled' })
+        a.deepEqual(Pay.flow('s1'), { at: 'failed', error: 'You declined the request in Tempo Wallet.' })
         Pay.watch('s1', () => {})()
         a.deepEqual(Pay.flow('s1'), { at: 'idle' })
         a.throws(() => Pay.move('s1', { type: 'counted' }), /cannot go from idle on counted/)
         Pay.move('s1', events.start)
         Pay.move('s1', { error: 'Your wallet holds less than this.', type: 'failed' })
-        a.deepEqual(Pay.flow('s1'), { at: 'failed', error: 'Your wallet holds less than this.', why: 'broke' })
+        a.deepEqual(Pay.flow('s1'), { at: 'failed', error: 'Your wallet holds less than this.' })
         Pay.move('s1', events.start)
         a.deepEqual(Pay.flow('s1'), { at: 'paying' })
         Pay.move('s1', { error: 'x', type: 'failed' })
