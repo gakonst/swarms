@@ -3,6 +3,7 @@ import type * as M1 from '../board.ts'
 import type * as BranchingModule from '../../src/worker/Branching.ts'
 import type * as OperationsModule from '../../src/worker/Operations.ts'
 import type * as StoreModule from '../../src/worker/Store.ts'
+import type * as SwarmModule from '../../src/worker/Swarm.ts'
 import type * as Credit from '../../src/shared/Credit.ts'
 import type * as M2 from '../../src/shared/Credit.ts'
 import type * as M3 from '../d1.ts'
@@ -27,10 +28,11 @@ async function funding(seed: string): Promise<Outcome> {
         : next(specifier, context),
   })
 
+  Object.assign(globalThis, { caches: { default: { match: async () => undefined, put: async () => undefined } } })
   const Operations = await load<typeof OperationsModule>('src/worker/Operations.ts')
   const Branching = await load<typeof BranchingModule>('src/worker/Branching.ts')
   const Store = await load<typeof StoreModule>('src/worker/Store.ts')
-  const { Swarm } = await import('../../src/worker/Swarm.ts')
+  const { Swarm } = await load<typeof SwarmModule>('src/worker/Swarm.ts')
 
   const id = 'abc123abc123'
   const rider = '0x00000000000000000000000000000000000000a1'
@@ -90,6 +92,14 @@ async function funding(seed: string): Promise<Outcome> {
     return { calls, db, env, member }
   }
 
+  function quiet(env: Cloudflare.Env) {
+    const told: boolean[] = []
+    const object = env.SWARMS.get(env.SWARMS.idFromName(id)) as unknown as { direct: (swarm: string, input: { said: string | null }) => Promise<unknown> }
+    const direct = object.direct
+    object.direct = (swarm, input) => (told.push(input.said !== null), direct(swarm, { ...input, said: null }))
+    return told
+  }
+
   async function funded(env: Cloudflare.Env, branch: number, amount: bigint) {
     await Store.give(env, { amount: String(amount), channel: null, contributor: rider, id: '0xfeed', note: null, note_id: null, swarm: id, token: 'ousd' })
     a.equal(
@@ -111,6 +121,108 @@ async function funding(seed: string): Promise<Outcome> {
 
   applied()
   const dstCases: [string, (t: { after: (fn: () => unknown) => void }) => Promise<void> | void][] = [
+    [
+      'a fund sent again with its key keeps the money the first one placed when the gateway refuses the retry',
+      async (_t) => {
+        let down = false
+        const budgets: unknown[] = []
+        const { env, member } = world(
+          (path, body) => {
+            if (down && path.endsWith('/budget')) return new Response('down', { status: 503 })
+            if (path.endsWith('/budget')) budgets.push((body as { budget_usd: number }).budget_usd)
+            return { agent: { ...running, agent_id: 2 } }
+          },
+          [closed, { ...running, budget_usd: 5 }],
+        )
+        await Store.give(env, { amount: '3000000', channel: null, contributor: rider, id: '0xfeed', note: null, note_id: null, swarm: id, token: 'ousd' })
+        await Store.base(env, id, 'agt', 2, 5_000_000n)
+        const told = quiet(env)
+        const input = { amount: '2', branch: 2, key: 'fund-key-1', swarm: id }
+        const first = await Operations.fund(env, input, rider)
+        a.deepEqual([first.ok, budgets, await member()], [true, [7], ['3.000000', '2.000000', '1.000000']])
+        down = true
+        const again = await Operations.fund(env, input, rider)
+        a.deepEqual([again.ok, again.ok ? null : again.status], [false, 502])
+        a.ok(!again.ok && /send the same request again/.test(again.detail))
+        a.deepEqual([budgets, await member(), told], [[7], ['3.000000', '2.000000', '1.000000'], [true, false]])
+      },
+    ],
+    [
+      'a move sent again with its key moves the money once, and a refused retry keeps the first move',
+      async (_t) => {
+        let down = false
+        const { env, member } = world(
+          (path) => (down && path.endsWith('/budget') ? new Response('down', { status: 503 }) : { agent: { ...running, agent_id: 3 } }),
+          [
+            { ...running, agent_id: 2, budget_usd: 5 },
+            { ...running, agent_id: 3, budget_usd: 1 },
+          ],
+        )
+        await funded(env, 2, 3_000_000n)
+        const told = quiet(env)
+        const shares = async () => {
+          const money = await Store.funds(env, id, 'agt')
+          return [money.shares.get(2)?.get(rider), money.shares.get(3)?.get(rider)]
+        }
+        const input = { amount: '1', branch: 2, key: 'move-key-1', swarm: id, to: 3 }
+        const first = await Operations.move(env, input, rider)
+        a.deepEqual([first.ok, await shares()], [true, [2_000_000n, 1_000_000n]])
+        const again = await Operations.move(env, input, rider)
+        a.deepEqual([again.ok, await shares(), told], [true, [2_000_000n, 1_000_000n], [false, true, false, false]])
+        down = true
+        const refused = await Operations.move(env, input, rider)
+        a.deepEqual(
+          [refused.ok, refused.ok ? null : refused.status, await shares(), await member()],
+          [false, 502, [2_000_000n, 1_000_000n], ['3.000000', '3.000000', '0.000000']],
+        )
+      },
+    ],
+    [
+      'a rider takes a swarm only from the swarm itself, and hands back only the swarm their own AI runs',
+      async (_t) => {
+        const other = '0x00000000000000000000000000000000000000b2'
+        const { db, env } = world()
+        db.sqlite.prepare('update swarms set ai = ? where id = ?').run(other, id)
+        const taken = await Operations.hostAi(env, { on: true, swarm: id }, rider)
+        a.deepEqual([taken.ok, taken.ok ? null : taken.status], [false, 409])
+        const back = await Operations.hostAi(env, { on: false, swarm: id }, rider)
+        a.deepEqual([back.ok, back.ok ? null : back.status], [false, 403])
+        a.equal(db.sqlite.prepare('select ai from swarms where id = ?').get(id)?.['ai'], other)
+        a.equal(await Store.rehost(env, id, rider, null), false)
+        a.equal(await Store.rehost(env, id, other, null), true)
+        a.equal(db.sqlite.prepare('select ai from swarms where id = ?').get(id)?.['ai'], null)
+      },
+    ],
+    [
+      'an archive marks the swarm archived before it winds it down, and a retry finishes one cut short at the time it began',
+      async (_t) => {
+        const { db, env } = world()
+        const kv = new Map<string, unknown>()
+        let looked = 0
+        let alarms = 0
+        const self = {
+          changed: () => undefined,
+          ctx: { storage: { deleteAlarm: async () => void alarms++ } },
+          env,
+          found: async () => {
+            looked += 1
+            if (looked === 1) throw new Error('D1 is down')
+            return null
+          },
+          kv: { delete: (key: string) => kv.delete(key), get: (key: string) => kv.get(key), put: (key: string, value: unknown) => void kv.set(key, value) },
+        }
+        await a.rejects(Swarm.prototype.archive.call(self as never, id, 100), /D1 is down/)
+        a.deepEqual([kv.get('archivedAt'), alarms], [100, 1])
+        a.equal(await Swarm.prototype.archive.call(self as never, id, 200), 100)
+        a.deepEqual([looked, kv.has('archiving')], [2, false])
+        a.equal(await Swarm.prototype.archive.call(self as never, id, 300), 100)
+        a.equal(looked, 2)
+
+        ;(env.SWARMS.get(env.SWARMS.idFromName(id)) as unknown as { archive: unknown }).archive = async () => 100
+        const archived = await Operations.archive(env, { swarm: id }, undefined, true)
+        a.deepEqual([archived.ok, db.sqlite.prepare('select archived_at from swarms where id = ?').get(id)?.['archived_at']], [true, 100])
+      },
+    ],
     [
       'a branch the lead closed is settled when the gateway lists it, and looked for again at the next turn end until it does',
       async (_t) => {
@@ -295,6 +407,68 @@ async function funding(seed: string): Promise<Outcome> {
 export const scenarios: Record<string, (seed: string) => Promise<Outcome>> = { funding }
 
 export const canaries: { flip: () => () => void; invariant: string; name: string; scenario: string; seeds: string[] }[] = [
+  {
+    flip: mutant(
+      'funding.replay',
+      'src/worker/machines/Payment.ts',
+      "      return { at: 'kept', ids: placement.ids }",
+      "      return { at: 'undone', ids: placement.ids }",
+    ),
+    invariant: 'a fund sent again with its key keeps the money the first one placed when the gateway refuses the retry',
+    name: 'funding.replay',
+    scenario: 'funding',
+    seeds: ['1', '2', '3'],
+  },
+  {
+    flip: mutant(
+      'funding.move',
+      'src/worker/Operations.ts',
+      'const prior = request.key ? await Store.shifted(env, row.id, identity, allowed.value.address) : []',
+      'const prior: string[] = []',
+    ),
+    invariant: 'a move sent again with its key moves the money once, and a refused retry keeps the first move',
+    name: 'funding.move',
+    scenario: 'funding',
+    seeds: ['1', '2', '3'],
+  },
+  {
+    flip: mutant(
+      'funding.host',
+      'src/worker/machines/Key.ts',
+      'return current.rider.toLowerCase() === rider.toLowerCase() ? current : null',
+      "return { at: 'rider', rider }",
+    ),
+    invariant: 'a rider takes a swarm only from the swarm itself, and hands back only the swarm their own AI runs',
+    name: 'funding.host',
+    scenario: 'funding',
+    seeds: ['1', '2', '3'],
+  },
+  {
+    flip: mutant('funding.archive', 'src/worker/machines/Archive.ts', "      kv.put('archiving', { at: 'archiving', v: version })\n", ''),
+    invariant: 'an archive marks the swarm archived before it winds it down, and a retry finishes one cut short at the time it began',
+    name: 'funding.archive',
+    scenario: 'funding',
+    seeds: ['1', '2', '3'],
+  },
+  {
+    flip: mutant('funding.archived', 'src/worker/machines/Archive.ts', "      kv.put('archivedAt', at)\n", ''),
+    invariant: 'an archive marks the swarm archived before it winds it down, and a retry finishes one cut short at the time it began',
+    name: 'funding.archived',
+    scenario: 'funding',
+    seeds: ['1', '2', '3'],
+  },
+  {
+    flip: mutant(
+      'funding.archivedat',
+      'src/worker/Operations.ts',
+      'await Store.archive(env, row.id, archived.at)',
+      'await Store.archive(env, row.id, Date.now())',
+    ),
+    invariant: 'an archive marks the swarm archived before it winds it down, and a retry finishes one cut short at the time it began',
+    name: 'funding.archivedat',
+    scenario: 'funding',
+    seeds: ['1', '2', '3'],
+  },
   {
     flip: mutant('funding.store', 'src/worker/Store.ts', 'if (!known.has(id) && missed(id)) return null', 'if (!known.has(id) || missed(id)) return null'),
     invariant: 'a transfer Swarms recovered from the gateway while its page was counting it keeps the note the page sent',
