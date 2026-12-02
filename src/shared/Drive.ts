@@ -63,6 +63,21 @@ export function pill(board: Phase): { mood: Mood; text: string } {
   }
 }
 
+export function card(halt: Halt): string {
+  switch (halt.why) {
+    case 'limited':
+      return 'Paused · its plan is rate limited'
+    case 'revoked':
+      return halt.plan === 'antigravity' ? 'Paused · connect its Antigravity plan' : 'Paused · its plan is signed out'
+    case 'met':
+      return 'Paused · the goal is met'
+    case 'capped':
+      return 'Paused · it reached its turn cap'
+    case 'stuck':
+      return 'Stuck · waiting for a reply'
+  }
+}
+
 export function reason(halt: Halt): string {
   switch (halt.why) {
     case 'limited':

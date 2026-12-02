@@ -40,8 +40,6 @@ export const resting = {
   rest: 'Resting after turns that failed. A note or a new ride wakes it.',
 } as const
 
-export const providers: Record<Provider, string> = { browserbase: 'Browserbase', e2b: 'E2B', gateway: 'the gateway', modal: 'Modal' }
-
 const parts: Record<Provider, { many: boolean; noun: string }> = {
   browserbase: { many: false, noun: 'its browser' },
   e2b: { many: true, noun: 'its machines' },

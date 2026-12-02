@@ -770,10 +770,10 @@ async function probed(self: Swarm, row: Store.Row, run: Run.At<'paused'>, down: 
     self.log(
       'status',
       around
-        ? 'Modal is still unavailable, but this work does not need a GPU, so the swarm goes back to work on E2B.'
+        ? 'Its GPUs are still unavailable, but this work does not need one, so the swarm goes back to work on its machines.'
         : tried
-          ? Status.providers[down.name] + ' started a machine again, so the swarm goes back to work.'
-          : 'Trying ' + Status.providers[down.name] + ' again.',
+          ? 'It reached ' + Status.on(down.name) + ' again, so the swarm goes back to work.'
+          : 'Trying ' + Status.on(down.name) + ' again.',
     )
     self.set({ from: run.pause, since: null, state: 'waiting', until: Date.now() }, Run.rev(run))
     return null

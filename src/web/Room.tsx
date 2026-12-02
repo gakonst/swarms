@@ -194,15 +194,29 @@ function Words(props: { handles: ReadonlySet<string>; me: ReadonlySet<string>; t
   )
 }
 
-function Fold(props: { children: ReactNode; long: boolean }) {
+function Fold(props: { children: ReactNode }) {
   const [open, setOpen] = useState(false)
-  if (!props.long) return <>{props.children}</>
+  const [long, setLong] = useState(false)
+  const body = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const element = body.current
+    if (!element || open || typeof ResizeObserver === 'undefined') return
+    const measure = () => setLong(element.scrollHeight > element.clientHeight)
+    measure()
+    const watch = new ResizeObserver(measure)
+    watch.observe(element)
+    return () => watch.disconnect()
+  }, [open])
   return (
     <div className="fold" data-open={open || undefined}>
-      {props.children}
-      <button className="fold-more" onClick={() => setOpen(!open)} type="button">
-        {open ? 'less' : 'more'}
-      </button>
+      <div className="fold-body" ref={body}>
+        {props.children}
+      </div>
+      {(long || open) && (
+        <button aria-expanded={open} className="fold-more" onClick={() => setOpen(!open)} type="button">
+          {open ? 'less' : 'more'}
+        </button>
+      )}
     </div>
   )
 }
@@ -711,6 +725,7 @@ export const Room = memo(function Room(props: {
       <div
         aria-live="polite"
         className="chat-list"
+        data-folded={folded || undefined}
         onScroll={(event) => {
           const element = event.currentTarget
           const gap = element.scrollHeight - element.scrollTop - element.clientHeight
@@ -760,7 +775,7 @@ export const Room = memo(function Room(props: {
                     </button>
                   ) : (
                     <div className="msg-bubble">
-                      <Fold long={row.text.length > Limits.WebRoom.briefChars}>
+                      <Fold>
                         <Inline text={row.text} />
                       </Fold>
                     </div>
@@ -781,7 +796,7 @@ export const Room = memo(function Room(props: {
               <div className="msg-col">
                 {row.first && <p className="msg-who"><b style={{ color: tint(author) }}>{handle.startsWith('0x') ? Mention.short(author) : handle}</b>{role(author) && <span>{role(author)}</span>}<time dateTime={new Date(item.at).toISOString()}>{minute(item.at)}</time>{aimed && <span className="msg-aimed">{item.node ? '✦ On the board' : '✦ To the AI'}</span>}</p>}
                 <div className="msg-bubble">
-                  <Fold long={item.text.length > Limits.WebRoom.briefChars}>
+                  <Fold>
                     <Markdown compact marks text={marked(item.text, handles, myNames)} />
                   </Fold>
                 </div>

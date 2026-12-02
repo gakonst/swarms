@@ -1,3 +1,4 @@
+import type * as DriveModule from '../../src/shared/Drive.ts'
 import type * as StatusModule from '../../src/shared/Status.ts'
 import type * as PhaseModule from '../../src/worker/Phase.ts'
 import { applied, load, mutant } from './mh-kit.ts'
@@ -13,6 +14,7 @@ async function status(seed: string): Promise<Outcome> {
   let checked = 0
   const a: Checker = checker(fail, () => void checked++)
   const Status = await load<typeof StatusModule>('src/shared/Status.ts')
+  const Drive = await load<typeof DriveModule>('src/shared/Drive.ts')
   const Phase = await load<typeof PhaseModule>('src/worker/Phase.ts')
   applied()
   a.as('a running swarm with money is working, and one out of money needs money even while a turn ends')
@@ -244,6 +246,28 @@ async function status(seed: string): Promise<Outcome> {
       a.doesNotMatch(Status.told(held), infra)
     }
     a.doesNotMatch(Status.short({ left: '1000', needs: '5000000', remaining: '9000000' }), infra)
+    const question = Drive.reason({
+      misses: 4,
+      question: 'Stuck, here is why:\n- #81 Run it: E2B refused the machine ("treasury cannot cover E2B now")',
+      why: 'stuck',
+    })
+    const halts = [
+      { from: 'reset', plan: 'claude', tries: 1, until: 1, why: 'limited' },
+      { plan: 'antigravity', why: 'revoked' },
+      { plan: 'codex', why: 'revoked' },
+      { why: 'met' },
+      { cap: 9, turns: 9, why: 'capped' },
+      { misses: 4, question, why: 'stuck' },
+    ] as const
+    for (const halt of halts) {
+      const card = Drive.card(halt)
+      holds(
+        'the stuck card is one short line',
+        !card.includes('\n') && !card.includes(question) && card.split(' ').length <= 8,
+        JSON.stringify(halt) + ' showed ' + card,
+      )
+      a.doesNotMatch(card, /gateway|sponsor|Browserbase|E2B|Modal|treasury/i)
+    }
   }
   const whys = [null, 'money', 'stuck', 'unfunded', 'idle', 'rest'] as const
   for (let at = 0; at < limits.cases; at++) {
@@ -380,6 +404,13 @@ export const canaries: { flip: () => () => void; invariant: string; name: string
     flip: mutant('status.infra', 'src/shared/Status.ts', "e2b: { many: true, noun: 'its machines' }", "e2b: { many: true, noun: 'E2B' }"),
     invariant: 'no reason or pill a rider sees names the infrastructure behind it',
     name: 'status.infra',
+    scenario: 'status',
+    seeds: ['1'],
+  },
+  {
+    flip: mutant('drive.card.stuck', 'src/shared/Drive.ts', "      return 'Stuck · waiting for a reply'", '      return halt.question'),
+    invariant: 'the stuck card is one short line',
+    name: 'drive.card.stuck',
     scenario: 'status',
     seeds: ['1'],
   },

@@ -9,6 +9,7 @@ const labels: Record<Drive.ItemState, string> = { dead: 'Dead end', done: 'Done'
 export function BoardPin(props: { lit: number | undefined; onNew?: (() => void) | undefined; onOpen?: ((id: number) => void) | undefined; swarm: Detail }) {
   const board = props.swarm.board
   const [all, setAll] = useState(false)
+  const [why, setWhy] = useState(false)
   if (!board) return null
   const most = Limits.WebRoom.boardMost
   const open = props.onOpen
@@ -23,14 +24,19 @@ export function BoardPin(props: { lit: number | undefined; onNew?: (() => void) 
         )}
       </header>
       {board.halt && (
-        <p className="todo-stuck">
-          <span>{Drive.plain(Drive.reason(board.halt))}</span>
-          {open && (
-            <button onClick={() => open(board.root)} type="button">
-              Reply
+        <div className="todo-stuck">
+          <p className="todo-stuck-line">
+            <button aria-expanded={why} className="todo-stuck-why" onClick={() => setWhy(!why)} type="button">
+              {Drive.card(board.halt)}
             </button>
-          )}
-        </p>
+            {open && (
+              <button className="todo-stuck-reply" onClick={() => open(board.root)} type="button">
+                Reply
+              </button>
+            )}
+          </p>
+          {why && <p className="todo-stuck-long">{Drive.plain(Drive.reason(board.halt))}</p>}
+        </div>
       )}
       {board.items.length > 0 && (
         <ol className="todo-items">

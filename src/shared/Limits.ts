@@ -1429,7 +1429,6 @@ export const WebResults = {
 
 export const WebRoom = {
   boardMost: 3,
-  briefChars: 320,
   here: 4,
   hues: 360,
   joinMs: 5 * 60_000,
