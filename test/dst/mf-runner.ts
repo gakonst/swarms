@@ -15,7 +15,7 @@ export const limits = {
   refold: { refusalsMost: 2 },
   ride: { amountLeast: 1, amountMost: 20, childrenMost: 3, startingMost: 3, stepLeast: 2, stepMost: 8 },
   steer: { amountMost: 9, notesMost: 3, settleMs: 100 },
-  stream: { deltasLeast: 5, deltasMost: 25, gapMostMs: 8, lockedMost: 1, quietMs: 600_000, untilMs: 3_000 },
+  stream: { deltasLeast: 5, deltasMost: 25, gapMostMs: 8, lockedMost: 1, quietMs: 600_000, stopMs: 500, untilMs: 3_000 },
   violations: 20,
 }
 
@@ -84,6 +84,7 @@ const mutants = {
   kick: false,
   needs: false,
   patience: false,
+  pause: false,
   rebind: false,
   relay: false,
   topped: false,
@@ -108,7 +109,7 @@ async function armed() {
     target[key] = value
     undo.push(() => void (target[key] = was))
   }
-  for (const key of ['bound', 'claims', 'halt', 'heard', 'kick', 'needs', 'rebind', 'relay', 'topped'] as const)
+  for (const key of ['bound', 'claims', 'halt', 'heard', 'kick', 'needs', 'pause', 'rebind', 'relay', 'topped'] as const)
     if (mutants[key]) set(Runner.guards, key, false)
   if (mutants.patience) set(Runner.timing, 'spawnMs', 0)
   if (mutants.cap) set(Nodes.defaults, 'runCap', Nodes.defaults.runMin)
@@ -657,7 +658,7 @@ async function stream(seed: string): Promise<Outcome> {
     const wait = waiter(D, fail)
     try {
       await w.swarm.treePledge(D.id, { amount: String(random.int(1, limits.end.amountMost)), contributor: D.ana, hash: hash(random), nid: null })
-      if (!(await wait('stream ends', 'the stream up', () => g.subs.length === 1 && !!push && !!w.swarm.runtime?.follow?.up))) return { steps: 1, w }
+      if (!(await wait('stream ends', 'the stream up', () => g.subs.length === 1 && !!push && w.swarm.runtime?.follow?.at === 'up'))) return { steps: 1, w }
       const sub = g.subs[0] as DispatchModule.Sub
       const board = w.swarm.board
       const claim = board.claim
@@ -685,6 +686,12 @@ async function stream(seed: string): Promise<Outcome> {
           ',"status":{"state":"completed"},"type":"completion"}}}\n\n',
       )
       await wait('stream ends', 'the run after a completion on the stream', async () => (await w.swarm.board.task('r:root:1'))?.phase === 'done', S.untilMs)
+      const following = w.swarm.runtime?.follow
+      if (following) {
+        await Runner.stop(w.swarm)
+        push!('data: {"seq":' + (seq + 2) + '}\n\n')
+        await wait('follow stops', 'the follow loop ending after stop', () => w.swarm.runtime?.follow !== following, S.stopMs)
+      }
       return { steps: deltas + 2, w }
     } finally {
       await Runner.stop(w.swarm)
@@ -856,6 +863,7 @@ export const canaries: { flip: () => () => void; invariant: string; name: string
   { flip: mutant('halt'), invariant: 'end cascade', name: 'mf-runner.end.halt', scenario: 'mf-runner.end', seeds: ['1', '2', '3'] },
   { flip: mutant('forgot'), invariant: 'refold once', name: 'mf-runner.refold.forgot', scenario: 'mf-runner.refold', seeds: ['1', '2', '3'] },
   { flip: mutant('topped'), invariant: 'stream lock', name: 'mf-runner.stream.topped', scenario: 'mf-runner.stream', seeds: ['1', '2', '3'] },
+  { flip: mutant('pause'), invariant: 'follow stops', name: 'mf-runner.stream.stop', scenario: 'mf-runner.stream', seeds: ['1', '2', '3'] },
   { flip: mutant('heard'), invariant: 'stream ends', name: 'mf-runner.stream.heard', scenario: 'mf-runner.stream', seeds: ['1', '2', '3'] },
   { flip: mutant('kick'), invariant: 'claimed at once', name: 'mf-runner.busy.kick', scenario: 'mf-runner.busy', seeds: ['1', '2', '3'] },
   { flip: mutant('harness'), invariant: 'pick', name: 'mf-runner.pick.harness', scenario: 'mf-runner.pick', seeds: ['1', '2', '3'] },

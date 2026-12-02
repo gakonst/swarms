@@ -421,6 +421,7 @@ export const Riding = {
 
 export const Runner = {
   followBackoffMs: 1_000,
+  leaseSlackMs: 1_000,
   followBackoffMostMs: 60_000,
   followBackoffDoublings: 6,
   rotateAfter: 200,

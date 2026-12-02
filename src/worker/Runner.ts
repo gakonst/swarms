@@ -24,7 +24,7 @@ export const rotateAfter = Limits.Runner.rotateAfter
 
 export const verifiers = Limits.Runner.verifiers
 
-export const guards = { adopt: true, bound: true, rebind: true, claims: true, final: true, folded: true, halt: true, heard: true, hold: true, kick: true, late: true, needs: true, reappear: true, relay: true, rest: true, rotate: true, stray: true, topped: true }
+export const guards = { adopt: true, bound: true, pause: true, rebind: true, claims: true, final: true, folded: true, halt: true, heard: true, hold: true, kick: true, late: true, needs: true, reappear: true, relay: true, rest: true, rotate: true, stray: true, topped: true }
 
 export const paying: Work.Retry = { backoffMs: Phase.rereadMs, maxAttempts: Limits.Runner.payingAttempts }
 
@@ -37,7 +37,7 @@ export type Runtime = {
   claims: Set<string>
   doing: Map<string, Busy>
   first: boolean
-  follow: { agent: string; stop: AbortController; up: boolean } | undefined
+  follow: Following | undefined
   heard: number
   kicks: Set<() => void>
   lating?: Promise<void> | undefined
@@ -45,6 +45,8 @@ export type Runtime = {
   pools: { runs?: Board.Pool; verifies?: Board.Pool }
   waiters: Set<() => void>
 }
+
+export type Following = { agent: string; at: 'backoff' | 'connecting' | 'up'; stop: AbortController }
 
 export type Dispatcher = { at: number; id: string; runs: number }
 
@@ -497,7 +499,7 @@ async function watch(self: Swarm, swarm: string, task: Work.Task, lease: Board.P
       relayed = steer.seq
     }
     stalled = Date.now() - seen > Math.max(leased(self), timing.leaseMs)
-    if (!stalled && runtime(self).heard === heard) await wait(runtime(self).follow?.up ? timing.streamUpMs : timing.streamDownMs, self, signal)
+    if (!stalled && runtime(self).heard === heard) await wait(runtime(self).follow?.at === 'up' ? timing.streamUpMs : timing.streamDownMs, self, signal)
   }
   idle(self, task.id)
   const state = sub?.status.state ?? 'gone'
@@ -756,16 +758,19 @@ export async function dispatched(self: Swarm, swarm: string, spawned: Nodes.Spaw
   return reports.reduce((total, report) => (report?.ok ? total + Flow.micro(report.value.spent_usd) : total), Memo.units(spawned.pick?.spent ?? '0'))
 }
 
-export async function spentOf(self: Swarm, run: string, close = false): Promise<bigint | null> {
+type Lister = (agent: string) => Promise<Gateway.Result<Gateway.Subagent[]>>
+
+export async function spentOf(self: Swarm, run: string, close = false, fresh?: Lister): Promise<bigint | null> {
   const spawned = self.kv.get<Nodes.Spawned>('run:' + run)
   const swarm = Nodes.swarm(self)
+  const lister = fresh ?? ((agent: string) => list(self, swarm, agent, true))
   if (!spawned) {
     const prompted = self.kv.get<string>('prompted:' + run)
     const pick = self.kv.get<Nodes.Pick>('picked:' + run)
     const agent = self.kv.get<Dispatcher>('dispatcher')?.id
     const base = (prompted || pick) && agent ? await dispatched(self, swarm, { agent, at: 0, sub: 0, ...(prompted ? { turn: prompted } : {}), ...(pick ? { pick } : {}) }) : 0n
     if (!close || !agent) return base
-    const listed = await list(self, swarm, agent, true)
+    const listed = await lister(agent)
     if (!listed.ok) return null
     const role = 'n:' + Flow.runNode(run) + '#' + Nodes.kOf(run)
     const stray = listed.value.find((one) => one.parent_agent_id === null && one.role === role)
@@ -778,7 +783,7 @@ export async function spentOf(self: Swarm, run: string, close = false): Promise<
     const last = (again.ok ? again.value.find((one) => one.agent_id === stray.agent_id) : undefined) ?? stray
     return base + Flow.micro(last.spent_usd)
   }
-  const listed = await list(self, swarm, spawned.agent, true)
+  const listed = await lister(spawned.agent)
   if (!listed.ok) return null
   let sub = await observed(self, swarm, spawned, listed, undefined)
   if (close && sub && !finished.has(sub.status.state)) {
@@ -790,10 +795,13 @@ export async function spentOf(self: Swarm, run: string, close = false): Promise<
 
 export async function live(self: Swarm) {
   const running = (await self.board.tasks()).filter((task) => task.labels['kind'] === 'run' && !Work.terminal(task.phase))
+  const swarm = Nodes.swarm(self)
+  const lists = new Map<string, Promise<Gateway.Result<Gateway.Subagent[]>>>()
+  const once: Lister = (agent) => lists.get(agent) ?? lists.set(agent, list(self, swarm, agent, true)).get(agent)!
   const spent = await Promise.all(
     running.map(async (task) => {
       if ((await self.board.task(Nodes.settleId(task.id)))?.phase === 'done') return 0n
-      return (await spentOf(self, task.id)) ?? Memo.units(self.kv.get<Nodes.Live>('live:' + task.id)?.spent ?? '0')
+      return (await spentOf(self, task.id, false, once)) ?? Memo.units(self.kv.get<Nodes.Live>('live:' + task.id)?.spent ?? '0')
     }),
   )
   return spent.reduce((total, each) => total + each, 0n)
@@ -804,7 +812,7 @@ export function follow(self: Swarm, swarm: string, agent: string) {
   if (rt.follow?.agent === agent && !rt.follow.stop.signal.aborted) return
   rt.follow?.stop.abort()
   const stop = new AbortController()
-  const following = { agent, stop, up: false }
+  const following: Following = { agent, at: 'connecting', stop }
   rt.follow = following
   void (async () => {
     let after = 0
@@ -812,10 +820,11 @@ export function follow(self: Swarm, swarm: string, agent: string) {
     let quiet = Date.now()
     while (!stop.signal.aborted) {
       if (rt.aborts.size === 0 && Date.now() - quiet > timing.idleMs) break
+      following.at = 'connecting'
       try {
         const response = await Gateway.stream(self.env, swarm, agent, after, stop.signal)
         if (!response.ok || !response.body) throw new Error('The event stream answered ' + response.status)
-        following.up = true
+        following.at = 'up'
         fails = 0
         const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
         let buffer = ''
@@ -838,12 +847,25 @@ export function follow(self: Swarm, swarm: string, agent: string) {
           if (rt.aborts.size === 0 && Date.now() - quiet > timing.idleMs) break
         }
       } catch {}
-      following.up = false
+      following.at = 'backoff'
       fails += 1
-      await new Promise((resolve) => setTimeout(resolve, Math.min(Limits.Runner.followBackoffMostMs, Limits.Runner.followBackoffMs * 2 ** Math.min(fails, Limits.Runner.followBackoffDoublings))))
+      await backoff(fails, stop.signal)
     }
     if (rt.follow === following) rt.follow = undefined
   })()
+}
+
+function backoff(fails: number, signal: AbortSignal) {
+  return new Promise<void>((resolve) => {
+    if (signal.aborted && guards.pause) return resolve()
+    const done = () => {
+      clearTimeout(timer)
+      signal.removeEventListener('abort', done)
+      resolve()
+    }
+    const timer = setTimeout(done, Math.min(Limits.Runner.followBackoffMostMs, Limits.Runner.followBackoffMs * 2 ** Math.min(fails, Limits.Runner.followBackoffDoublings)))
+    if (guards.pause) signal.addEventListener('abort', done, { once: true })
+  })
 }
 
 function resting(self: Swarm): Work.Board {
@@ -876,7 +898,6 @@ export async function stop(self: Swarm) {
   for (const abort of rt.aborts.values()) abort.abort()
   await Promise.all([rt.pools.runs?.stop(), rt.pools.verifies?.stop()])
   rt.pools = {}
-  rt.follow?.stop.abort()
 }
 
 export async function tick(self: Swarm): Promise<number | null> {
@@ -899,7 +920,7 @@ export async function tick(self: Swarm): Promise<number | null> {
   const open = tasks.filter((task) => (task.labels['kind'] === 'run' || task.labels['kind'] === 'verify') && !Work.terminal(task.phase))
   if (open.length) ensure(self)
   const rests = open.map((task) => self.kv.get<number>('rest:' + task.id) ?? 0).filter((at) => at > now)
-  const leases = open.flatMap((task) => (task.untilMs && task.untilMs > now ? [task.untilMs + 1000] : []))
+  const leases = open.flatMap((task) => (task.untilMs && task.untilMs > now ? [task.untilMs + Limits.Runner.leaseSlackMs] : []))
   const due = [...rests, ...leases, Triage.due(self, now), open.length || Nodes.gitDue(self) || [...self.kv.list({ limit: 1, prefix: 'charged:' })].length ? now + Limits.Clock.minuteMs : Infinity]
   const next = Math.min(...due)
   return Number.isFinite(next) ? next : null
