@@ -35,6 +35,7 @@ const mutants: { [K in keyof typeof impl]: (typeof impl)[K] } = {
   clean: (clean) => (text) => (text.trim() ? text.trim() : clean(text)),
   ensure: async (ensure, swarm) => {
     swarm.kv.delete('aboutTried')
+    swarm.kv.delete('aboutLife')
     await ensure(swarm as never)
   },
 }
@@ -336,7 +337,7 @@ async function about(seed: string): Promise<Outcome> {
       env: unknown
       restore: () => void
       swarm: {
-        kv: { delete: (key: string) => void; get: (key: string) => unknown }
+        kv: { delete: (key: string) => void; get: (key: string) => unknown; put: (key: string, value: unknown) => void }
         treePledge: (id: string, pledge: object) => Promise<unknown>
         view: (shape: object) => { about: string | null }
       }
@@ -368,6 +369,10 @@ async function about(seed: string): Promise<Outcome> {
   const g = Dispatch.gateway()
   const w = await Dispatch.planted(g.route)
   const ensure = () => (impl.ensure ? impl.ensure(About.ensure, w.swarm) : About.ensure(w.swarm as never))
+  const rewind = () => {
+    const life = w.swarm.kv.get('aboutLife') as { at: string } | undefined
+    if (life?.at === 'idle') w.swarm.kv.put('aboutLife', { ...life, since: 0 })
+  }
   try {
     await ensure()
     same('unfunded asks nothing', [g.sides.length, w.swarm.view({ feed: 0 }).about], [0, null], 'an unfunded swarm')
@@ -379,14 +384,14 @@ async function about(seed: string): Promise<Outcome> {
     same('bad answer not kept', w.swarm.kv.get('about'), undefined, 'a model-pick answer')
     await ensure()
     same('asked once', g.sides.length, 1, 'asks before the retry')
-    w.swarm.kv.delete('aboutTried')
+    rewind()
     g.state.side = '  A swarm   on whether P = NP.\n'
     await ensure()
     same('asked once', g.sides.length, 2, 'asks after the retry')
     same('stored', w.swarm.view({ feed: 0 }).about, 'A swarm on whether P = NP.', 'about kept')
     same('paid', Flow.totals(await Flow.rows(w.env, Dispatch.id)).spent, limits.aboutSpent, 'spent on the about')
     same('paid', w.swarm.kv.get('aboutOwed'), undefined, 'owed after paying')
-    w.swarm.kv.delete('aboutTried')
+    rewind()
     await ensure()
     same('asked once', g.sides.length, 2, 'asks once stored')
   } finally {

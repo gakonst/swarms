@@ -1,6 +1,7 @@
 export const About = {
   retryMs: 10 * 60_000,
   most: 700,
+  tries: 3,
 } as const
 
 export const Artifacts = {
