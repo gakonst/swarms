@@ -12,6 +12,7 @@ import * as Run from '../../src/worker/machines/Run.ts'
 import * as Phase from '../../src/worker/Phase.ts'
 import * as Store from '../../src/worker/Store.ts'
 import * as Work from '../../src/worker/Work.ts'
+import { load } from './mh-kit.ts'
 
 export type Violation = { detail: string; invariant: string }
 
@@ -368,8 +369,6 @@ type Outboxes = {
   shown(place: string, messages: readonly Said[], list: readonly Draft[]): { landed: string[]; shown: Shown[] }
 }
 
-const outboxPath = '../../src/web/outbox.ts'
-
 type Answer = 'ok' | 'refuse' | 'offline' | 'hang'
 
 type Mine = { after: number; error?: string; forgotten: boolean; message?: number; parent?: number; sent?: number; state: State; text: string }
@@ -379,7 +378,7 @@ function realTick() {
 }
 
 async function outbox(seed: string): Promise<Outcome> {
-  const Outbox = (await import(outboxPath)) as Outboxes
+  const Outbox = await load<Outboxes>('src/web/outbox.ts')
   const random = rng(seed, 'outbox')
   const { fail, violations } = recorder()
   const L = limits.outbox

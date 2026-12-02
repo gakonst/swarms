@@ -2,10 +2,24 @@ import { useSyncExternalStore } from 'react'
 import type { Reaction, Said, Steer } from '../shared/Api.ts'
 import { redact } from '../shared/Trail.ts'
 import { offline } from './local.ts'
+import { assert } from '../shared/Assert.ts'
 
-export type State = 'sending' | 'queued' | 'failed' | 'sent'
+type Base = { after: number; at: number; author: string; client: string; parent?: number; place: string; steer?: Steer; text: string }
 
-export type Draft = { after: number; at: number; author: string; client: string; error?: string; message?: Said; parent?: number; place: string; state: State; steer?: Steer; text: string }
+export type Draft = Base & ({ state: 'sending' } | { state: 'queued' } | { error: string; state: 'failed' } | { message: Said; state: 'sent' })
+
+export type State = Draft['state']
+
+export type Event = { type: 'send' } | { type: 'queue' } | { error: string; type: 'fail' } | { message: Said; type: 'answer' }
+
+export function step(draft: Draft, event: Event): Draft | null {
+  const { after, at, author, client, parent, place, steer, text } = draft
+  const base: Base = { after, at, author, client, place, text, ...(parent !== undefined ? { parent } : {}), ...(steer ? { steer } : {}) }
+  if (event.type === 'send') return draft.state === 'queued' || draft.state === 'failed' ? { ...base, state: 'sending' } : null
+  if (event.type === 'queue') return draft.state === 'sending' ? { ...base, state: 'queued' } : null
+  if (event.type === 'fail') return draft.state === 'sending' ? { ...base, error: event.error, state: 'failed' } : null
+  return draft.state === 'sending' ? { ...base, message: event.message, state: 'sent' } : null
+}
 
 export type Shown = Said & { client?: string; error?: string; sending?: Exclude<State, 'sent'> }
 
@@ -28,7 +42,7 @@ function set(draft: Draft) {
 }
 
 export function same(draft: Draft, message: Said) {
-  if (draft.message) return draft.message.id === message.id
+  if (draft.state === 'sent') return draft.message.id === message.id
   if (!message.author || message.author.toLowerCase() !== draft.author.toLowerCase()) return false
   if ((message.parent ?? undefined) !== draft.parent || message.id <= draft.after) return false
   const text = draft.text.trim()
@@ -47,13 +61,12 @@ export function shown(place: string, messages: readonly Said[], list: readonly D
       landed.push(draft.client)
       return
     }
-    if (draft.message) {
+    if (draft.state === 'sent') {
       keys.set(`${place}:${draft.message.id}`, draft.client)
       extra.push({ ...draft.message, client: draft.client })
       return
     }
-    const sending = draft.state === 'sent' ? 'sending' : draft.state
-    extra.push({ artifact: null, at: draft.at, author: draft.author as `0x${string}`, client: draft.client, id: Number.MAX_SAFE_INTEGER - list.length + index, mentions: [], sending, steer: draft.steer ?? null, text: draft.text.trim(), ...(draft.error ? { error: draft.error } : {}), ...(draft.parent !== undefined ? { parent: draft.parent } : {}) })
+    extra.push({ artifact: null, at: draft.at, author: draft.author as `0x${string}`, client: draft.client, id: Number.MAX_SAFE_INTEGER - list.length + index, mentions: [], sending: draft.state, steer: draft.steer ?? null, text: draft.text.trim(), ...(draft.state === 'failed' ? { error: draft.error } : {}), ...(draft.parent !== undefined ? { parent: draft.parent } : {}) })
   })
   const kept: Shown[] = messages.map((message) => {
     const client = keys.get(`${place}:${message.id}`)
@@ -77,37 +90,42 @@ function kind(place: string) {
   return place.split(':')[0] ?? ''
 }
 
+function move(client: string, event: Event) {
+  const draft = drafts.get(client)
+  if (!draft) return
+  const next = step(draft, event)
+  if (next) set(next)
+}
+
 function run(draft: Draft) {
+  assert(draft.state === 'sending', 'a draft is sent only while it is sending', draft.state)
+  set(draft)
   const sender = senders.get(kind(draft.place))
-  if (!sender) return set({ ...draft, error: 'Not sent.', state: 'failed' })
-  const { error: _error, ...clean } = draft
-  set({ ...clean, state: 'sending' })
+  if (!sender) return move(draft.client, { error: 'Not sent.', type: 'fail' })
   sender(draft).then(
-    (message) => {
-      if (drafts.has(draft.client)) set({ ...clean, message, state: 'sent' })
-    },
-    (error: unknown) => {
-      if (!drafts.has(draft.client)) return
-      if (offline(error)) set({ ...clean, state: 'queued' })
-      else set({ ...clean, error: error instanceof Error ? error.message : 'Not sent.', state: 'failed' })
-    },
+    (message) => move(draft.client, { message, type: 'answer' }),
+    (error: unknown) => move(draft.client, offline(error) ? { type: 'queue' } : { error: error instanceof Error ? error.message : 'Not sent.', type: 'fail' }),
   )
+}
+
+function again(draft: Draft | undefined) {
+  const next = draft && step(draft, { type: 'send' })
+  if (next) run(next)
 }
 
 export function send(place: string, input: { after: number; author: string; parent?: number | undefined; steer?: Steer | undefined; text: string }) {
   const draft: Draft = { after: input.after, at: Date.now(), author: input.author, client: crypto.randomUUID(), place, state: 'sending', text: input.text, ...(input.parent !== undefined ? { parent: input.parent } : {}), ...(input.steer ? { steer: input.steer } : {}) }
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) set({ ...draft, state: 'queued' })
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) set({ ...draft, state: 'queued' } satisfies Draft)
   else run(draft)
   return draft.client
 }
 
 export function retry(client: string) {
-  const draft = drafts.get(client)
-  if (draft && (draft.state === 'failed' || draft.state === 'queued')) run(draft)
+  again(drafts.get(client))
 }
 
 export function resume() {
-  for (const draft of [...drafts.values()]) if (draft.state === 'queued') run(draft)
+  for (const draft of [...drafts.values()]) if (draft.state === 'queued') again(draft)
 }
 
 export function forget(client: string) {
