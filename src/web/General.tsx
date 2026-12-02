@@ -9,7 +9,7 @@ import { seeded } from './boot.ts'
 import { cash, Faces } from './Branches.tsx'
 import { day, minute, spent as outlay } from './format.ts'
 import { live } from './Home.tsx'
-import { message as reason, useNow, useWallet } from './hooks.ts'
+import { message as reason, useNow, useVisible, useWallet } from './hooks.ts'
 import { Inline, Markdown } from './Markdown.tsx'
 import { code } from './pay.ts'
 import { Divider } from './Divider.tsx'
@@ -62,6 +62,7 @@ export function General(props: { config: Config | undefined }) {
   const hello = useHello()
   const wallet = useWallet()
   const now = useNow(Limits.Clock.minuteMs)
+  const visible = useVisible()
   const [room, setRoom] = useState<Room>(() => {
     const seed = seeded<Hall>('general')
     return { messages: seed?.messages ?? [], names: seed?.names ?? {} }
@@ -115,10 +116,10 @@ export function General(props: { config: Config | undefined }) {
   }, [load])
 
   useEffect(() => {
-    if (wired) return
+    if (wired || !visible) return
     const timer = setInterval(() => void load(last.current), Limits.Client.generalPollMs)
     return () => clearInterval(timer)
-  }, [wired, load])
+  }, [wired, visible, load])
 
   const newest = room.messages.at(-1)?.id
   useLayoutEffect(() => {
