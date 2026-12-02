@@ -3,6 +3,7 @@ import type { Chatter, Detail, Listing, Lobby, Part, Pulse, Said, Summary } from
 import * as Limits from '../shared/Limits.ts'
 import * as Api from './api.ts'
 import { usePoll } from './hooks.ts'
+import * as Link from './link.ts'
 import * as Local from './local.ts'
 
 export type Mode = 'listen' | 'room'
@@ -11,7 +12,7 @@ export type Cause = 'changed' | 'welcome'
 
 export type Signal = Chatter | { type: 'open' | 'closed' } | { cause: Cause; parts: readonly Part[]; type: 'stir' }
 
-export type State = 'opening' | 'live' | 'down'
+export type State = Link.Link['at']
 
 export const parts = ['artifacts', 'branches', 'code', 'detail', 'feed', 'hands', 'members', 'roster'] as const satisfies readonly Part[]
 
@@ -25,9 +26,8 @@ type Wire = {
   id: string
   line: Api.Line
   linger: ReturnType<typeof setTimeout> | undefined
+  link: Link.Link
   listeners: Set<(signal: Signal) => void>
-  open: boolean
-  state: State
   users: number
   welcomed: number
 }
@@ -56,21 +56,21 @@ function stir(wire: Wire, stirred: readonly Part[], cause: Cause) {
   dispatch(wire, { cause, parts: stirred, type: 'stir' })
 }
 
+function move(held: { link: Link.Link }, event: Link.Event) {
+  const before = held.link.at
+  held.link = Link.step(held.link, event)
+  if (held.link.at !== before) notify()
+}
+
 function heard(wire: Wire, event: Chatter | { type: 'open' | 'closed' }) {
-  if (event.type === 'open' || event.type === 'closed') wire.open = event.type === 'open'
+  if (event.type === 'open') move(wire, { type: 'opened' })
   if (event.type === 'closed') {
     Local.link(wire.id, false)
-    if (wire.state !== 'down') {
-      wire.state = 'down'
-      notify()
-    }
+    move(wire, { type: 'closed' })
   }
   if (event.type === 'welcome') {
     wire.welcomed += 1
-    if (wire.state !== 'live') {
-      wire.state = 'live'
-      notify()
-    }
+    move(wire, { type: 'welcome' })
     wire.applied = event.version
     Local.link(wire.id, true)
     if (Local.welcome(wire.id, event.version) === 'moved') {
@@ -126,12 +126,8 @@ function open(id: string, mode: Mode) {
     watching = true
     document.addEventListener('visibilitychange', released)
   }
-  const wire: Wire = { applied: undefined, held: new Map(), id, line: Api.chatter(id, mode === 'listen', (event) => heard(wire, event)), linger: undefined, listeners: new Set(), open: false, state: 'opening', users: 0, welcomed: 0 }
-  setTimeout(() => {
-    if (wire.state !== 'opening') return
-    wire.state = 'down'
-    notify()
-  }, Limits.Wire.welcomeMs)
+  const wire: Wire = { applied: undefined, held: new Map(), id, line: Api.chatter(id, mode === 'listen', (event) => heard(wire, event)), linger: undefined, link: Link.opening, listeners: new Set(), users: 0, welcomed: 0 }
+  setTimeout(() => move(wire, { type: 'timeout' }), Limits.Wire.welcomeMs)
   wires.set(named(id, mode), wire)
   return wire
 }
@@ -158,11 +154,12 @@ export function join(id: string, mode: Mode, listener: (signal: Signal) => void)
 }
 
 export function state(id: string, mode: Mode): State {
-  return wires.get(named(id, mode))?.state ?? 'opening'
+  return wires.get(named(id, mode))?.link.at ?? 'opening'
 }
 
 export function connected(id: string, mode: Mode = 'room') {
-  return wires.get(named(id, mode))?.open ?? false
+  const wire = wires.get(named(id, mode))
+  return wire ? Link.connected(wire.link) : false
 }
 
 export function line(id: string) {
@@ -185,32 +182,25 @@ export function useWire(id: string, mode: Mode, listener?: (signal: Signal) => v
   return useSyncExternalStore(watch, () => state(id, mode), () => 'opening' as const)
 }
 
-type Hall = { close: () => void; linger: ReturnType<typeof setTimeout> | undefined; listeners: Set<(event: Lobby) => void>; missed: boolean; state: State; users: number }
+type Hall = { close: () => void; linger: ReturnType<typeof setTimeout> | undefined; link: Link.Link; listeners: Set<(event: Lobby) => void>; missed: boolean; users: number }
 
 let hall: Hall | undefined
 
 function opened() {
   const made: Hall = {
     close: Api.lobby((event) => {
-      if (event.type === 'closed' || event.type === 'welcome') {
-        made.state = event.type === 'welcome' ? 'live' : 'down'
-        notify()
-      }
+      if (event.type === 'closed' || event.type === 'welcome') move(made, { type: event.type })
       if (event.type !== 'welcome' && event.type !== 'swarm') return
       if (!made.listeners.size) made.missed = true
       for (const listener of [...made.listeners]) listener(event)
     }),
     linger: undefined,
+    link: Link.opening,
     listeners: new Set(),
     missed: false,
-    state: 'opening',
     users: 0,
   }
-  setTimeout(() => {
-    if (made.state !== 'opening') return
-    made.state = 'down'
-    notify()
-  }, Limits.Wire.welcomeMs)
+  setTimeout(() => move(made, { type: 'timeout' }), Limits.Wire.welcomeMs)
   return made
 }
 
@@ -244,7 +234,7 @@ export function useLobby(listener: (event: Lobby) => void): State {
     handler.current = listener
   })
   useEffect(() => enter((event) => handler.current(event)), [])
-  return useSyncExternalStore(watch, () => hall?.state ?? 'opening', () => 'opening' as const)
+  return useSyncExternalStore(watch, () => hall?.link.at ?? 'opening', () => 'opening' as const)
 }
 
 const listMs = Limits.WebWire.listMs
