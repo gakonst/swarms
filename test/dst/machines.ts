@@ -465,6 +465,7 @@ async function lease(seed: string): Promise<Outcome> {
     const slot = { claim: null as string | null, seq: 0, until: 0 }
     const known = new Set<string>()
     const refused = new Set<string>()
+    const renewing = new Map<number, number>()
     let jumped = 0
     const later = <T>(apply: () => T, fault: 'after' | 'before' | null = null, deliver?: (value: T) => void) =>
       new Promise<T>((resolve, reject) => {
@@ -537,6 +538,9 @@ async function lease(seed: string): Promise<Outcome> {
             return verdict()
           }),
         renew: (_id: string, claim: string, leaseMs: number) => {
+          const flying = (renewing.get(h.id) ?? 0) + 1
+          renewing.set(h.id, flying)
+          if (flying > 1) fail('one renew', 'holder ' + h.id + ' renewed claim ' + claim + ' while its last renew was in flight')
           const fault = random.chance(0.08) ? random.pick(['after', 'before'] as const) : null
           const spurious = random.chance(0.04)
           return later(
@@ -562,7 +566,7 @@ async function lease(seed: string): Promise<Outcome> {
                 refused.add(claim)
               }
             },
-          )
+          ).finally(() => renewing.set(h.id, (renewing.get(h.id) ?? 1) - 1))
         },
         scope: 'sim',
         task: (id: string) => later(() => (known.has(id) ? ({ id } as Work.Task) : null)),
@@ -1034,6 +1038,13 @@ export const canaries: {
     flip: flag(Lease.guards, 'lost'),
     invariant: 'lost aborts',
     name: 'lease.lost',
+    scenario: 'lease',
+    seeds: ['1', '2', '3'],
+  },
+  {
+    flip: flag(Lease.guards, 'single'),
+    invariant: 'one renew',
+    name: 'lease.single',
     scenario: 'lease',
     seeds: ['1', '2', '3'],
   },

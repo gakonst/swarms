@@ -4,7 +4,7 @@ import * as Assert from '../../shared/Assert.ts'
 export type State =
   | { kind: 'Unowned'; epoch: number }
   | { epoch: number; kind: 'Claiming' }
-  | { claim: string; epoch: number; kind: 'Owned'; until: number }
+  | { claim: string; epoch: number; kind: 'Owned'; renewing: boolean; until: number }
   | { claim: string; epoch: number; kind: 'Draining' }
   | { epoch: number; kind: 'Released' }
   | { epoch: number; kind: 'Lost'; why: string }
@@ -12,7 +12,7 @@ export type State =
 export type Event =
   | { type: 'claim' }
   | { claim: string; epoch: number; type: 'claimed'; until: number }
-  | { type: 'held'; why: string }
+  | { type: 'renew' }
   | { type: 'renewed'; until: number }
   | { type: 'refused'; why: string }
   | { type: 'transport' }
@@ -22,7 +22,7 @@ export type Event =
 
 export const unowned: State = { epoch: 0, kind: 'Unowned' }
 
-export const guards = { expiry: true, lost: true }
+export const guards = { expiry: true, lost: true, single: true }
 
 export class Illegal extends Error {}
 
@@ -39,18 +39,19 @@ function move(state: State, event: Event): State {
       if (state.kind === 'Unowned' || state.kind === 'Released' || state.kind === 'Lost') return { epoch: state.epoch, kind: 'Claiming' }
       break
     case 'claimed':
-      if (state.kind === 'Claiming') return { claim: event.claim, epoch: event.epoch, kind: 'Owned', until: event.until }
+      if (state.kind === 'Claiming') return { claim: event.claim, epoch: event.epoch, kind: 'Owned', renewing: false, until: event.until }
       break
-    case 'held':
-      if (state.kind === 'Claiming') return { epoch: state.epoch, kind: 'Unowned' }
+    case 'renew':
+      if (state.kind === 'Owned' && (!state.renewing || !guards.single)) return { ...state, renewing: true }
       break
     case 'renewed':
-      if (state.kind === 'Owned') return { ...state, until: Math.max(state.until, event.until) }
+      if (state.kind === 'Owned') return { ...state, renewing: false, until: Math.max(state.until, event.until) }
       return state
     case 'refused':
       if (state.kind === 'Owned' || state.kind === 'Draining') return guards.lost ? { epoch: state.epoch, kind: 'Lost', why: event.why } : state
       return state
     case 'transport':
+      if (state.kind === 'Owned') return { ...state, renewing: false }
       return state
     case 'tick':
       if (state.kind === 'Owned' && guards.expiry && event.now >= state.until) return { epoch: state.epoch, kind: 'Lost', why: 'expired' }
@@ -65,6 +66,10 @@ function move(state: State, event: Event): State {
       break
   }
   throw new Illegal(state.kind + ' cannot take ' + event.type)
+}
+
+export function renewable(state: State) {
+  return state.kind === 'Owned' && (!state.renewing || !guards.single)
 }
 
 export function writable(state: State, epoch: number, now: number) {

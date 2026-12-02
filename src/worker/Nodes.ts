@@ -403,21 +403,8 @@ export function budgeting<T>(self: Swarm, work: () => Promise<T>) {
   return Work.serial(self.board, 'budgeting', lockMs, work)
 }
 
-export async function once<T>(self: Swarm, id: string, parent: string, work: () => Promise<T>): Promise<{ ran: true; value: T } | { ran: false }> {
-  await Work.ensure(self.board, { id, labels: { kind: 'settle', of: parent }, spec: 'settle ' + parent })
-  const held = await self.board.claim(id, { leaseMs: lockMs })
-  if (!held.ok) return { ran: false }
-  self.settling.add(held.claim)
-  try {
-    const value = await work()
-    await self.board.finish(id, held.claim, { done: '' })
-    return { ran: true, value }
-  } catch (error) {
-    await self.board.release(id, held.claim, String(error))
-    throw error
-  } finally {
-    self.settling.delete(held.claim)
-  }
+export function once<T>(self: Swarm, id: string, parent: string, work: () => Promise<T>) {
+  return Work.once(self.board, id, lockMs, work, { claims: self.settling, labels: { kind: 'settle', of: parent }, spec: 'settle ' + parent })
 }
 
 function nextK(found: State, nid: string) {

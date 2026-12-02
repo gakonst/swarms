@@ -99,7 +99,8 @@ export async function holding<T>(board: Board, id: string, leaseMs: number, work
   }
   const timer = setInterval(() => {
     apply({ now: Date.now(), type: 'tick' })
-    if (state.kind !== 'Owned') return
+    if (!Lease.renewable(state)) return
+    apply({ type: 'renew' })
     void board.renew(id, held.claim, leaseMs).then(
       (verdict) => apply(verdict.ok ? { type: 'renewed', until: until(verdict) ?? Date.now() + leaseMs } : { type: 'refused', why: verdict.rejection.kind }),
       () => apply({ type: 'transport' }),
@@ -138,10 +139,13 @@ export async function serial<T>(board: Board, id: string, leaseMs: number, work:
 }
 
 
-export async function once<T>(board: Board, id: string, leaseMs: number, work: () => Promise<T>): Promise<{ ran: true; value: T } | { ran: false }> {
-  await ensure(board, { id, spec: `once ${id}` })
+export type Once = { claims?: Set<string>; labels?: Record<string, string>; spec?: string }
+
+export async function once<T>(board: Board, id: string, leaseMs: number, work: () => Promise<T>, options: Once = {}): Promise<{ ran: true; value: T } | { ran: false }> {
+  await ensure(board, { id, ...(options.labels ? { labels: options.labels } : {}), spec: options.spec ?? `once ${id}` })
   const held = await board.claim(id, { leaseMs })
   if (!held.ok) return { ran: false }
+  options.claims?.add(held.claim)
   try {
     const value = await work()
     await board.finish(id, held.claim, { done: '' })
@@ -149,5 +153,7 @@ export async function once<T>(board: Board, id: string, leaseMs: number, work: (
   } catch (error) {
     await board.release(id, held.claim, String(error))
     throw error
+  } finally {
+    options.claims?.delete(held.claim)
   }
 }
