@@ -84,7 +84,6 @@ src/web/grove.ts 1 pre-existing hand formatting
 src/web/hooks.ts 1 pre-existing hand formatting
 src/web/local.ts 1 pre-existing hand formatting
 src/web/main.tsx 1 pre-existing hand formatting
-src/web/names.ts 1 pre-existing hand formatting
 src/web/outbox.ts 1 pre-existing hand formatting
 src/web/pay.ts 1 pre-existing hand formatting
 src/web/router.tsx 1 pre-existing hand formatting

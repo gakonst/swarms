@@ -361,7 +361,7 @@ export function App() {
           <New config={config} key={named.name} name={named.name} />
         ) : named && found === 'failed' ? (
           <Lost title="This page did not load.">
-            <button className="lost-row" onClick={() => location.reload()} type="button">Try again <span aria-hidden="true">↻</span></button>
+            <button className="lost-row" onClick={() => void Names.warm(named.name).catch(() => {})} type="button">Try again <span aria-hidden="true">↻</span></button>
           </Lost>
         ) : (
           <Lost title="Nothing out here.">
