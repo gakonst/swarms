@@ -26,7 +26,7 @@ export function asked(): Prefill {
   const token = query.get('token')?.toLowerCase()
   const amount = query.get('amount')?.trim()
   return {
-    amount: amount && /^\d+(\.\d{1,6})?$/.test(amount) ? amount : Amount.rideLeast,
+    amount: amount && /^\d+(\.\d{1,6})?$/.test(amount) ? amount : String(Number(Amount.rideLeast)),
     note: query.get('note') ?? '',
     token: token && (preferred as readonly string[]).includes(token) ? (token as Currency) : undefined,
   }
