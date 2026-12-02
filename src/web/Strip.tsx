@@ -1,18 +1,13 @@
-import { type MouseEvent, type ReactNode, useEffect, useState } from 'react'
-import type { Contribution, Detail } from '../shared/Api.ts'
-import { decimal, units } from '../shared/Memo.ts'
-import * as Prose from '../shared/Prose.ts'
+import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from 'react'
+import type { Detail } from '../shared/Api.ts'
+import * as Status from '../shared/Status.ts'
+import { MoneyChip } from './Chip.tsx'
 import { spent, usd } from './format.ts'
 import { Inline, Markdown } from './Markdown.tsx'
-import { Avatar } from './Room.tsx'
-import { href, Link } from './router.tsx'
-import { Opener } from './Search.tsx'
+import { href } from './router.tsx'
 import { stamp } from './format.ts'
-import * as Limits from '../shared/Limits.ts'
 
 export type Tab = 'chat' | 'board' | 'results' | 'code' | 'about'
-
-export type Backer = { address: string; amount: string; handle: string | null }
 
 const tabs: readonly (readonly [Tab, string])[] = [
   ['chat', 'Chat'],
@@ -36,63 +31,43 @@ export function dollars(value: string) {
   return usd(value)
 }
 
-export function backers(contributions: readonly Contribution[], names: ReadonlyMap<string, string>): Backer[] {
-  const sums = new Map<string, bigint>()
-  for (const gift of contributions) {
-    const key = gift.contributor.toLowerCase()
-    sums.set(key, (sums.get(key) ?? 0n) + units(gift.amount))
-  }
-  return [...sums].sort((a, b) => (b[1] > a[1] ? 1 : b[1] < a[1] ? -1 : 0)).map(([address, sum]) => ({ address, amount: decimal(sum), handle: names.get(address) ?? null }))
-}
-
-export function profile(backer: { address: string; handle: string | null }) {
-  return `/u/${encodeURIComponent(backer.handle && !backer.handle.startsWith('0x') ? backer.handle : backer.address)}`
-}
-
-function named(backer: Backer) {
-  return backer.handle && !backer.handle.startsWith('0x') ? `@${backer.handle}` : `${backer.address.slice(0, Limits.SharedMention.headChars)}…${backer.address.slice(-Limits.SharedMention.tailChars)}`
-}
-
-export function Backers(props: { list: readonly Backer[]; size: number }) {
-  const shown = props.list.slice(0, props.size)
-  if (!shown.length) return null
+export function Head(props: { children?: ReactNode; onBack: ((anchor: HTMLElement) => void) | undefined; swarm: Detail }) {
+  const [open, setOpen] = useState(false)
+  const more = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const away = (event: PointerEvent) => {
+      if (!more.current?.contains(event.target as Node)) setOpen(false)
+    }
+    const escape = (event: KeyboardEvent) => event.key === 'Escape' && setOpen(false)
+    addEventListener('pointerdown', away)
+    addEventListener('keydown', escape)
+    return () => {
+      removeEventListener('pointerdown', away)
+      removeEventListener('keydown', escape)
+    }
+  }, [open])
+  const out = !Status.planned(props.swarm) && Number(props.swarm.remaining) <= 0
   return (
-    <ol aria-label="Top riders" className="backers">
-      {shown.map((backer, index) => (
-        <li key={backer.address}>
-          <Link className="backer" label={`${index + 1}. ${named(backer)}, ${dollars(backer.amount)}`} to={profile(backer)}>
-            <Avatar address={backer.address} handle={backer.handle ?? backer.address} size="small" />
-            <span className="backer-name">{named(backer)}</span>
-            <b>{dollars(backer.amount)}</b>
-          </Link>
-        </li>
-      ))}
-    </ol>
-  )
-}
-
-export function Strip(props: { backers: readonly Backer[]; children?: ReactNode; edit?: ReactNode; onRide: ((anchor: HTMLElement) => void) | undefined; raised: string; riders: number; title: string; topic: string }) {
-  return (
-    <header aria-label="The channel" className="strip">
-      <div className="strip-head">
-        <h1 className="strip-title">
-          <Opener className="strip-switch">
-            <i aria-hidden="true">#</i>
-            <Inline text={props.title} />
-            <svg aria-hidden="true" className="strip-switch-mark" viewBox="0 0 16 16"><path d="m4.5 6.5 3.5 3.5 3.5-3.5" /></svg>
-          </Opener>
+    <header aria-label="The swarm" className="head">
+      <div className="head-name">
+        <h1 className="head-title">
+          <Inline text={props.swarm.title} />
         </h1>
-        {props.edit}
-        <p className="strip-stats">
-          <span className="strip-big strip-riders"><b>{props.riders.toLocaleString('en-US')}</b> rider{props.riders === 1 ? '' : 's'}</span>
-          <span className="strip-big"><b>{dollars(props.raised)}</b> raised</span>
-          {props.children}
-        </p>
-        {props.onRide && <button className="btn btn-high strip-ride" onClick={(event) => props.onRide?.(event.currentTarget)} type="button">Ride it</button>}
+        <MoneyChip swarm={props.swarm} />
       </div>
-      <div className="strip-line">
-        <p className="strip-topic" title={Prose.plain(props.topic)}><Inline text={props.topic} /></p>
-        <Backers list={props.backers} size={Limits.WebStrip.backers} />
+      {props.onBack && (
+        <button className="btn btn-high head-back" onClick={(event) => props.onBack?.(event.currentTarget)} type="button">
+          {out ? 'Add $1' : 'Back it'}
+        </button>
+      )}
+      <div className="head-more" ref={more}>
+        <button aria-expanded={open} aria-haspopup="menu" aria-label="More" className="head-dots" onClick={() => setOpen(!open)} type="button">
+          ⋯
+        </button>
+        <div className="head-menu" hidden={!open} onClick={() => setOpen(false)} role="menu">
+          {props.children}
+        </div>
       </div>
     </header>
   )

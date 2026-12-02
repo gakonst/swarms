@@ -31,7 +31,7 @@ function stored(swarm: string, id: number): Loaded {
   return thread ? { at: 'ready', thread } : { at: 'loading' }
 }
 
-export function ChatThread(props: { config: Config | undefined; id: number; items?: Items | undefined; onClose: () => void; swarm: string }) {
+export function ChatThread(props: { config: Config | undefined; id: number; items?: Items | undefined; onBack?: (() => void) | undefined; onClose: () => void; swarm: string }) {
   const id = props.id
   const swarm = props.swarm
   const wallet = useWallet()
@@ -155,7 +155,8 @@ export function ChatThread(props: { config: Config | undefined; id: number; item
     >
       <header className="thread-head">
         <button aria-label="Close the thread" className="thread-close" onClick={props.onClose} type="button"><span aria-hidden="true" className="thread-x">×</span><span aria-hidden="true" className="thread-back">‹</span></button>
-        <p><b>Thread</b><span>{count} {count === 1 ? 'reply' : 'replies'}{thread?.parent.node ? ' · board item' : ''}</span></p>
+        <p><b>Thread</b><span>{count} {count === 1 ? 'reply' : 'replies'}</span></p>
+        {props.onBack && <button className="btn btn-high thread-backit" onClick={props.onBack} type="button">Back it</button>}
       </header>
       <div
         className="thread-body chat-thread-body"

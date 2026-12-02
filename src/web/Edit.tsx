@@ -1,4 +1,5 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { Listing, Roster, Summary } from '../shared/Api.ts'
 import * as Nickname from '../shared/Nickname.ts'
 import * as Pictures from '../shared/Picture.ts'
@@ -89,11 +90,10 @@ export function Edit(props: { swarm: Summary }) {
   }
   return (
     <>
-      <button aria-label="Edit the swarm's name, address and picture" className="strip-edit" data-saving={editing.at === 'saving' || undefined} disabled={editing.at === 'saving'} onClick={open} title="Edit" type="button">
-        <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M10.5 2.5 13.5 5.5 6 13H3v-3z" /></svg>
-        {editing.at === 'saving' && <span>Saving…</span>}
+      <button className="head-item" data-saving={editing.at === 'saving' || undefined} disabled={editing.at === 'saving'} onClick={open} role="menuitem" type="button">
+        {editing.at === 'saving' ? 'Saving…' : 'Settings'}
       </button>
-      {editing.at === 'open' && <Sheet draft={editing.draft} error={editing.error} onClose={() => setEditing({ at: 'closed' })} onSave={(draft) => void save(draft)} swarm={swarm} />}
+      {editing.at === 'open' && createPortal(<Sheet draft={editing.draft} error={editing.error} onClose={() => setEditing({ at: 'closed' })} onSave={(draft) => void save(draft)} swarm={swarm} />, document.body)}
     </>
   )
 }

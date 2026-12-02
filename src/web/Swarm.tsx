@@ -4,29 +4,28 @@ import * as Nickname from '../shared/Nickname.ts'
 import * as Site from '../shared/Site.ts'
 import * as Status from '../shared/Status.ts'
 import * as Api from './api.ts'
-import { useSurface, useWishes, Viewer } from './Artifacts.tsx'
+import { useWishes, Viewer } from './Artifacts.tsx'
 import { here, seeded } from './boot.ts'
 import { Box } from './Box.tsx'
 import * as Prose from '../shared/Prose.ts'
 import { Code, useWarmCode } from './Repo.tsx'
 import { asked } from './Contribute.tsx'
-import { Divider } from './Divider.tsx'
+import { ConnectRow } from './Connect.tsx'
 import { usePoll, useWallet } from './hooks.ts'
 import { Lost } from './Lost.tsx'
 import { Machines } from './Machines.tsx'
 import { Overlay } from './Overlay.tsx'
 import { Host } from './OwnAi.tsx'
 import * as Names from './names.ts'
-import { Now } from './Now.tsx'
 import { Results } from './Results.tsx'
 import { Room } from './Room.tsx'
 import * as Pay from './pay.ts'
 import { useShown } from './Share.tsx'
 import { Reins, steerer, useRoster } from './Steering.tsx'
-import { at, backers, dollars, useZoom, Explainer, Strip, type Tab, Tabs } from './Strip.tsx'
+import { at, Explainer, Head, type Tab } from './Strip.tsx'
 import { back, Link, navigate, useBase, useQuery, useThread } from './router.tsx'
-import { spent, stamp } from './format.ts'
 import { ChatThread } from './Thread.tsx'
+import { state, Traces } from './Traces.tsx'
 import * as Wire from './wire.ts'
 import { Edit } from './Edit.tsx'
 import * as Limits from '../shared/Limits.ts'
@@ -37,7 +36,7 @@ const shelfMs = Limits.WebSwarm.shelfMs
 
 export function Swarm(props: { config: Config | undefined; id: string; view: Tab }) {
   const id = props.id
-  const view = props.view
+  const view = props.view === 'board' ? 'chat' : props.view
   const base = useBase(id)
   useWarmCode()
   const wired = Wire.useWire(id, 'room', (signal) => {
@@ -57,18 +56,16 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
   const [progress, reprogress] = usePoll(() => Api.progress(id), null, `progress:${id}`)
   const [tree, rebranch] = usePoll(() => Api.branches(id), wired === 'down' && detail.data?.status === 'running' ? Limits.WebSwarm.downMs : null, `branches:${id}`)
   const wishes = useWishes(shelf.data?.artifacts)
-  const surface = useSurface(shelf.data?.artifacts, id)
   const opened = useQuery('r')
   const [prefill] = useState(() => asked())
   const [note, setNote] = useState(prefill.note)
   const [focus, setFocus] = useState(0)
   const [riding, setRiding] = useState<{ anchor?: HTMLElement | undefined } | undefined>(() => (prefill.note || here().searchParams.has('fund') ? {} : undefined))
-  const [seen, setSeen] = useState<ReadonlySet<Tab>>(() => new Set([view]))
   const [stir, setStir] = useState(0)
+  const [traced, setTraced] = useState(false)
   const [members, setMembers] = useState<readonly Member[]>(() => seeded<RoomState>(`room:${id}`)?.members ?? [])
   const wallet = useWallet()
   const [replying, setReplying, unthread] = useThread()
-  const [zoomed, zoom] = useZoom()
   const roster = useRoster(id, detail.data?.steering ?? 'open')
   const steers = steerer(roster?.steering ?? detail.data?.steering ?? 'open', roster, wallet.session?.address ?? wallet.address)
 
@@ -90,10 +87,6 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
   useEffect(() => {
     if (detail.data) document.title = `${Prose.plain(detail.data.title)} · Swarms`
   }, [detail.data?.title])
-
-  useEffect(() => {
-    setSeen((current) => (current.has(view) ? current : new Set([...current, view])))
-  }, [view])
 
   const heard = useCallback((_said: readonly Said[], _me: Me | null, list: readonly Member[]) => setMembers(list), [])
 
@@ -121,9 +114,10 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
   const swarm: Detail = detail.data
   const archived = !!swarm.archivedAt
   const stood = Status.standing(swarm)
+  const running = stood.word === 'Working' || stood.word === 'Stuck'
+  const out = !archived && !Status.planned(swarm) && Number(swarm.remaining) <= 0
   const artifacts = shelf.data?.artifacts ?? []
   const viewing = opened ? artifacts.find((artifact) => artifact.slug === opened) : undefined
-  const names = new Map(members.map((member) => [member.address.toLowerCase(), member.handle] as const))
   const named = (renamed: Summary) => {
     setDetail((data) => data && { ...data, nickname: renamed.nickname })
     if (swarm.nickname) Names.keep(swarm.nickname, { name: swarm.nickname, nickname: renamed.nickname, swarm: id })
@@ -133,51 +127,70 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
   const show = (next: Tab) => {
     if (next !== view || replying !== undefined) navigate(at(base, next), { keep: true, replace: true })
   }
+  const share = () => {
+    const url = location.origin + location.pathname
+    if (navigator.share) void navigator.share({ title: Prose.plain(swarm.title), url }).catch(() => {})
+    else void navigator.clipboard?.writeText(url)
+  }
 
   return (
-    <article className="swarm-shell" data-view={view} data-zoom={zoomed || undefined} data-replying={replying !== undefined ? '' : undefined}>
-      <Strip backers={backers(swarm.contributions, names)} edit={<Edit swarm={swarm} />} onRide={archived ? undefined : (anchor) => steer('', anchor)} raised={swarm.balance} riders={swarm.contributors} title={swarm.title} topic={swarm.goal}>
-        <span><b>{spent(swarm.spent)}</b> spent</span>
-        <span className="strip-mood" data-mood={stood.mood} title={Status.told(swarm)}><i />{Status.badge(swarm, stood.word)}</span>
-        <span className="strip-left"><b>{Status.money(swarm)}</b></span>
-        {swarm.ai && <span className="strip-ai">on <span className="strip-ai-who">@{swarm.ai.handle}'s </span>own AI</span>}
-      </Strip>
-      <div className="panel panel-chat">
-        <Room
-          config={props.config}
-          onArtifact={(slug) => navigate(`${base}/results?r=${encodeURIComponent(slug)}`)}
-          onBack={steer}
-          onMessages={heard}
-          onResults={() => show('results')}
-          onThread={setReplying}
-          swarm={swarm}
-          thread={replying}
-          visible
-        />
-      </div>
-      <Divider label="Resize the chat and the artifacts" name="swarm" />
-      <section aria-label="Artifacts" className="pane" data-open={replying !== undefined || undefined}>
-      <Tabs base={base} board="Board" onShow={show} open={replying !== undefined ? { label: 'Thread', onClose: unthread } : undefined} view={view} zoom={{ on: zoomed, onToggle: zoom }} />
-      <div className="panel panel-page panel-board" hidden={view !== 'board' && view !== 'chat'}>
-        <Now artifacts={shelf.data?.artifacts} branches={tree.data?.branches} onChat={() => show('chat')} onSteer={steer} stir={stir} surface={surface} swarm={swarm} updates={news.data?.updates} visible={view === 'board' || view === 'chat'} />
-      </div>
-      {seen.has('results') && (
-        <div className="panel panel-page" hidden={view !== 'results'}>
-          <Results artifacts={shelf.data?.artifacts} branches={tree.data?.branches} progress={progress.data ? progress.data.progress : undefined} members={members} onChat={() => show('chat')} onOpen={(slug) => navigate(`${base}/results?r=${encodeURIComponent(slug)}`, { keep: true })} onSteer={steers ? steer : undefined} swarm={swarm} updates={news.data?.updates} wishes={wishes} />
+    <article className="swarm" data-view={view}>
+      <Head onBack={archived ? undefined : (anchor) => steer('', anchor)} swarm={swarm}>
+        <button className="head-item" onClick={() => show('about')} role="menuitem" type="button">About</button>
+        <button className="head-item" onClick={share} role="menuitem" type="button">Share</button>
+        <Edit swarm={swarm} />
+        <button className="head-item" onClick={() => show('results')} role="menuitem" type="button">Results</button>
+        {swarm.code && <button className="head-item" onClick={() => show('code')} role="menuitem" type="button">Code</button>}
+      </Head>
+      {view === 'chat' ? (
+        <div className="swarm-body">
+          <Room
+            config={props.config}
+            onArtifact={(slug) => navigate(`${base}/results?r=${encodeURIComponent(slug)}`)}
+            onBack={steer}
+            onMessages={heard}
+            onResults={() => show('results')}
+            onThread={setReplying}
+            out={out ? <div className="swarm-out"><ConnectRow /></div> : undefined}
+            swarm={swarm}
+            thread={replying}
+            visible
+          />
+        </div>
+      ) : (
+        <div className="swarm-page">
+          <button className="swarm-up" onClick={() => show('chat')} type="button">‹ #general</button>
+          {view === 'results' && (
+            <>
+              <Results artifacts={shelf.data?.artifacts} branches={tree.data?.branches} progress={progress.data ? progress.data.progress : undefined} members={members} onChat={() => show('chat')} onOpen={(slug) => navigate(`${base}/results?r=${encodeURIComponent(slug)}`, { keep: true })} onSteer={steers ? steer : undefined} swarm={swarm} updates={news.data?.updates} wishes={wishes} />
+              {tree.data?.branches && (
+                <section className="now-traces">
+                  <button aria-expanded={traced} className="now-traces-toggle" onClick={() => setTraced(!traced)} type="button">
+                    <i aria-hidden="true" />Traces<span data-mood={state(stood.word)}>{Status.badge(swarm)}</span>
+                  </button>
+                  {traced && <Traces branches={tree.data.branches} id={swarm.id} running={running} stir={stir} label={Status.badge(swarm)} visible word={stood.word} />}
+                </section>
+              )}
+            </>
+          )}
+          {view === 'code' && <Code repo={swarm.code} swarm={swarm.id} />}
+          {view === 'about' && (
+            <>
+              <Explainer swarm={swarm} />
+              {!archived && <Reins onNamed={named} swarm={swarm} />}
+              {!archived && <Machines config={props.config} swarm={swarm} />}
+            </>
+          )}
         </div>
       )}
-      {seen.has('code') && <div className="panel panel-page" hidden={view !== 'code'}><Code repo={swarm.code} swarm={swarm.id} /></div>}
-      {seen.has('about') && (
-        <div className="panel panel-page" hidden={view !== 'about'}>
-          <Explainer swarm={swarm} />
-          {archived ? <Archived swarm={swarm} /> : <Reins onNamed={named} swarm={swarm} />}
-          {!archived && <Machines config={props.config} swarm={swarm} />}
+      {replying !== undefined && (
+        <div className="swarm-thread">
+          <button aria-label="Close the thread" className="swarm-scrim" onClick={unthread} type="button" />
+          <ChatThread config={props.config} id={replying} key={replying} onBack={archived ? undefined : () => steer('')} onClose={unthread} swarm={id} />
         </div>
       )}
-      {replying !== undefined && <ChatThread config={props.config} id={replying} key={replying} onClose={unthread} swarm={id} />}
-      </section>
       {riding && !archived && (
-        <Overlay anchor={riding.anchor} className="ride ride-box" label="Ride it" onClose={() => setRiding(undefined)}>
+        <Overlay anchor={riding.anchor} className="ride ride-box" label="Back it" onClose={() => setRiding(undefined)}>
           <Box
             config={props.config}
             focus={focus}
@@ -201,15 +214,5 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
       )}
       {viewing && <Viewer artifact={viewing} onClose={() => back(at(base, view))} />}
     </article>
-  )
-}
-
-function Archived(props: { swarm: Detail }) {
-  const swarm = props.swarm
-  return (
-    <div className="archived" role="note">
-      <b>Archived{swarm.archivedAt ? ` ${stamp(swarm.archivedAt)}` : ''}.</b> Read-only: nothing here runs or takes rides.{' '}
-      {Number(swarm.remaining) >= Limits.WebSwarm.leftLeast ? <>{dollars(swarm.remaining)} is left of the {dollars(swarm.balance)} {swarm.contributors} rider{swarm.contributors === 1 ? '' : 's'} put in. It stays in the swarm's credit, still theirs; archiving never spends it.</> : <>Nothing was left of the {dollars(swarm.balance)} riders put in.</>}
-    </div>
   )
 }

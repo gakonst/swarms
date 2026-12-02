@@ -115,9 +115,9 @@ const flows: readonly Flow[] = [
   {
     frames: [
       { name: 'Ride this lemma', steps: [{ click: '.node-ride-btn' }], url: grove(`/n/${razb}`, '&scene=in') },
-      { name: 'Ride the whole swarm', steps: [{ click: '.strip-ride' }], url: grove('', '&scene=in') },
-      { name: 'Ride an agent swarm', steps: [{ click: '.strip-ride' }], url: idea('bench-coders', '&scene=in,open') },
-      { name: 'Riding an agent swarm', steps: [{ click: '.strip-ride' }, { click: '.ride .fuel-go' }, { wait: Limits.WebBoard.rideMs }], url: idea('bench-coders', '&scene=in,open') },
+      { name: 'Ride the whole swarm', steps: [{ click: '.head-back' }], url: grove('', '&scene=in') },
+      { name: 'Ride an agent swarm', steps: [{ click: '.head-back' }], url: idea('bench-coders', '&scene=in,open') },
+      { name: 'Riding an agent swarm', steps: [{ click: '.head-back' }, { click: '.ride .fuel-go' }, { wait: Limits.WebBoard.rideMs }], url: idea('bench-coders', '&scene=in,open') },
       { name: 'Check prompt', steps: [{ click: '.node-ride-btn' }, { click: '.ride .fuel-go' }], url: grove(`/n/${razb}`, '&scene=hang,in') },
       { name: 'Riding', steps: [{ click: '.node-ride-btn' }, { click: '.ride .fuel-go' }, { wait: Limits.WebBoard.rideMs }], url: grove(`/n/${razb}`, '&scene=in') },
       { name: 'Sent, not counted yet', steps: [{ click: '.node-ride-btn' }, { click: '.ride .fuel-go' }, { wait: Limits.WebBoard.uncountedMs }], url: grove(`/n/${razb}`, '&scene=uncounted,in') },
