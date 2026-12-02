@@ -8,5 +8,5 @@
     }
   },
   "include": [".", "../load", "../../src/worker/Bindings.d.ts", "../../src/shared/Boot.ts"],
-  "exclude": ["mu-cli.ts", "mu-pay.ts", "mu-wire.ts", "mu-ride.ts", "mu-feed.ts", "mu-wallet.ts", "mu-link.ts"]
+  "exclude": ["mu-cli.ts", "mu-pay.ts", "mu-wire.ts", "mu-ride.ts", "mu-feed.ts", "mu-wallet.ts", "mu-link.ts", "mu-webux.ts"]
 }

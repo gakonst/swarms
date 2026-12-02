@@ -15,20 +15,8 @@ import { Overlay } from './Overlay.tsx'
 import * as Pay from './pay.ts'
 import { Link, useBase, useQuery } from './router.tsx'
 import { Mark, word } from './Tree.tsx'
+import { why } from './why.ts'
 import * as Limits from '../shared/Limits.ts'
-
-const ends: Record<Tree.End['kind'], string> = { barrier: 'Ruled out by a barrier', exhausted: 'Exhausted', merged: 'Merged', refuted: 'Refuted', rejected: 'Rejected', withdrawn: 'Withdrawn' }
-
-export function why(node: Tree.Node, nodes: Readonly<Record<string, Tree.Node>>) {
-  if (node.status === 'proven') return node.proof ? `Checked by Lean ${stamp(node.proof.at)}` : 'Checked by Lean'
-  if (node.status === 'dead end') return node.end ? `${ends[node.end.kind]}: ${node.end.why}` : 'Ended'
-  if (node.paused !== null && node.status !== 'in flight') return `Paused: ${node.paused} runs without a result`
-  if (node.status === 'in flight') return node.run?.checking ? 'A worker says proved. The verifier is building it; proven only once it checks.' : node.run ? `Run ${node.run.k} is working: ${spent(node.run.spent)} of ${usd(node.run.budget)} spent` : 'Working'
-  const waits = node.needs.map((need) => nodes[need]).filter((need): need is Tree.Node => !!need && need.status !== 'proven')
-  if (waits.length) return `Waits on ${waits.map((need) => need.title).join(', ')}`
-  if (node.status === 'funded') return 'Money is committed. It starts when a worker is free.'
-  return Number(node.money.spent) > 0 ? 'Its money ran out. Ride it to keep it going.' : 'Needs $0.50 to start. Ride it, or wait for the swarm to approve it.'
-}
 
 function words(spec: string) {
   return spec.replace(/^#[^\n]*\n+/, '').replace(/\`\`\`lean[\s\S]*?\`\`\`/g, '').trim()
