@@ -68,9 +68,7 @@ async function transfer(config: Config, target: Target, amount: bigint, note: st
   return { amount: decimal(amount), hash, note, swarm: target.id, ...(target.node ? { node: target.node } : {}), ...(target.parent ? { parent: target.parent } : {}), ...(target.title ? { title: target.title } : {}), ...(started ? { started } : {}) }
 }
 
-export function dollars(amount: string) {
-  return `$${mach(decimal(units(amount)))}`.replace(/\.00$/, '')
-}
+export const dollars = Amount.dollars
 
 export function Told(props: { act: Pay.Act; config: Config | undefined; onFund: () => void; onRetry: () => void; slot: string }) {
   const act = props.act
