@@ -499,24 +499,6 @@ kbd::after {
   text-underline-offset: 0.2em;
 }
 
-.cards {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-6) var(--gutter);
-}
-
-@media (min-width: 600px) {
-  .cards {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (min-width: 1024px) {
-  .cards {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-
 .card {
   display: flex;
   flex-direction: column;
@@ -1276,7 +1258,6 @@ kbd::after {
 .commit {
   border-bottom: 1px solid var(--line);
 }
-
 
 @media (pointer: coarse) {
   .btn-minimal {
