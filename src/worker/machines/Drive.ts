@@ -61,7 +61,7 @@ const halt = z.discriminatedUnion('why', [
   z.object({ why: z.literal('met') }).loose(),
   z.object({ cap: z.number().int(), turns: z.number().int(), why: z.literal('capped') }).loose(),
   z.object({ misses: z.number().int(), question: z.string(), why: z.literal('stuck') }).loose(),
-])
+]) satisfies z.ZodType<Halt>
 
 export const haltSchema = halt
 
@@ -118,6 +118,7 @@ export function write(store: Store, before: Counts, fields: Fields, after: Count
   if (now.state !== 'unboarded') Assert.assert(board.root === now.board.root, 'A swarm keeps one Board thread.', { from: now.board.root, to: board.root })
   Assert.assert(after.flying <= Limits.Drive.inFlightMost, flying, after)
   Assert.assert(board.cap === null || (board.cap >= 0 && board.cap <= Limits.Drive.capMost), 'A turn cap is bounded.', board.cap)
+  Assert.assert(stored.safeParse(board).success, 'A Board is stored only in a shape it reads back.', board)
   store.put(board)
   return board
 }

@@ -1,4 +1,5 @@
 import { plans as named, type Plan, type Said } from '../shared/Api.ts'
+import * as Assert from '../shared/Assert.ts'
 import * as Shared from '../shared/Drive.ts'
 import type { Board, Halt, Item, ItemState, Origin } from '../shared/Drive.ts'
 import { redact } from '../shared/Trail.ts'
@@ -39,14 +40,20 @@ type Row = {
   why: string | null
 }
 
+const origins: readonly Origin[] = ['human', 'lead']
+
 function item(row: Row): Item & { attempts: number } {
+  const state = Shared.itemStates.find((known) => known === row.state)
+  const source = origins.find((known) => known === row.source)
+  Assert.assert(state && source, 'A Board item has a known state and source.', row)
+  Assert.assert(row.turn === null || state === 'flying' || state === 'done' || state === 'dead', 'An open Board item has no turn.', row)
   return {
     at: Number(row.at),
     attempts: Number(row.attempts),
     id: Number(row.id),
     message: row.message === null ? null : Number(row.message),
-    source: row.source === 'human' ? 'human' : 'lead',
-    state: Shared.itemStates.find((state) => state === row.state) ?? 'dead',
+    source,
+    state,
     title: String(row.title),
     turn: row.turn === null ? null : Number(row.turn),
     why: row.why === null ? null : String(row.why),
@@ -335,12 +342,11 @@ export function view(self: Swarm): Board | null {
   return {
     cap: board.cap,
     counts: counts(self),
-    halt: board.halt,
+    ...(found.state === 'paused' ? { halt: found.halt, state: found.state } : { halt: null, state: found.state }),
     items: items(self).map(({ attempts: _attempts, ...shown }) => shown),
     plan: board.plan,
     root: board.root,
     source: board.source,
-    state: found.state,
     turns: board.turns,
   }
 }

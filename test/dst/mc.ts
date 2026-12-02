@@ -115,6 +115,12 @@ const sentences = {
   unfunded: 'Nobody is riding it yet.',
 }
 
+const restingSpec = {
+  costly: 'Paused: its next step costs more than it can spend now. A note or a new ride wakes it.',
+  idle: 'Paused: it has nothing left to do. A note or a new ride wakes it.',
+  rest: 'Resting after turns that failed. A note or a new ride wakes it.',
+} as const
+
 const whys = ['unfunded', 'money', 'costly', 'rest', 'idle'] as const
 
 function dollarsSpec(atomics: bigint) {
@@ -137,7 +143,7 @@ function shortSpec(pause: Extract<Phase.Pause, { why: 'money' }>) {
   return (
     'Capped by approvals: it still has ' +
     dollarsSpec(has) +
-    ", but its riders' approvals at the gateway let it spend only " +
+    ", but its riders' approvals let it spend only " +
     dollarsSpec(left) +
     ' now, and its next step can cost up to ' +
     dollarsSpec(BigInt(pause.needs)) +
@@ -232,7 +238,7 @@ async function phase(seed: string): Promise<Outcome> {
             : sentences.refused
           : one.why === 'money'
             ? shortSpec(one)
-            : sentences.broke
+            : restingSpec[one.why]
     if (Phase.reason(one) !== sentence) fail('reason', canon(one) + ' said ' + JSON.stringify(Phase.reason(one)))
     if (one.why === 'money') {
       const { remaining: _dropped, ...older } = one
@@ -250,7 +256,7 @@ async function phase(seed: string): Promise<Outcome> {
             ? shortSpec({ left: String(has), needs: String(live), remaining: String(has), wake: null, why: 'money' })
             : 'Capped by approvals: it still has ' +
               dollarsSpec(has) +
-              ", but its riders' approvals at the gateway let it spend less than its next step can cost, up to " +
+              ", but its riders' approvals let it spend less than its next step can cost, up to " +
               dollarsSpec(live) +
               '. A rider raising their approval or a new ride wakes it.'
       if (told !== expected) fail('older pause', canon(older) + ' with ' + has + ' left of ' + live + ' said ' + JSON.stringify(told))

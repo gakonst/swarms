@@ -177,7 +177,7 @@ async function cli(seed: string): Promise<Outcome> {
         a.equal(said(waiting, now).status, Status.badge(waiting as Parameters<typeof Status.badge>[0]))
         a.equal(state(waiting), 'Waiting on Tempo')
         const stuck: Overview = { ...waiting, failure: null, reason: Status.reasons.stalled, waiting: null }
-        a.deepEqual(said(stuck, now), { status: 'Retrying', why: Status.reasons.stalled })
+        a.deepEqual(said(stuck, now), { status: 'Stuck', why: Status.reasons.stalled })
         const broke: Overview = { ...base, reason: Status.reasons.broke, remaining: '0.010000', status: 'paused', why: 'money' }
         a.deepEqual(said(broke, now), { status: 'Needs money', why: Status.reasons.broke })
         a.equal(state(broke), 'Needs money')

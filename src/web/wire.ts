@@ -269,7 +269,7 @@ export function useListed(detail: Detail | undefined) {
 }
 
 export function pulsed(detail: Detail | undefined, pulse: Pulse): Detail | undefined {
-  return detail && { ...detail, ...pulse.swarm, hands: pulse.hands, reason: pulse.reason, why: pulse.why, working: pulse.working }
+  return detail && { ...detail, ...pulse.swarm, cause: pulse.cause, hands: pulse.hands, reason: pulse.reason, working: pulse.working }
 }
 
 export function stirred(signal: Signal, part: Part) {

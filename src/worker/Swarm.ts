@@ -12,7 +12,6 @@ import type {
   Live,
   Note,
   Part,
-  Pulse,
   Roster,
   Said,
   Snapshot,
@@ -39,7 +38,7 @@ import * as Hands from './Hands.ts'
 import * as Archive from './machines/Archive.ts'
 import * as Payment from './machines/Payment.ts'
 import * as Phase from './Phase.ts'
-import type { Why } from '../shared/Api.ts'
+import type { Cause, Pulsed, Why } from '../shared/Api.ts'
 import type { Board } from '../shared/Drive.ts'
 import * as Search from './Search.ts'
 import * as Sessions from './Sessions.ts'
@@ -81,6 +80,7 @@ export type Contributed = {
 export type View = {
   about: string | null
   board?: Board | null
+  cause: Cause | null
   code: Code | null
   failure: Failure | null
   feed: Entry[]
@@ -526,14 +526,24 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     if (parts.size) Chat.broadcast(this, { parts: [...parts].sort(), type: 'changed', version })
   }
 
-  pulsed(row: Store.Row): Pulse {
+  pulsed(row: Store.Row): Pulsed {
+    const why = this.why()
     return {
+      cause: this.cause(),
       hands: this.kv.get<Hand[]>('hands') ?? [],
       reason: Store.reasoned(row, this.reason()),
-      swarm: Store.summary(row),
-      why: this.why(),
+      swarm: { ...Store.summary(row), why },
+      why,
       working: this.working(),
     }
+  }
+
+  cause(): Cause | null {
+    const paused = Phase.paused(this.run())
+    if (paused) return Phase.cause(paused)
+    if (!Turns.stuck(this)) return null
+    const failure = Follow.recalled(this)
+    return Phase.stalled(failure, Turns.sponsorless(failure?.message))
   }
 
   reason(): string | null {
@@ -657,6 +667,7 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     return {
       about: About.read(this),
       board: Drive.view(this),
+      cause: this.cause(),
       code:
         id && repo && owner
           ? { app: Gateway.app(id), clone: `${this.env.GATEWAY_URL}/p/${owner}/${Gateway.app(id)}/git/${repo}.git`, name: repo, owner }

@@ -1,9 +1,14 @@
 import { cash } from './Answer.ts'
-import type { Failure, Provider, Summary, Waiting } from './Api.ts'
+import type { Cause, Failure, Provider, Summary, Waiting, Why } from './Api.ts'
+import { assert } from './Assert.ts'
+import type { Source } from './Drive.ts'
 import { decimal } from './Memo.ts'
+import * as Setup from './Setup.ts'
 import * as Limits from './Limits.ts'
 
-export type Word = 'Working' | 'Stuck' | 'Starting' | 'Needs money' | 'Not started' | 'Stopped'
+export type Word = 'Working' | 'Stuck' | 'Paused' | 'Starting' | 'Needs money' | 'Not started' | 'Stopped'
+
+export const words: readonly Word[] = ['Working', 'Stuck', 'Paused', 'Starting', 'Needs money', 'Not started', 'Stopped']
 
 export type Mood = 'live' | 'stuck' | 'money' | 'new'
 
@@ -11,6 +16,8 @@ export type Standing = { action: string | null; mood: Mood; word: Word }
 
 export type Stood = Pick<Summary, 'balance' | 'remaining' | 'status'> & {
   archivedAt?: number | null | undefined
+  board?: { source: Source | null } | null | undefined
+  cause?: Cause | null | undefined
   inFlight?: number | undefined
   setup?: Summary['setup'] | undefined
   why?: Summary['why'] | undefined
@@ -27,22 +34,30 @@ export const reasons = {
   unfunded: 'Nobody is riding it yet.',
 } as const
 
+export const resting = {
+  costly: 'Paused: its next step costs more than it can spend now. A note or a new ride wakes it.',
+  idle: 'Paused: it has nothing left to do. A note or a new ride wakes it.',
+  rest: 'Resting after turns that failed. A note or a new ride wakes it.',
+} as const
+
 export const providers: Record<Provider, string> = { browserbase: 'Browserbase', e2b: 'E2B', gateway: 'the gateway', modal: 'Modal' }
 
-const accounts: Record<Exclude<Provider, 'gateway'>, string> = {
-  browserbase: 'browser provider account',
-  e2b: 'machine provider account',
-  modal: 'GPU provider account',
+const parts: Record<Provider, { many: boolean; noun: string }> = {
+  browserbase: { many: false, noun: 'its browser' },
+  e2b: { many: true, noun: 'its machines' },
+  gateway: { many: false, noun: 'its AI' },
+  modal: { many: true, noun: 'its GPUs' },
 }
 
 export function outage(provider: Provider, spent: boolean) {
-  const said = spent ? 'is over its spend limit' : 'keeps failing'
-  if (provider === 'gateway') return "Waiting on the gateway: it keeps failing to take the agent's next message. It tries again by itself."
-  return `Waiting on ${providers[provider]}: the gateway's ${accounts[provider]} ${said}. It tries again by itself.`
+  const part = parts[provider]
+  if (provider === 'gateway') return "Waiting on its AI: the agent's next message keeps failing to go through. It tries again by itself."
+  const said = spent ? (part.many ? 'are over their spend limit' : 'is over its spend limit') : part.many ? 'keep failing' : 'keeps failing'
+  return `Waiting on ${part.noun}, which ${said}. It tries again by itself.`
 }
 
 export function on(waiting: Waiting) {
-  return waiting === 'tempo' ? 'Tempo' : providers[waiting]
+  return waiting === 'tempo' ? 'Tempo' : parts[waiting].noun
 }
 
 const before = {
@@ -62,7 +77,7 @@ export function short(money: Short) {
   if (money.needs === undefined || has <= 0n) return reasons.broke
   const needs = usd(BigInt(money.needs))
   if (has < BigInt(money.needs)) return `Needs more money: it has ${usd(has)} left, and its next step can cost up to ${needs}. Ride it to keep it going.`
-  return `Capped by approvals: it still has ${usd(has)}, but its riders' approvals at the gateway let it spend only ${usd(left > 0n ? left : 0n)} now, and its next step can cost up to ${needs}. A rider raising their approval or a new ride wakes it.`
+  return `Capped by approvals: it still has ${usd(has)}, but its riders' approvals let it spend only ${usd(left > 0n ? left : 0n)} now, and its next step can cost up to ${needs}. A rider raising their approval or a new ride wakes it.`
 }
 
 export const guards = { live: true }
@@ -70,11 +85,15 @@ export const guards = { live: true }
 export function restated(reason: string | null, live: { needs: bigint; remaining: bigint }) {
   if (reason !== reasons.broke || !guards.live || live.remaining <= 0n) return reason
   if (live.remaining < live.needs) return short({ left: String(live.remaining), needs: String(live.needs), remaining: String(live.remaining) })
-  return `Capped by approvals: it still has ${usd(live.remaining)}, but its riders' approvals at the gateway let it spend less than its next step can cost, up to ${usd(live.needs)}. A rider raising their approval or a new ride wakes it.`
+  return `Capped by approvals: it still has ${usd(live.remaining)}, but its riders' approvals let it spend less than its next step can cost, up to ${usd(live.needs)}. A rider raising their approval or a new ride wakes it.`
 }
 
 export function starved(reason: string | null | undefined) {
   return !!reason && (reason === reasons.broke || /^(Needs more money|Capped by approvals): /.test(reason))
+}
+
+export function starving(swarm: Pick<Stood, 'cause' | 'reason'>) {
+  return swarm.cause === undefined ? starved(swarm.reason) : swarm.cause === 'starved'
 }
 
 export function sponsorless(message: string | null | undefined) {
@@ -95,27 +114,30 @@ export function failing(answer: number | string | null) {
 const pills: Record<Word, string> = {
   'Needs money': 'Needs money',
   'Not started': 'No riders yet',
+  Paused: 'Paused',
   Starting: 'Starting',
   Stopped: 'Archived',
-  Stuck: 'Retrying',
+  Stuck: 'Stuck',
   Working: 'Working now',
 }
 
 const lines: Record<Word, string> = {
   'Needs money': 'Needs more money for its next step: ride it to keep it going.',
   'Not started': 'Ride it to get it started.',
+  Paused: 'Paused: it goes on when what it waits for arrives.',
   Starting: 'Getting back to work.',
   Stopped: 'Archived: nothing here runs or takes rides.',
-  Stuck: 'Stalled: it hit a problem and tries again by itself.',
+  Stuck: 'Stuck: it hit a problem it cannot get past yet.',
   Working: 'AI is working on it right now.',
 }
 
 const tags: Record<Word, string | null> = {
   'Needs money': 'needs money',
   'Not started': null,
+  Paused: 'paused',
   Starting: null,
   Stopped: 'archived',
-  Stuck: 'retrying',
+  Stuck: 'stuck',
   Working: 'working now',
 }
 
@@ -146,14 +168,48 @@ export function refused(swarm: Stood) {
   return swarm.status === 'paused' && swarm.why === 'money' && fueled(swarm)
 }
 
+export function planned(swarm: Pick<Stood, 'board' | 'setup'>) {
+  return swarm.board?.source ? swarm.board.source === 'plan' : Setup.planned(swarm.setup)
+}
+
+export function money(swarm: Pick<Stood, 'board' | 'remaining' | 'setup'>) {
+  if (planned(swarm)) return 'Runs on its plan'
+  const left = Number(swarm.remaining)
+  return left > 0 ? cash(left) + ' left' : 'Out of money'
+}
+
+export type Life =
+  | { state: 'archived' }
+  | { nodes: number; state: 'flying' }
+  | { state: 'funding'; why: Why | null }
+  | { state: 'paused'; why: Why | null }
+  | { state: 'running'; stuck: boolean }
+
+export function life(swarm: Stood): Life {
+  if (swarm.archivedAt || swarm.status === 'archived') return { state: 'archived' }
+  if ((swarm.inFlight ?? 0) > 0) return { nodes: swarm.inFlight ?? 0, state: 'flying' }
+  if (swarm.status === 'running') {
+    assert(!swarm.why || swarm.why === 'stuck', 'A running swarm is stuck or not, never halted.', swarm)
+    return { state: 'running', stuck: swarm.why === 'stuck' }
+  }
+  if (swarm.status === 'paused') return { state: 'paused', why: swarm.why ?? null }
+  return { state: 'funding', why: swarm.why ?? null }
+}
+
+const rests: readonly (Why | null)[] = ['idle', 'rest', 'costly']
+
 export function standing(swarm: Stood): Standing {
-  if (swarm.archivedAt || swarm.status === 'archived') return { action: null, mood: 'new', word: 'Stopped' }
-  if ((swarm.inFlight ?? 0) > 0) return { action: null, mood: 'live', word: 'Working' }
-  if (swarm.status === 'funding' && Number(swarm.balance) <= 0) return { action: 'Ride it to start it', mood: 'new', word: 'Not started' }
-  if (!fueled(swarm) || swarm.why === 'unfunded' || (swarm.status === 'paused' && swarm.why === 'money' && starved(swarm.reason)))
+  const now = life(swarm)
+  if (now.state === 'archived') return { action: null, mood: 'new', word: 'Stopped' }
+  if (now.state === 'flying') return { action: null, mood: 'live', word: 'Working' }
+  if (now.state === 'running' && !now.stuck && Number(swarm.remaining) > 0) return { action: null, mood: 'live', word: 'Working' }
+  if (now.state === 'funding' && Number(swarm.balance) <= 0) return { action: 'Ride it to start it', mood: 'new', word: 'Not started' }
+  const why = now.state === 'running' ? (now.stuck ? 'stuck' : null) : now.why
+  if ((!planned(swarm) && !fueled(swarm)) || why === 'unfunded' || (now.state === 'paused' && why === 'money' && starving(swarm)))
     return { action: 'Ride it to keep it going', mood: 'money', word: 'Needs money' }
-  if (swarm.why === 'money' || swarm.why === 'provider' || swarm.why === 'stuck') return { action: null, mood: 'stuck', word: 'Stuck' }
-  if (swarm.status === 'running') return { action: null, mood: 'live', word: 'Working' }
+  if (why === 'money' || why === 'provider' || why === 'stuck') return { action: null, mood: 'stuck', word: 'Stuck' }
+  if (now.state === 'running') return { action: null, mood: 'live', word: 'Working' }
+  if (now.state === 'paused' || rests.includes(why)) return { action: null, mood: 'new', word: 'Paused' }
   return { action: null, mood: 'live', word: 'Starting' }
 }
 
@@ -162,7 +218,7 @@ export function told(swarm: Stood) {
   const held = word === 'Stuck' ? waiting(swarm) : null
   if (held && held !== 'tempo') return swarm.reason ?? outage(held, false)
   if (held) return reasons.sponsor
-  return (word === 'Needs money' || word === 'Stuck') && swarm.reason ? swarm.reason : line(word)
+  return (word === 'Needs money' || word === 'Stuck' || word === 'Paused') && swarm.reason ? swarm.reason : line(word)
 }
 
 export function badge(swarm: Stood, word = standing(swarm).word) {

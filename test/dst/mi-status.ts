@@ -5,7 +5,7 @@ import { checker, recorder, rng, type Checker, type Outcome } from './mi.ts'
 
 export const limits = { cases: 300 }
 
-const swarm = { balance: '2.000000', remaining: '0.500000', status: 'paused', why: null } as const
+const swarm = { balance: '2.000000', remaining: '0.500000', status: 'funding', why: null } as const
 
 async function status(seed: string): Promise<Outcome> {
   const random = rng('status', seed)
@@ -29,7 +29,7 @@ async function status(seed: string): Promise<Outcome> {
   {
     const stuck = { balance: '56.710051', remaining: '27.983248', status: 'running', why: 'stuck' } as const
     a.deepEqual(Status.standing(stuck), { action: null, mood: 'stuck', word: 'Stuck' })
-    a.equal(Status.pill('Stuck'), 'Retrying')
+    a.equal(Status.pill('Stuck'), 'Stuck')
     a.ok(!Status.live(stuck))
     a.equal(Status.word({ ...stuck, remaining: '0.010000' }), 'Needs money')
   }
@@ -57,8 +57,8 @@ async function status(seed: string): Promise<Outcome> {
       word: 'Not started',
     })
     a.deepEqual(Status.standing({ ...swarm, status: 'funding', why: null }), { action: null, mood: 'live', word: 'Starting' })
-    a.equal(Status.word({ ...swarm, why: 'idle' }), 'Starting')
-    a.equal(Status.word({ ...swarm, why: 'rest' }), 'Starting')
+    a.equal(Status.word({ ...swarm, why: 'idle' }), 'Paused')
+    a.equal(Status.word({ ...swarm, why: 'rest' }), 'Paused')
     a.equal(Status.word(swarm), 'Starting')
     a.deepEqual(Status.standing({ ...swarm, remaining: '0.010000' }), { action: 'Ride it to keep it going', mood: 'money', word: 'Needs money' })
   }
@@ -71,13 +71,12 @@ async function status(seed: string): Promise<Outcome> {
   }
   a.as('every word has one pill, one line and a rail tag only when riders need to know')
   {
-    const words: StatusModule.Word[] = ['Working', 'Stuck', 'Starting', 'Needs money', 'Not started', 'Stopped']
-    for (const word of words) {
+    for (const word of Status.words) {
       a.ok(Status.pill(word))
       a.ok(Status.line(word))
     }
     a.equal(Status.tag('Working'), 'working now')
-    a.equal(Status.tag('Stuck'), 'retrying')
+    a.equal(Status.tag('Stuck'), 'stuck')
     a.equal(Status.tag('Needs money'), 'needs money')
     a.equal(Status.tag('Starting'), null)
     a.deepEqual([Status.pill('Stopped'), Status.tag('Stopped')], ['Archived', 'archived'])
@@ -103,7 +102,7 @@ async function status(seed: string): Promise<Outcome> {
     a.doesNotMatch(Status.told(sponsored), /fee sponsor|gateway/)
     a.equal(Status.badge(sponsored), 'Waiting on Tempo')
     a.equal(Status.badge(megakernel), 'Needs money')
-    a.equal(Status.badge({ ...megakernel, reason: undefined }), 'Retrying')
+    a.equal(Status.badge({ ...megakernel, reason: undefined }), 'Stuck')
     const live = {
       balance: '56.710051',
       failure: { status: 503 },
@@ -175,7 +174,7 @@ async function status(seed: string): Promise<Outcome> {
       a.equal(Status.told(detail), Status.reasons.sponsor, name)
     }
     const refused = { ...pnp, failure: { ...failure, message: 'boom', status: 500 }, reason: Status.reasons.refused }
-    a.deepEqual([Status.waiting(refused), Status.badge(refused), Status.tagged(refused)], [null, 'Retrying', 'retrying'])
+    a.deepEqual([Status.waiting(refused), Status.badge(refused), Status.tagged(refused)], [null, 'Stuck', 'stuck'])
     const broke = { ...pnp, remaining: '0.010000', waiting: 'tempo' } as const
     a.deepEqual([Status.badge(broke), Status.tagged(broke)], ['Needs money', 'needs money'], 'out of money wins over a stale wait')
     const working = { ...pnp, failure, status: 'running', why: null, waiting: 'tempo' } as const
@@ -190,29 +189,91 @@ async function status(seed: string): Promise<Outcome> {
     const previous = { ...summary, waiting: undefined }
     a.deepEqual(
       [Status.tagged(previous), Status.badge(previous)],
-      ['retrying', 'Retrying'],
+      ['stuck', 'Stuck'],
       'a row an older object projected, without the field, still reads as before',
     )
   }
-  const words: StatusModule.Word[] = ['Working', 'Stuck', 'Starting', 'Needs money', 'Not started', 'Stopped']
+  a.as('a running swarm with money left is working even below one step of fuel')
+  {
+    a.equal(Status.word({ ...swarm, remaining: '0.010000', status: 'running' }), 'Working')
+    a.equal(Status.word({ ...swarm, remaining: '0.000000', status: 'running' }), 'Needs money')
+  }
+  a.as('a paused swarm that waits for a note or a ride says Paused, with its reason')
+  {
+    const idle = { ...swarm, reason: Status.resting.idle, status: 'paused', why: 'idle' } as const
+    a.deepEqual(Status.standing(idle), { action: null, mood: 'new', word: 'Paused' })
+    a.equal(Status.told(idle), Status.resting.idle)
+    a.equal(Status.badge(idle), 'Paused')
+    a.equal(Status.word({ ...swarm, why: 'costly' }), 'Paused')
+  }
+  a.as('a swarm on its plan never needs money and says it runs on its plan')
+  {
+    const planned = { ...swarm, remaining: '0.000000', setup: { harness: 'antigravity', most: '220480' } as never, status: 'paused', why: 'idle' } as const
+    a.equal(Status.word(planned), 'Paused')
+    a.equal(Status.money(planned), 'Runs on its plan')
+    const boarded = { ...swarm, board: { source: 'plan' }, remaining: '0.000000', setup: null, status: 'running' } as const
+    a.equal(Status.word(boarded), 'Working')
+    a.equal(Status.money(boarded), 'Runs on its plan')
+    const credit = { ...planned, board: { source: 'credit' } } as const
+    a.equal(Status.word(credit), 'Needs money')
+    a.equal(Status.money(credit), 'Out of money')
+    a.equal(Status.money({ ...swarm, remaining: '27.973444' }), '$27.97 left')
+  }
+  a.as('a resting pause says why it rests, not that it is out of money')
+  {
+    for (const pause of [{ why: 'idle' }, { failures: 3, why: 'rest' }, { wanted: '220480', why: 'costly' }] as const) {
+      a.equal(Phase.reason(pause), Status.resting[pause.why])
+      a.equal(Phase.cause(pause), 'resting')
+    }
+    a.equal(Phase.cause({ why: 'unfunded' }), 'unfunded')
+  }
+  a.as('the money word comes from the typed cause, not from the words of the reason')
+  {
+    const paused = { ...swarm, status: 'paused', why: 'money' } as const
+    a.equal(Status.word({ ...paused, cause: 'starved', reason: 'Any words at all.' }), 'Needs money')
+    a.equal(Status.word({ ...paused, cause: 'refused', reason: Status.reasons.broke }), 'Stuck')
+    a.equal(Status.word({ ...paused, reason: Status.reasons.broke }), 'Needs money', 'an object one version behind sends no cause')
+  }
+  a.as('no reason or pill a rider sees names the infrastructure behind it')
+  {
+    const infra = /gateway|sponsor|Browserbase|E2B|Modal/
+    for (const provider of ['browserbase', 'e2b', 'gateway', 'modal'] as const) {
+      for (const spent of [false, true]) a.doesNotMatch(Status.outage(provider, spent), infra)
+      const held = { ...swarm, status: 'paused', waiting: provider, why: 'provider' } as const
+      a.doesNotMatch(Status.badge(held), infra)
+      a.doesNotMatch(Status.told(held), infra)
+    }
+    a.doesNotMatch(Status.short({ left: '1000', needs: '5000000', remaining: '9000000' }), infra)
+  }
+  const whys = [null, 'money', 'stuck', 'unfunded', 'idle', 'rest'] as const
   for (let at = 0; at < limits.cases; at++) {
+    const status = random.pick(['funding', 'running', 'paused'] as const)
     const one = {
       archivedAt: random.chance(0.15) ? 1 : null,
       balance: random.pick(['0.000000', '0.010000', '2.000000', '56.710051']),
       inFlight: random.chance(0.2) ? random.int(1, 3) : 0,
       reason: random.pick([undefined, null, Status.reasons.broke, Status.reasons.sponsor, 'stale']),
       remaining: random.pick(['0.000000', '0.010000', '0.500000', '27.973444']),
-      status: random.pick(['funding', 'running', 'paused'] as const),
+      status,
       waiting: random.pick([undefined, null, 'tempo'] as const),
-      why: random.pick([null, 'money', 'stuck', 'unfunded', 'idle', 'rest'] as const),
+      why:
+        status === 'running'
+          ? random.pick([null, 'stuck'] as const)
+          : status === 'paused'
+            ? random.pick(whys.filter((why) => why !== null))
+            : random.pick(whys),
     }
     const word = Status.word(one)
-    holds('one word', words.includes(word) && !!Status.pill(word) && !!Status.line(word), JSON.stringify(one) + ' read ' + word)
+    holds('one word', Status.words.includes(word) && !!Status.pill(word) && !!Status.line(word), JSON.stringify(one) + ' read ' + word)
     if (one.archivedAt) holds('archived is stopped', word === 'Stopped', JSON.stringify(one) + ' read ' + word)
     else if (one.inFlight) holds('in flight is working', word === 'Working', JSON.stringify(one) + ' read ' + word)
     if (!one.archivedAt && !one.inFlight && one.status === 'running' && one.why === 'stuck' && word !== 'Needs money')
       holds('stuck is not working', word === 'Stuck', JSON.stringify(one) + ' read ' + word)
     holds('live is working', Status.live(one) === (word === 'Working'), JSON.stringify(one) + ' live ' + Status.live(one))
+    if (!one.archivedAt && !one.inFlight && one.status === 'running' && !one.why && Number(one.remaining) > 0)
+      holds('a running swarm with money left is working', word === 'Working', JSON.stringify(one) + ' read ' + word)
+    if (!one.archivedAt && !one.inFlight && one.status === 'paused' && (one.why === 'idle' || one.why === 'rest') && word !== 'Needs money')
+      holds('a resting swarm is paused', word === 'Paused', JSON.stringify(one) + ' read ' + word)
   }
   return { steps: steps() + checked, violations }
 }
@@ -233,7 +294,7 @@ export const canaries: { flip: () => () => void; invariant: string; name: string
     seeds: ['1', '2', '3'],
   },
   {
-    flip: mutant('status.stuck', 'src/shared/Status.ts', "swarm.why === 'provider' || swarm.why === 'stuck')", "swarm.why === 'provider')"),
+    flip: mutant('status.stuck', 'src/shared/Status.ts', "why === 'provider' || why === 'stuck')", "why === 'provider')"),
     invariant: 'stuck is not working',
     name: 'status.stuck',
     scenario: 'status',
@@ -243,8 +304,8 @@ export const canaries: { flip: () => () => void; invariant: string; name: string
     flip: mutant(
       'status.paused.stuck',
       'src/shared/Status.ts',
-      "swarm.why === 'provider' || swarm.why === 'stuck')",
-      "swarm.why === 'provider' || (swarm.status === 'running' && swarm.why === 'stuck'))",
+      "why === 'provider' || why === 'stuck')",
+      "why === 'provider' || (now.state === 'running' && why === 'stuck'))",
     ),
     invariant: 'a swarm paused because its board stopped on items that made no progress says Stuck, not Starting',
     name: 'status.paused.stuck',
@@ -257,5 +318,76 @@ export const canaries: { flip: () => () => void; invariant: string; name: string
     name: 'phase.halt.stuck',
     scenario: 'status',
     seeds: ['1', '2', '3'],
+  },
+  {
+    flip: mutant(
+      'status.running',
+      'src/shared/Status.ts',
+      "if (now.state === 'running' && !now.stuck && Number(swarm.remaining) > 0) return",
+      "if (now.state === 'running' && !now.stuck && fueled(swarm)) return",
+    ),
+    invariant: 'a running swarm with money left is working',
+    name: 'status.running',
+    scenario: 'status',
+    seeds: ['1', '2', '3'],
+  },
+  {
+    flip: mutant('status.paused', 'src/shared/Status.ts', "mood: 'new', word: 'Paused' }", "mood: 'live', word: 'Starting' }"),
+    invariant: 'a resting swarm is paused',
+    name: 'status.paused',
+    scenario: 'status',
+    seeds: ['1', '2', '3'],
+  },
+  {
+    flip: mutant('status.plan', 'src/shared/Status.ts', '(!planned(swarm) && !fueled(swarm))', '!fueled(swarm)'),
+    invariant: 'a swarm on its plan never needs money and says it runs on its plan',
+    name: 'status.plan',
+    scenario: 'status',
+    seeds: ['1'],
+  },
+  {
+    flip: mutant('status.plan.board', 'src/shared/Status.ts', "swarm.board?.source ? swarm.board.source === 'plan' : ", ''),
+    invariant: 'a swarm on its plan never needs money and says it runs on its plan',
+    name: 'status.plan.board',
+    scenario: 'status',
+    seeds: ['1'],
+  },
+  {
+    flip: mutant(
+      'phase.resting',
+      'src/worker/Phase.ts',
+      "if (pause.why !== 'money') return resting[pause.why]",
+      "if (pause.why !== 'money') return reasons.broke",
+    ),
+    invariant: 'a resting pause says why it rests, not that it is out of money',
+    name: 'phase.resting',
+    scenario: 'status',
+    seeds: ['1'],
+  },
+  {
+    flip: mutant(
+      'status.cause',
+      'src/shared/Status.ts',
+      "swarm.cause === undefined ? starved(swarm.reason) : swarm.cause === 'starved'",
+      'starved(swarm.reason)',
+    ),
+    invariant: 'the money word comes from the typed cause, not from the words of the reason',
+    name: 'status.cause',
+    scenario: 'status',
+    seeds: ['1'],
+  },
+  {
+    flip: mutant('status.infra', 'src/shared/Status.ts', "e2b: { many: true, noun: 'its machines' }", "e2b: { many: true, noun: 'E2B' }"),
+    invariant: 'no reason or pill a rider sees names the infrastructure behind it',
+    name: 'status.infra',
+    scenario: 'status',
+    seeds: ['1'],
+  },
+  {
+    flip: mutant('status.pill.stuck', 'src/shared/Status.ts', "  Stuck: 'Stuck',\n", "  Stuck: 'Retrying',\n"),
+    invariant: 'a running swarm whose turns keep failing with money left is stuck, not working and not short of money',
+    name: 'status.pill.stuck',
+    scenario: 'status',
+    seeds: ['1'],
   },
 ]

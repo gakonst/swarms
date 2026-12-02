@@ -18,17 +18,17 @@ export type Origin = 'human' | 'lead'
 
 export type Item = { at: number; id: number; message: number | null; source: Origin; state: ItemState; title: string; turn: number | null; why: string | null }
 
-export type State = 'planning' | 'driving' | 'paused'
+export type Phase = { halt: null; state: 'planning' | 'driving' } | { halt: Halt; state: 'paused' }
 
-export type Board = {
+export type State = Phase['state']
+
+export type Board = Phase & {
   cap: number | null
   counts: Record<ItemState, number>
-  halt: Halt | null
   items: Item[]
   plan: Plan | null
   root: number
   source: Source | null
-  state: State
   turns: number
 }
 
@@ -46,9 +46,9 @@ export function planName(plan: Plan) {
   return named[plan]
 }
 
-export function pill(board: Pick<Board, 'halt' | 'state'>): { mood: Mood; text: string } {
+export function pill(board: Phase): { mood: Mood; text: string } {
+  if (board.state !== 'paused') return board.state === 'planning' ? { mood: 'live', text: 'Planning' } : { mood: 'live', text: 'Driving' }
   const halt = board.halt
-  if (!halt) return board.state === 'planning' ? { mood: 'live', text: 'Planning' } : { mood: 'live', text: 'Driving' }
   switch (halt.why) {
     case 'limited':
       return { mood: 'money', text: 'Plan rate limit' }

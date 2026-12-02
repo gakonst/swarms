@@ -1,10 +1,10 @@
 import { z } from 'zod'
-import type { Failure, Halt, Lifecycle, Provider, Waiting, Why } from '../shared/Api.ts'
+import type { Cause, Failure, Halt, Lifecycle, Provider, Waiting, Why } from '../shared/Api.ts'
 import * as Assert from '../shared/Assert.ts'
 import * as Memo from '../shared/Memo.ts'
 import * as Board from '../shared/Drive.ts'
 import * as Drive from './machines/Drive.ts'
-import { failing, outage, reasons, short } from '../shared/Status.ts'
+import { failing, outage, reasons, resting, short } from '../shared/Status.ts'
 import * as Limits from '../shared/Limits.ts'
 
 export type Outage = { gpu?: boolean | undefined; message: string; name: Provider; spent: boolean; tries: number }
@@ -217,8 +217,18 @@ export function reason(pause: Pause) {
   if (down) return outage(down.name, down.spent)
   if (refused(pause) && pause.why === 'money' && pause.sponsor) return reasons.sponsor
   if (refused(pause)) return reasons.refused
-  if (pause.why !== 'money' || !guards.exact) return reasons.broke
+  if (pause.why !== 'money') return resting[pause.why]
+  if (!guards.exact) return reasons.broke
   return short(pause)
+}
+
+export function cause(pause: Pause): Cause {
+  if (driven(pause)) return 'board'
+  if (pause.why === 'unfunded') return 'unfunded'
+  if (outaged(pause)) return 'outage'
+  if (refused(pause) && pause.why === 'money' && pause.sponsor) return 'sponsor'
+  if (refused(pause)) return 'refused'
+  return pause.why === 'money' ? 'starved' : 'resting'
 }
 
 export const guards = { exact: true, listed: true, patience: true, provider: true }
@@ -227,6 +237,11 @@ export function stuck(failure: Failure | null, sponsor: boolean) {
   if (sponsor) return reasons.sponsor
   if (!failure) return reasons.stalled
   return failing(failure.status ?? failure.code)
+}
+
+export function stalled(failure: Failure | null, sponsor: boolean): Cause {
+  if (sponsor) return 'sponsor'
+  return failure ? 'failing' : 'stalled'
 }
 
 export function same(a: Pause, b: Pause) {

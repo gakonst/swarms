@@ -212,6 +212,7 @@ export type Live =
 export type Detail = Summary & {
   about: string | null
   board?: Board | null
+  cause?: Cause | null | undefined
   code: Code | null
   contributions: Contribution[]
   failure: Failure | null
@@ -251,11 +252,16 @@ export type Why = 'unfunded' | 'money' | 'provider' | 'costly' | 'rest' | 'idle'
 
 export type Halt = Why
 
+export const causes = ['starved', 'refused', 'sponsor', 'outage', 'unfunded', 'resting', 'board', 'stalled', 'failing'] as const
+
+export type Cause = (typeof causes)[number]
+
 export type Lifecycle = { status: 'funding'; why: Halt | null } | { status: 'paused'; why: Halt } | { status: 'running'; why: 'stuck' | null }
 
 export type Overview = Summary & {
   about: string | null
   board?: Board | null
+  cause?: Cause | null | undefined
   code: Code | null
   contributions: Contribution[]
   failure: Failure | null
@@ -358,7 +364,9 @@ export type Posted = { me: Me; message: Said }
 
 export type Part = 'artifacts' | 'branches' | 'code' | 'detail' | 'feed' | 'hands' | 'members' | 'roster'
 
-export type Pulse = { hands: Hand[]; reason: string | null; swarm: Summary; why: Why | null; working: Working | null }
+export type Pulse = { cause?: Cause | null; hands: Hand[]; reason: string | null; swarm: Summary; working: Working | null }
+
+export type Pulsed = Pulse & { why: Why | null }
 
 export type Chatter =
   | { message: Said; type: 'said' }

@@ -2169,9 +2169,8 @@ function providers() {
     if (!down || down.name !== name || down.spent !== hard)
       fail('provider pause', 'expected a pause on ' + name + ' (spent ' + hard + ') but left ' + JSON.stringify(paused))
     const said = pause ? Phase.reason(pause) : ''
-    const account = name === 'modal' ? 'GPU provider account' : 'machine provider account'
-    const label = name === 'modal' ? 'Modal' : 'E2B'
-    if (hard && said !== 'Waiting on ' + label + ": the gateway's " + account + ' is over its spend limit. It tries again by itself.')
+    const label = name === 'modal' ? 'its GPUs' : 'its machines'
+    if (hard && said !== 'Waiting on ' + label + ', which are over their spend limit. It tries again by itself.')
       fail('provider pause', 'the pause said ' + JSON.stringify(said))
     const row = await Store.find(w.env, id)
     const seen = JSON.stringify([row?.status, row?.why, row ? Store.summary(row).waiting : undefined])
@@ -2362,7 +2361,7 @@ function providers() {
       if (!down || down.name !== 'gateway' || turns() > L.repeats)
         fail('gateway pause', turns() + ' prompts the gateway refused with a 5xx left ' + JSON.stringify(paused))
       const said = pause ? Phase.reason(pause) : ''
-      if (down && said !== "Waiting on the gateway: it keeps failing to take the agent's next message. It tries again by itself.")
+      if (down && said !== "Waiting on its AI: the agent's next message keeps failing to go through. It tries again by itself.")
         fail('gateway pause', 'the pause said ' + JSON.stringify(said))
       const row = await Store.find(w.env, id)
       const seen = JSON.stringify([row?.why, row ? Store.summary(row).waiting : undefined])

@@ -451,12 +451,11 @@ function boardOf(swarm: Live): Drive.Board | null {
   return {
     cap: scene.has('capped') ? Limits.FixtureBoard.cap : null,
     counts,
-    halt,
+    ...(halt ? { halt, state: 'paused' as const } : { halt: null, state: counts.open + counts.flying ? ('driving' as const) : ('planning' as const) }),
     items,
     plan: boardPlan,
     root: root.id,
     source: 'plan',
-    state: halt ? 'paused' : counts.open + counts.flying ? 'driving' : 'planning',
     turns: Limits.FixtureBoard.turns,
   }
 }
@@ -1316,7 +1315,7 @@ function version(key: string) {
 
 function pulse(swarm: Live): Pulse {
   const shown = detail(swarm)
-  return { hands: shown.hands, reason: shown.reason, swarm: summary(swarm), why: shown.why, working: shown.working }
+  return { cause: shown.cause ?? null, hands: shown.hands, reason: shown.reason, swarm: { ...summary(swarm), why: shown.why }, working: shown.working }
 }
 
 function changed(key: string, parts: Part[]) {
