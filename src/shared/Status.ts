@@ -170,8 +170,14 @@ export function planned(swarm: Pick<Stood, 'board' | 'setup'>) {
   return swarm.board?.source ? swarm.board.source === 'plan' : Setup.planned(swarm.setup)
 }
 
-export function money(swarm: Pick<Stood, 'board' | 'remaining' | 'setup'>) {
-  if (planned(swarm)) return 'Runs on its plan'
+export type Purse = Pick<Summary, 'remaining'> & { setup?: Summary['setup'] | undefined }
+
+export function broke(swarm: Purse) {
+  return !Setup.planned(swarm.setup) && !(Number(swarm.remaining) > 0)
+}
+
+export function money(swarm: Purse) {
+  if (Setup.planned(swarm.setup)) return 'Runs on its plan'
   const left = Number(swarm.remaining)
   return left > 0 ? cash(left) + ' left' : 'Out of money'
 }

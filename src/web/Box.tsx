@@ -39,7 +39,7 @@ export const Box = forwardRef<
   const swarm = props.swarm
   const flow = Pay.useFlow(swarm.id)
   const chip = <MoneyChip swarm={swarm} />
-  const out = !Status.planned(swarm) && !(Number(swarm.remaining) > 0)
+  const out = Status.broke(swarm)
   return (
     <aside className="box" data-open={props.open} id="back" ref={ref}>
       {!props.first && flow.at !== 'counted' && (

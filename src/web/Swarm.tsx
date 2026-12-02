@@ -112,7 +112,7 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
   const archived = !!swarm.archivedAt
   const stood = Status.standing(swarm)
   const running = stood.word === 'Working' || stood.word === 'Stuck'
-  const out = !archived && !Status.planned(swarm) && Number(swarm.remaining) <= 0
+  const out = !archived && Status.broke(swarm)
   const artifacts = shelf.data?.artifacts ?? []
   const viewing = opened ? artifacts.find((artifact) => artifact.slug === opened) : undefined
   const named = (renamed: Summary) => {

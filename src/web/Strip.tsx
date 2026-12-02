@@ -47,7 +47,7 @@ export function Head(props: { children?: ReactNode; onBack: ((anchor: HTMLElemen
       removeEventListener('keydown', escape)
     }
   }, [open])
-  const out = !Status.planned(props.swarm) && Number(props.swarm.remaining) <= 0
+  const out = Status.broke(props.swarm)
   return (
     <header aria-label="The swarm" className="head">
       <div className="head-name">

@@ -215,11 +215,19 @@ async function status(seed: string): Promise<Outcome> {
     a.equal(Status.money(planned), 'Runs on its plan')
     const boarded = { ...swarm, board: { source: 'plan' }, remaining: '0.000000', setup: null, status: 'running' } as const
     a.equal(Status.word(boarded), 'Working')
-    a.equal(Status.money(boarded), 'Runs on its plan')
-    const credit = { ...planned, board: { source: 'credit' } } as const
+    const credit = { ...planned, board: { source: 'credit' }, setup: { harness: 'claude', most: '440960' } as never } as const
     a.equal(Status.word(credit), 'Needs money')
     a.equal(Status.money(credit), 'Out of money')
     a.equal(Status.money({ ...swarm, remaining: '27.973444' }), '$27.97 left')
+  }
+  a.as('the listing and the swarm page show one money word')
+  {
+    const setup = { harness: 'claude', most: '440960' } as never
+    const summary = { ...swarm, remaining: '0.893156', setup, status: 'paused', why: 'stuck' } as const
+    const detail = { ...summary, board: { source: 'plan' } } as const
+    a.equal(Status.money(summary), '$0.89 left')
+    a.equal(Status.money(detail), Status.money(summary))
+    a.equal(Status.broke(detail), Status.broke(summary))
   }
   a.as('a resting pause says why it rests, not that it is out of money')
   {
@@ -298,6 +306,13 @@ async function status(seed: string): Promise<Outcome> {
       holds('a running swarm with money left is working', word === 'Working', JSON.stringify(one) + ' read ' + word)
     if (!one.archivedAt && !one.inFlight && one.status === 'paused' && (one.why === 'idle' || one.why === 'rest') && word !== 'Needs money')
       holds('a resting swarm is paused', word === 'Paused', JSON.stringify(one) + ' read ' + word)
+    const listed = { ...one, setup: random.pick([null, { harness: 'claude', most: '440960' }, { harness: 'antigravity', most: '220480' }] as never[]) }
+    const page = { ...listed, board: random.pick([null, { source: null }, { source: 'plan' }, { source: 'credit' }] as const) }
+    holds(
+      'the listing and the swarm page show one money word',
+      Status.money(listed) === Status.money(page) && Status.broke(listed) === Status.broke(page),
+      JSON.stringify(page) + ' listed ' + Status.money(listed) + ' but its page read ' + Status.money(page),
+    )
   }
   return { steps: steps() + checked, violations }
 }
@@ -406,6 +421,18 @@ export const canaries: { flip: () => () => void; invariant: string; name: string
     name: 'status.infra',
     scenario: 'status',
     seeds: ['1'],
+  },
+  {
+    flip: mutant(
+      'status.money.board',
+      'src/shared/Status.ts',
+      "  if (Setup.planned(swarm.setup)) return 'Runs on its plan'",
+      "  if (planned(swarm as Stood)) return 'Runs on its plan'",
+    ),
+    invariant: 'the listing and the swarm page show one money word',
+    name: 'status.money.board',
+    scenario: 'status',
+    seeds: ['1', '2', '3'],
   },
   {
     flip: mutant('drive.card.stuck', 'src/shared/Drive.ts', "      return 'Stuck · waiting for a reply'", '      return halt.question'),
