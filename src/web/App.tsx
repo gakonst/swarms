@@ -4,18 +4,17 @@ import * as Nickname from '../shared/Nickname.ts'
 import * as Limits from '../shared/Limits.ts'
 import { useConfig, usePoll } from './hooks.ts'
 import * as Api from './api.ts'
-import { Join } from './Home.tsx'
+import { Home, Join } from './Home.tsx'
 import { Base, Link, navigate, usePath, warmer } from './router.tsx'
 import { Lost } from './Lost.tsx'
 import * as Local from './local.ts'
 import * as Names from './names.ts'
-import { featured, Shell } from './Shell.tsx'
+import { Shell } from './Shell.tsx'
 import { Me, Profile } from './Profile.tsx'
 import { OwnAi } from './OwnAi.tsx'
 import { Authorize } from './Authorize.tsx'
 import { page, preload } from './pages.ts'
 import { problems } from './research.ts'
-import * as Wire from './wire.ts'
 
 const New = page('new', () => import('./New.tsx').then((module) => module.New))
 
@@ -143,32 +142,11 @@ function Picked(props: { base: string; config: Config | undefined; id: string; n
   return <Base value={props.base === '/' && data ? Nickname.path({ id: props.id, nickname: data.nickname }) : props.base}>{page}</Base>
 }
 
-function Landing(props: { config: Config | undefined; swarm: string | undefined }) {
-  const list = Wire.useSwarms()
-  return (
-    <>
-      {props.swarm ? (
-        <Picked base="/" config={props.config} id={props.swarm} key={props.swarm} nid={undefined} tail="" view="chat" />
-      ) : list.data ? (
-        <Lost title="No swarms yet">
-          <Link className="lost-row" to="/new">
-            Start a swarm <span aria-hidden="true">→</span>
-          </Link>
-        </Lost>
-      ) : (
-        <Busy />
-      )}
-    </>
-  )
-}
-
 const bare = new Set(['/board', '/oauth/authorize', '/cli/login'])
 
 export function App() {
   const path = usePath()
   const config = useConfig()
-  const list = Wire.useSwarms()
-  const top = path === '/' ? featured(list.data)?.id : undefined
   const matched = /^\/s\/([^/]+)((?:\/chat|\/code|\/results|\/board|\/about)|\/[ntc]\/([^/]+))?\/?$/.exec(path)
   const named = matched ? undefined : Nickname.parse(path)
   const found = Names.useNamed(named?.name)
@@ -232,7 +210,7 @@ export function App() {
     <Caught path={path}>
       <Suspense fallback={<section aria-busy="true" className="page lost" />}>
         {path === '/' ? (
-          <Landing config={config} swarm={top} />
+          <Home config={config} />
         ) : path === '/ideas' || path === '/join' ? (
           <Join />
         ) : path === '/new' ? (
@@ -283,10 +261,10 @@ export function App() {
   return (
     <div className="app" data-shell={!bare.has(path) || undefined}>
       <main>
-        {bare.has(path) ? (
+        {bare.has(path) || path === '/' ? (
           content
         ) : (
-          <Shell channel={swarm ?? top} config={config}>
+          <Shell channel={swarm} config={config}>
             {content}
           </Shell>
         )}

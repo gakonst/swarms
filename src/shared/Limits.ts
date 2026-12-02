@@ -529,6 +529,14 @@ export const SharedArtifact = {
   titleChars: 120,
 } as const
 
+export const SharedAsk = {
+  bodyScore: 60,
+  hitScore: 200,
+  ideas: 3,
+  shown: 3,
+  wordLeast: 2,
+} as const
+
 export const SharedBrief = {
   most: 3,
   lineChars: 220,
@@ -1399,6 +1407,8 @@ export const WebHome = {
   depth: 8,
   flightMost: 5,
   openCells: 8,
+  quoteChars: 60,
+  stickPx: 80,
 } as const
 
 export const WebLocal = {

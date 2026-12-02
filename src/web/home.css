@@ -1,0 +1,54 @@
+.home { flex:1; display:flex; flex-direction:column; min-height:0; width:100%; max-width:760px; margin:0 auto; }
+.home-top { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 16px; border-bottom:1px solid var(--line); }
+.home-brand { display:inline-flex; align-items:center; gap:8px; font:var(--title); color:var(--fg); text-decoration:none; }
+.home-brand .dock-mark { width:22px; height:24px; }
+.home-top .dock-account { display:block; padding:0; border:0; }
+.home-top .dock-row { width:auto; min-height:36px; padding:6px 12px; border:1px solid var(--line); border-radius:999px; }
+.home-top .dock-me .avatar { width:22px; height:22px; font-size:12px; }
+.home-top .dock-name { max-width:120px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.home-top .dock-meta { white-space:nowrap; }
+.home-talk { flex:1; min-height:0; overflow-x:hidden; overflow-y:auto; overscroll-behavior:contain; margin:0; padding:16px 16px 8px; list-style:none; display:flex; flex-direction:column; gap:16px; }
+.home-talk > :first-child { margin-top:auto; }
+.home-msg { display:grid; grid-template-columns:32px minmax(0, 1fr); gap:10px; align-items:start; }
+.home-msg[data-sending] { opacity:.6; }
+.home-msg > .avatar { width:32px; height:32px; }
+.home-col { display:grid; gap:8px; min-width:0; }
+.home-who { margin:0; font:var(--meta); color:var(--muted); }
+.home-who b { font-weight:400; color:var(--fg); }
+.home-text { margin:0; font:var(--body); color:var(--fg); overflow-wrap:anywhere; }
+.home-text p { margin:0; }
+.home-text .markdown { padding-bottom:0; }
+.home-meta { margin:0; font:var(--meta); color:var(--muted); }
+.home-failed { color:var(--red); }
+.home-link { padding:0; border:0; background:none; font:inherit; color:var(--fg); text-decoration:underline; cursor:pointer; }
+.home-chips { display:flex; flex-wrap:wrap; gap:8px; }
+.home-chip { min-height:36px; padding:6px 14px; border:1px solid var(--edge); border-radius:999px; background:var(--bg); font:var(--body); color:var(--fg); text-align:left; cursor:pointer; overflow-wrap:anywhere; }
+.home-chip:hover { background:var(--wash); }
+.home-chip[data-start] { background:var(--high); border-color:var(--high); color:var(--bg); }
+.home-chip[data-start]:hover { background:var(--high-hover); }
+.home-cards { display:grid; gap:8px; }
+.home-card { display:grid; gap:2px; width:100%; padding:10px 12px; border:1px solid var(--line); border-radius:12px; background:var(--bg); font:var(--body); color:var(--fg); text-align:left; text-decoration:none; cursor:pointer; }
+.home-card:hover { background:var(--wash); }
+.home-card-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.home-card-meta { display:flex; flex-wrap:wrap; column-gap:12px; row-gap:2px; }
+.home-card-meta > span { white-space:nowrap; }
+.home-state::before { content:''; display:inline-block; width:7px; height:7px; margin-right:6px; border-radius:50%; background:var(--faint); vertical-align:1px; }
+.home-state[data-state='Working']::before { background:var(--green); box-shadow:0 0 0 1px var(--green-line); }
+.home-state[data-state='Done']::before { background:var(--fg); }
+.home-state[data-state='Stuck']::before { background:var(--warn); }
+.home-state[data-state='Out of money'] { color:var(--red); }
+.home-state[data-state='Out of money']::before { background:var(--red); }
+.home-card-start { grid-template-columns:minmax(0, 1fr) auto; align-items:center; gap:12px; border-style:dashed; }
+.home-dock { display:grid; gap:8px; padding:8px 16px calc(12px + env(safe-area-inset-bottom)); background:var(--bg); }
+.home-hints { display:grid; gap:6px; max-height:min(50vh, 360px); overflow-y:auto; }
+.home-bar { display:flex; align-items:flex-end; gap:8px; padding:6px 6px 6px 14px; border:1px solid var(--edge); border-radius:20px; background:var(--bg); }
+.home-bar:focus-within { border-color:var(--fg); }
+.home-bar textarea { flex:1; min-width:0; min-height:28px; margin:4px 0; padding:0; border:0; outline:0; resize:none; background:none; font:var(--body); color:var(--fg); }
+.home-send { flex:none; width:36px; height:36px; border:0; border-radius:50%; background:var(--high); color:var(--bg); font:var(--body); cursor:pointer; }
+.home-send:disabled { background:var(--grey-300); cursor:default; }
+.home .username { padding:12px; border:1px solid var(--line); border-radius:12px; }
+@media (min-width: 900px) {
+  .home-top { padding:16px 24px; }
+  .home-talk { padding:24px 24px 8px; }
+  .home-dock { padding:8px 24px 24px; }
+}

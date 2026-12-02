@@ -61,7 +61,7 @@ function useChannelKeys(items: readonly Summary[], current: string | undefined) 
   }, [])
 }
 
-function Mark() {
+export function Mark() {
   return (
     <svg aria-hidden="true" className="dock-mark" viewBox="8 7 16.3 18.5">
       <path
@@ -117,7 +117,7 @@ function Yours(props: { config: Config | undefined; onClose: () => void }) {
   )
 }
 
-function Account(props: { config: Config | undefined }) {
+export function Account(props: { config: Config | undefined }) {
   const wallet = useWallet()
   const [open, setOpen] = useState(false)
   const [signing, setSigning] = useState(false)

@@ -1,21 +1,30 @@
-import { useEffect, useState } from 'react'
-import type { Listing, Summary } from '../shared/Api.ts'
+import { type KeyboardEvent, lazy, type ReactNode, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { Config, Hall, Listing, Said, Summary } from '../shared/Api.ts'
+import * as Ask from '../shared/Ask.ts'
+import * as Mention from '../shared/Mention.ts'
 import type { Problem } from '../shared/ResearchBrief.ts'
 import * as Nickname from '../shared/Nickname.ts'
 import * as Status from '../shared/Status.ts'
 import type * as Tree from '../shared/Tree.ts'
 import * as Api from './api.ts'
-import { here } from './boot.ts'
+import { here, seeded } from './boot.ts'
 import { cash, doing, Faces } from './Branches.tsx'
 import { lead } from './Card.tsx'
 import { type Cell, Spiral } from './Field.tsx'
 import { ago } from './format.ts'
-import { useNow } from './hooks.ts'
-import { Inline } from './Markdown.tsx'
+import { message, useNow, usePoll, useVisible, useWallet } from './hooks.ts'
+import { Inline, Markdown } from './Markdown.tsx'
+import { code } from './pay.ts'
 import { open as openProblems, problems } from './research.ts'
+import { Avatar, tint } from './Room.tsx'
 import { href, Link } from './router.tsx'
+import { Account, Mark } from './Shell.tsx'
+import { SignIn } from './SignIn.tsx'
+import { Username } from './Username.tsx'
+import * as Wallet from './wallet.ts'
 import * as Wire from './wire.ts'
 import * as Limits from '../shared/Limits.ts'
+import './home.css'
 
 const filters = [
   ['open', 'All'],
@@ -195,6 +204,344 @@ export function Join() {
           </li>
         </ol>
       )}
+    </div>
+  )
+}
+
+type Mine =
+  | { at: number; client: string; state: 'sending'; text: string }
+  | { at: number; client: string; id: number; state: 'sent'; text: string }
+  | { at: number; client: string; error: string; naming: boolean; state: 'failed'; text: string }
+  | { at: number; client: string; state: 'local'; text: string }
+
+type Turn = { kind: 'mine'; mine: Mine } | { ask: Ask.Ask; at: number; client: string; kind: 'reply'; said: string; signedOut: boolean }
+
+type Heard = { mark: number | undefined; messages: readonly Said[]; names: Readonly<Record<string, string>> }
+
+type Opening = { at: 'closed' } | { ask: string; at: 'start' } | { at: 'sign-in' }
+
+const StartSheet = lazy(() => import('./New.tsx').then((module) => ({ default: module.StartSheet })))
+
+function merged(list: readonly Said[], more: readonly Said[]) {
+  if (!more.length) return list
+  const byId = new Map(list.map((item) => [item.id, item]))
+  for (const item of more) byId.set(item.id, item)
+  return [...byId.values()].sort((a, b) => a.id - b.id)
+}
+
+function useHall() {
+  const [heard, setHeard] = useState<Heard>(() => {
+    const seed = seeded<Hall>('general')
+    return { mark: seed ? (seed.messages.at(-1)?.id ?? 0) : undefined, messages: seed?.messages ?? [], names: seed?.names ?? {} }
+  })
+  const [wired, setWired] = useState(false)
+  const visible = useVisible()
+  const last = useRef(heard.messages.at(-1)?.id ?? 0)
+  useEffect(() => {
+    last.current = heard.messages.at(-1)?.id ?? 0
+  }, [heard.messages])
+  const load = useCallback(async () => {
+    const after = last.current
+    const read = await Api.general(after ? { after } : {}).catch(() => undefined)
+    if (!read) return
+    setHeard((current) => {
+      const messages = merged(after ? current.messages : [], read.messages)
+      return { mark: current.mark ?? messages.at(-1)?.id ?? 0, messages, names: { ...current.names, ...read.names } }
+    })
+  }, [])
+  useEffect(() => {
+    if (!seeded<Hall>('general')) void load()
+    return Api.hall((event) => {
+      if (event.type === 'open' || event.type === 'closed') setWired(event.type === 'open')
+      if (event.type === 'welcome') void load()
+      if (event.type === 'said') {
+        const author = event.message.author
+        setHeard((current) => ({ ...current, messages: merged(current.messages, [event.message]), names: author ? { ...current.names, [author]: event.name } : current.names }))
+      }
+    })
+  }, [load])
+  useEffect(() => {
+    if (wired || !visible) return
+    const timer = setInterval(() => void load(), Limits.Client.generalPollMs)
+    return () => clearInterval(timer)
+  }, [wired, visible, load])
+  const heardOwn = useCallback((message: Said, name: string) => {
+    setHeard((current) => ({ ...current, messages: merged(current.messages, [message]), names: message.author ? { ...current.names, [message.author]: name } : current.names }))
+  }, [])
+  return [heard, heardOwn] as const
+}
+
+function Bot(props: { children: ReactNode }) {
+  return (
+    <li className="home-msg" data-bot="true">
+      <span aria-hidden="true" className="avatar avatar-ai">✦</span>
+      <div className="home-col">
+        <p className="home-who"><b>Swarms</b></p>
+        {props.children}
+      </div>
+    </li>
+  )
+}
+
+function Person(props: { address: string; failed?: string | undefined; name: string; sending?: boolean; text: string }) {
+  return (
+    <li className="home-msg" data-sending={props.sending || undefined}>
+      <Avatar address={props.address} handle={props.name.replace(/^@/, '')} />
+      <div className="home-col">
+        <p className="home-who"><b style={{ color: tint(props.address) }}>{props.name}</b></p>
+        <div className="home-text"><Markdown compact text={props.text} /></div>
+        {props.failed && <p className="home-meta home-failed" role="alert">{props.failed}</p>}
+      </div>
+    </li>
+  )
+}
+
+function Found(props: { head: Tree.Headline | undefined; swarm: Summary }) {
+  const swarm = props.swarm
+  const [detail] = usePoll(() => Api.swarm(swarm.id, false), null, swarm.id)
+  const counts = detail.data?.board?.counts
+  const state = Ask.state(swarm, props.head)
+  const tally = props.head ? Ask.tally(props.head.proven, props.head.deadEnds) : counts ? Ask.tally(counts.done, counts.dead) : undefined
+  return (
+    <Link className="home-card" to={Nickname.path(swarm)}>
+      <Inline className="home-card-name" text={swarm.title} />
+      <span className="home-meta home-card-meta">
+        <span className="home-state" data-state={state}>{state}</span>
+        {state !== 'Out of money' && <span>{Status.money(swarm)}</span>}
+        {tally && <span>{tally}</span>}
+      </span>
+    </Link>
+  )
+}
+
+function Ideas(props: { ideas: readonly Problem[]; onStart: (ask: string) => void }) {
+  return (
+    <div className="home-chips">
+      {props.ideas.map((idea) => (
+        <button className="home-chip" key={idea.id} onClick={() => props.onStart(idea.title)} type="button">
+          {idea.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+function quoted(text: string) {
+  const line = text.trim().replace(/\s+/g, ' ')
+  return line.length > Limits.WebHome.quoteChars ? line.slice(0, Limits.WebHome.quoteChars).trimEnd() + '…' : line
+}
+
+function Reply(props: { ask: Ask.Ask; listing: Listing | undefined; onSignIn: () => void; onStart: (ask: string) => void; said: string; signedOut: boolean }) {
+  const heads = props.listing?.heads ?? {}
+  const topic = props.ask.kind === 'ideas' ? props.ask.topic : props.said
+  const found = Ask.matches(props.listing, topic)
+  return (
+    <Bot>
+      {props.ask.kind === 'ideas' ? (
+        <>
+          {props.ask.topic && <p className="home-text">{found.length ? 'Already working on this:' : 'No swarm is on this yet.'}</p>}
+          {found.length > 0 && <div className="home-cards">{found.map((swarm) => <Found head={heads[swarm.id]} key={swarm.id} swarm={swarm} />)}</div>}
+          <p className="home-text">{found.length || props.ask.topic ? 'Ideas for a new swarm:' : 'Some ideas for a new swarm:'}</p>
+          <Ideas ideas={Ask.ideas(props.listing, props.ask.topic)} onStart={props.onStart} />
+        </>
+      ) : (
+        <>
+          <p className="home-text">{found.length ? 'Already working on this:' : 'No swarm is on this yet.'}</p>
+          {found.length > 0 && <div className="home-cards">{found.map((swarm) => <Found head={heads[swarm.id]} key={swarm.id} swarm={swarm} />)}</div>}
+          <div className="home-chips">
+            <button className="home-chip" data-start="true" onClick={() => props.onStart(props.said)} type="button">
+              Start a swarm for “{quoted(props.said)}”
+            </button>
+          </div>
+        </>
+      )}
+      {props.signedOut && (
+        <p className="home-meta">
+          Only you see this.{' '}
+          <button className="home-link" onClick={props.onSignIn} type="button">
+            Sign in
+          </button>{' '}
+          to talk to the room.
+        </p>
+      )}
+    </Bot>
+  )
+}
+
+function Hints(props: { listing: Listing | undefined; onSend: () => void; onStart: (ask: string) => void; text: string }) {
+  const ask = Ask.parse(props.text)
+  const found = Ask.matches(props.listing, ask.kind === 'ideas' ? ask.topic : props.text)
+  const heads = props.listing?.heads ?? {}
+  return (
+    <div aria-label="Swarms that match" className="home-hints" role="region">
+      {found.map((swarm) => <Found head={heads[swarm.id]} key={swarm.id} swarm={swarm} />)}
+      {ask.kind === 'ideas' ? (
+        <button className="home-card home-card-start" onClick={props.onSend} type="button">
+          <span className="home-card-name">Get swarm ideas{ask.topic ? ' for “' + quoted(ask.topic) + '”' : ''}</span>
+          <span aria-hidden="true" className="home-meta">↵</span>
+        </button>
+      ) : (
+        <button className="home-card home-card-start" onClick={() => props.onStart(props.text.trim())} type="button">
+          <span className="home-card-name">Start a swarm for “{quoted(props.text)}”</span>
+          <span className="home-meta">$1+</span>
+        </button>
+      )}
+    </div>
+  )
+}
+
+export function Home(props: { config: Config | undefined }) {
+  const list = Wire.useSwarms()
+  const wallet = useWallet()
+  const [heard, heardOwn] = useHall()
+  const [turns, setTurns] = useState<readonly Turn[]>([])
+  const [text, setText] = useState('')
+  const [opening, setOpening] = useState<Opening>({ at: 'closed' })
+  const count = useRef(0)
+  const area = useRef<HTMLTextAreaElement>(null)
+  const scroller = useRef<HTMLOListElement>(null)
+  const stick = useRef(true)
+  const listing = list.data
+
+  useLayoutEffect(() => {
+    const element = area.current
+    if (!element) return
+    element.style.height = 'auto'
+    element.style.height = String(Math.min(element.scrollHeight, Limits.Web.composeMostPx)) + 'px'
+  }, [text])
+
+  const mark = heard.mark ?? 0
+  const before = heard.messages.filter((message) => message.id <= mark)
+  const owned = new Set(turns.flatMap((turn) => (turn.kind === 'mine' && turn.mine.state === 'sent' ? [turn.mine.id] : [])))
+  const pending = new Set(turns.flatMap((turn) => (turn.kind === 'mine' && turn.mine.state === 'sending' ? [turn.mine.text] : [])))
+  const me = wallet.address ?? ''
+  const later = heard.messages.filter((message) => message.id > mark && !owned.has(message.id) && !(message.author?.toLowerCase() === me.toLowerCase() && pending.has(message.text)))
+  const timeline = [...later.map((message) => ({ at: message.at, message })), ...turns.map((turn) => ({ at: turn.kind === 'mine' ? turn.mine.at : turn.at, turn }))].sort((a, b) => a.at - b.at)
+  const bottom = String(heard.messages.at(-1)?.id ?? 0) + ':' + String(turns.length) + ':' + String(!!listing)
+
+  useLayoutEffect(() => {
+    const element = scroller.current
+    if (element && stick.current) element.scrollTop = element.scrollHeight
+  }, [bottom, text.trim().length > 0])
+
+  const myName = wallet.account?.name ? '@' + wallet.account.name : Mention.short(me || '0x0000000000000000000000000000000000000000')
+  const nameOf = (address: string) => {
+    const name = heard.names[address] ?? heard.names[address.toLowerCase()]
+    return name ? '@' + name : Mention.short(address)
+  }
+
+  const change = (client: string, next: (mine: Mine) => Mine) =>
+    setTurns((current) => current.map((turn) => (turn.kind === 'mine' && turn.mine.client === client ? { kind: 'mine', mine: next(turn.mine) } : turn)))
+
+  const send = () => {
+    const body = text.trim()
+    if (!body) return
+    const ask = Ask.parse(body)
+    const signedIn = !!wallet.session
+    const at = Date.now()
+    count.current += 1
+    const client = String(at) + ':' + String(count.current)
+    const answers = ask.kind === 'ideas' || !signedIn || !body.startsWith('@')
+    stick.current = true
+    setText('')
+    setTurns((current) => [
+      ...current,
+      { kind: 'mine', mine: signedIn ? { at, client, state: 'sending', text: body } : { at, client, state: 'local', text: body } },
+      ...(answers ? [{ ask, at: at + 1, client: client + ':reply', kind: 'reply' as const, said: body, signedOut: !signedIn }] : []),
+    ])
+    if (!signedIn) return
+    Api.shout(body).then(
+      (posted) => {
+        heardOwn(posted.message, posted.name)
+        change(client, (mine) => ({ at: mine.at, client, id: posted.message.id, state: 'sent', text: mine.text }))
+      },
+      (error: unknown) => {
+        const naming = code(error) === 'username_required'
+        if (naming) void Wallet.identify()
+        change(client, (mine) => ({ at: mine.at, client, error: naming ? 'Pick a username to talk to the room.' : message(error), naming, state: 'failed', text: mine.text }))
+      },
+    )
+  }
+
+  const keys = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && !matchMedia('(pointer: coarse)').matches) {
+      event.preventDefault()
+      send()
+    }
+  }
+
+  const start = (ask: string) => setOpening({ ask, at: 'start' })
+  const signIn = () => setOpening({ at: 'sign-in' })
+  const naming = !!wallet.account && !wallet.account.name && turns.some((turn) => turn.kind === 'mine' && turn.mine.state === 'failed' && turn.mine.naming)
+  const typed = text.trim()
+
+  return (
+    <div className="home">
+      <header className="home-top">
+        <Link className="home-brand" label="Swarms" to="/">
+          <Mark />
+          <span aria-hidden="true">Swarms</span>
+        </Link>
+        <Account config={props.config} />
+      </header>
+      <ol
+        aria-label="Messages"
+        aria-live="polite"
+        className="home-talk"
+        onScroll={(event) => {
+          const element = event.currentTarget
+          stick.current = element.scrollHeight - element.scrollTop - element.clientHeight < Limits.WebHome.stickPx
+        }}
+        ref={scroller}
+      >
+        {before.map((said) => <Person address={said.author ?? ''} key={said.id} name={nameOf(said.author ?? '')} text={said.text} />)}
+        <Bot>
+          <p className="home-text">Say what you want solved, and a swarm of AI agents works on it in the open, from $1. Or ask me for ideas.</p>
+          <Ideas ideas={Ask.ideas(listing, '')} onStart={start} />
+          <p className="home-meta" data-ready={!!listing || undefined}>{listing ? Ask.totals(listing) : ' '}</p>
+        </Bot>
+        {timeline.map((item) =>
+          'message' in item ? (
+            <Person address={item.message.author ?? ''} key={item.message.id} name={nameOf(item.message.author ?? '')} text={item.message.text} />
+          ) : item.turn.kind === 'mine' ? (
+            <Person
+              address={me || 'you'}
+              failed={item.turn.mine.state === 'failed' ? item.turn.mine.error : undefined}
+              key={item.turn.mine.client}
+              name={me ? myName : 'You'}
+              sending={item.turn.mine.state === 'sending'}
+              text={item.turn.mine.text}
+            />
+          ) : (
+            <Reply ask={item.turn.ask} key={item.turn.client} listing={listing} onSignIn={signIn} onStart={start} said={item.turn.said} signedOut={item.turn.signedOut && !wallet.session} />
+          ),
+        )}
+      </ol>
+      <footer className="home-dock">
+        {typed && <Hints listing={listing} onSend={send} onStart={start} text={text} />}
+        {naming && <Username why="Pick a username to talk to the room." />}
+        <div className="home-bar">
+          <textarea
+            aria-label="What do you want solved?"
+            enterKeyHint="send"
+            onChange={(event) => setText(event.target.value)}
+            onKeyDown={keys}
+            placeholder="What do you want solved?"
+            ref={area}
+            rows={1}
+            value={text}
+          />
+          <button aria-label="Send" className="home-send" disabled={!typed} onClick={send} type="button">
+            ↑
+          </button>
+        </div>
+      </footer>
+      {opening.at === 'start' && (
+        <Suspense fallback={null}>
+          <StartSheet ask={opening.ask} config={props.config} onClose={() => setOpening({ at: 'closed' })} />
+        </Suspense>
+      )}
+      {opening.at === 'sign-in' && <SignIn config={props.config} onClose={() => setOpening({ at: 'closed' })} />}
     </div>
   )
 }

@@ -22,7 +22,8 @@ const templates = { antigravity: 'antigravity', claude: 'frontier-anthropic', co
 
 const order: readonly Plan[] = ['claude', 'codex', 'antigravity']
 
-function starter(name: string | undefined) {
+function starter(name: string | undefined, ask: string | undefined) {
+  if (ask !== undefined) return problems.find((problem) => problem.title === ask)
   const asked = name ?? here().searchParams.get('q')
   return asked === null ? undefined : problems.find((problem) => problem.id === asked)
 }
@@ -67,11 +68,11 @@ function landing(name: string | undefined) {
   }
 }
 
-export function StartSheet(props: { config: Config | undefined; name?: string | undefined; onClose: () => void }) {
+export function StartSheet(props: { ask?: string | undefined; config: Config | undefined; name?: string | undefined; onClose: () => void }) {
   const list = Wire.useSwarms()
   const [create] = useState(() => launcher(made))
-  const [picked, setPicked] = useState<Problem | undefined>(() => starter(props.name))
-  const [question, setQuestion] = useState(() => picked?.title ?? (props.name ? Nickname.topic(props.name) : (here().searchParams.get('q') ?? '')))
+  const [picked, setPicked] = useState<Problem | undefined>(() => starter(props.name, props.ask))
+  const [question, setQuestion] = useState(() => picked?.title ?? props.ask ?? (props.name ? Nickname.topic(props.name) : (here().searchParams.get('q') ?? '')))
   const [note, setNote] = useState('')
   const drafted = picked && picked.title === question ? { goal: picked.goal, title: picked.title } : brief(question)
   const busy = Pay.busy(Pay.useFlow('start'))
