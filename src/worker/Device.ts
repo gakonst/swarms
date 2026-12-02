@@ -17,7 +17,14 @@ export const interval = Limits.Device.interval
 
 const letters = 'BCDFGHJKLMNPQRSTVWXZ'
 
-export type Started = { device_code: string; expires_in: number; interval: number; user_code: string; verification_uri: string; verification_uri_complete: string }
+export type Started = {
+  device_code: string
+  expires_in: number
+  interval: number
+  user_code: string
+  verification_uri: string
+  verification_uri_complete: string
+}
 
 export type Polled = { status: 'pending' } | { address: string; status: 'approved'; token: string }
 
@@ -49,6 +56,12 @@ async function read(env: Cloudflare.Env, key: string): Promise<Machine.Code> {
 
 const expired = (): Problem.Result<never> => Problem.fail(Limits.Http.gone, 'gone', 'This sign-in code expired or was already used. Run swarms login again.')
 
+const approvedAlready = (): Problem.Result<never> => Problem.fail(Limits.Http.conflict, 'conflict', 'This code is already approved. Return to your terminal.')
+
+function refused(refusal: Machine.Refusal): Problem.Result<never> {
+  return refusal === 'approved' ? approvedAlready() : expired()
+}
+
 export async function start(env: Cloudflare.Env, url: string): Promise<Problem.Result<Started>> {
   const [made, shown] = [device(), user()]
   const now = Date.now()
@@ -60,7 +73,14 @@ export async function start(env: Cloudflare.Env, url: string): Promise<Problem.R
     put.bind(`cli:user:${shown}`, JSON.stringify(Machine.storePointer(made)), code.until),
   ])
   const site = Site.url(env, url)
-  return Problem.ok({ device_code: made, expires_in: lifeSeconds, interval, user_code: shown, verification_uri: site + page, verification_uri_complete: `${site}${page}?code=${shown}` })
+  return Problem.ok({
+    device_code: made,
+    expires_in: lifeSeconds,
+    interval,
+    user_code: shown,
+    verification_uri: site + page,
+    verification_uri_complete: `${site}${page}?code=${shown}`,
+  })
 }
 
 export async function poll(env: Cloudflare.Env, input: Record<string, unknown>): Promise<Problem.Result<Polled>> {
@@ -77,7 +97,11 @@ export async function poll(env: Cloudflare.Env, input: Record<string, unknown>):
   return Problem.ok({ address: taken.address, status: 'approved', token: taken.token })
 }
 
-export async function approve(env: Cloudflare.Env, input: Record<string, unknown>, request: Request): Promise<Problem.Result<{ address: string; approved: true }>> {
+export async function approve(
+  env: Cloudflare.Env,
+  input: Record<string, unknown>,
+  request: Request,
+): Promise<Problem.Result<{ address: string; approved: true }>> {
   const parsed = approving.safeParse(input)
   if (!parsed.success) return Problem.invalid(parsed.error)
   const token = Sessions.bearer(request)
@@ -85,12 +109,20 @@ export async function approve(env: Cloudflare.Env, input: Record<string, unknown
   if (!token || !address) return Problem.fail(Limits.Http.unauthorized, 'unauthorized', 'Sign in with Tempo ID on this page, then approve the code again.')
   const shown = normal(parsed.data.code)
   if (!shown) return Problem.fail(Limits.Http.invalid, 'invalid_request', 'The code is 8 letters, such as BCDF-GHJK, as swarms login shows it.')
-  const pointed = Machine.point(await db(env).prepare('delete from sessions where key = ? and expires_at > ? returning value').bind(`cli:user:${shown}`, Date.now()).first<{ value: string }>())
+  const pointed = Machine.point(
+    await db(env).prepare('select value from sessions where key = ? and expires_at > ?').bind(`cli:user:${shown}`, Date.now()).first<{ value: string }>(),
+  )
   if (!pointed) return expired()
   const key = `cli:device:${pointed.device}`
-  const approved = Machine.step(await read(env, key), { address, now: Date.now(), token, type: 'approve' })
-  if (!approved.ok || approved.next.at !== 'approved') return expired()
-  const updated = await db(env).prepare('update sessions set value = ? where key = ? and expires_at > ?').bind(JSON.stringify(Machine.store(approved.next)), key, Date.now()).run()
-  if (!updated.meta.changes) return expired()
-  return Problem.ok({ address, approved: true })
+  const event = { address, now: Date.now(), token, type: 'approve' } as const
+  const approved = Machine.step(await read(env, key), event)
+  if (!approved.ok) return refused(approved.refusal)
+  assert(approved.next.at === 'approved', 'an approve step answers an approved code', approved.next.at)
+  const updated = await db(env)
+    .prepare("update sessions set value = ? where key = ? and expires_at > ? and json_extract(value, '$.token') is null")
+    .bind(JSON.stringify(Machine.store(approved.next)), key, Date.now())
+    .run()
+  if (updated.meta.changes) return Problem.ok({ address, approved: true })
+  const again = Machine.step(await read(env, key), { ...event, now: Date.now() })
+  return refused(again.ok ? 'expired' : again.refusal)
 }

@@ -95,7 +95,6 @@ src/worker/Branching.ts 1 pre-existing hand formatting
 src/worker/Cards.ts 1 pre-existing hand formatting
 src/worker/Chat.ts 1 pre-existing hand formatting
 src/worker/Code.ts 1 pre-existing hand formatting
-src/worker/Device.ts 1 pre-existing hand formatting
 src/worker/Edge.ts 1 pre-existing hand formatting
 src/worker/Feed.ts 1 pre-existing hand formatting
 src/worker/Feedback.ts 1 pre-existing hand formatting
@@ -137,7 +136,6 @@ src/worker/Words.ts 1 pre-existing hand formatting
 src/worker/Work.ts 1 pre-existing hand formatting
 src/worker/XFrames.ts 1 pre-existing hand formatting
 src/worker/machines/Cursor.ts 1 pre-existing hand formatting
-src/worker/machines/DeviceCode.ts 1 pre-existing hand formatting
 src/worker/machines/Grant.ts 1 pre-existing hand formatting
 src/worker/machines/Hand.ts 1 pre-existing hand formatting
 src/worker/machines/Lease.ts 1 pre-existing hand formatting

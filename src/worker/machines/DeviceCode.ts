@@ -10,7 +10,7 @@ export type Code = Live | { address: string; at: 'taken'; token: string } | { at
 
 export type Event = { address: string; now: number; token: string; type: 'approve' } | { now: number; type: 'poll' } | { now: number; type: 'take' }
 
-export type Refusal = 'expired' | 'unapproved'
+export type Refusal = 'approved' | 'expired' | 'unapproved'
 
 export type Step = { next: Code; ok: true } | { ok: false; refusal: Refusal }
 
@@ -60,7 +60,9 @@ export function parse(row: Row | null, now: number): Code {
   const data = held(row.value)
   if (!data) return { at: 'expired' }
   const { address, token, user } = data
-  return address !== undefined && token !== undefined ? { address, at: 'approved', token, until: row.expires_at, user } : { at: 'pending', until: row.expires_at, user }
+  return address !== undefined && token !== undefined
+    ? { address, at: 'approved', token, until: row.expires_at, user }
+    : { at: 'pending', until: row.expires_at, user }
 }
 
 export function taken(row: { value: string } | null): Code {
@@ -116,6 +118,7 @@ export function step(state: Code, event: Event): Step {
   const code = live(state, event.now)
   switch (event.type) {
     case 'approve':
+      if (code.at === 'approved') return { ok: false, refusal: 'approved' }
       if (code.at !== 'pending') return { ok: false, refusal: 'expired' }
       assert(event.token.length > 0 && event.address.length > 0, 'approving needs a token and an address', event)
       return { next: { address: event.address, at: 'approved', token: event.token, until: code.until, user: code.user }, ok: true }
