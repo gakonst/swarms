@@ -1,5 +1,6 @@
 import type { Chatter, Heard, Lobby, Part } from '../shared/Api.ts'
 import type * as Tree from '../shared/Tree.ts'
+import { z } from 'zod'
 import * as Limits from '../shared/Limits.ts'
 
 export type Signal = Chatter | Heard | Lobby | { type: 'closed' }
@@ -31,6 +32,37 @@ const newest = '999999999999999'
 const funding = new Set<Tree.Delta['event']>(['ended', 'funded', 'moved', 'started', 'steered'])
 
 const proving = new Set<Tree.Delta['event']>(['checking', 'ended', 'proven'])
+
+const said = z.object({ message: z.object({ id: z.number() }).loose(), name: z.string().optional(), type: z.literal('said') }).loose()
+
+const wire = z.discriminatedUnion('type', [
+  said,
+  z.object({ id: z.number(), reactions: z.array(z.unknown()), type: z.literal('reacted') }).loose(),
+  z.object({ id: z.number(), replies: z.unknown(), type: z.literal('replies') }).loose(),
+  z.object({ online: z.array(z.string()), type: z.literal('presence'), watching: z.number() }).loose(),
+  z.object({ address: z.string(), type: z.literal('typing') }).loose(),
+  z.object({ type: z.literal('welcome') }).loose(),
+  z.object({ type: z.literal('pulse') }).loose(),
+  z.object({ parts: z.array(z.string()), type: z.literal('changed') }).loose(),
+  z.object({ artifacts: z.array(z.unknown()), type: z.literal('artifacts') }).loose(),
+  z.object({ roster: z.object({}).loose(), type: z.literal('roster') }).loose(),
+  z.object({ delta: z.object({ event: z.string(), node: z.object({ id: z.string() }).loose(), seq: z.number() }).loose(), type: z.literal('delta') }).loose(),
+  z.object({ entry: z.object({ seq: z.number() }).loose(), type: z.literal('entry') }).loose(),
+  z.object({ swarm: z.object({}).loose(), type: z.literal('swarm') }).loose(),
+])
+
+export function received(text: string): Signal | undefined {
+  let raw: unknown
+  try {
+    raw = JSON.parse(text)
+  } catch {
+    return undefined
+  }
+  const parsed = wire.safeParse(raw)
+  return parsed.success ? (parsed.data as Signal) : undefined
+}
+
+const lobbied = /^(config|health|me|me\/ai|problems|search|(names|riders)\/[^/]+)$/
 
 export function wanted(accept: string | undefined) {
   return (accept ?? '').includes('text/event-stream')
@@ -90,7 +122,7 @@ function swarmTopic(swarm: string, rest: string[], search: URLSearchParams): Top
   const scope: Scope = { kind: 'swarm', swarm }
   const [head, nid, tail, more] = rest
   if (head === undefined) return { events: ['snapshot'], name: 'swarm', scope, stirs: anything }
-  if (head === 'live' || head === 'wait' || rest.includes('export') || rest.includes('live')) return undefined
+  if (rest.includes('export') || rest.includes('live')) return undefined
   if (head === 'chat' && nid === undefined)
     return {
       events: ['snapshot', 'said'],
@@ -132,17 +164,38 @@ function swarmTopic(swarm: string, rest: string[], search: URLSearchParams): Top
       },
     }
   }
-  const document = (name: string, stirs: (signal: Signal) => boolean, gap?: number): Topic => ({ events: ['snapshot'], ...(gap === undefined ? {} : { gap }), name, scope, stirs })
-  if (head === 'proofs') return document('proofs', (signal) => proving.has(delta(signal)?.event ?? 'doing'))
-  if (head === 'progress') return document('progress', (signal) => signal.type === 'pulse' || changed(signal, 'detail') || stored(signal))
-  if (head === 'ledger' || head === 'backers') return document(head, money)
-  if (head === 'artifacts') return document('artifacts', (signal) => signal.type === 'artifacts' || changed(signal, 'artifacts', 'detail'))
-  if (head === 'team') return document('team', (signal) => signal.type === 'roster' || changed(signal, 'members'))
-  if (head === 'branches') return document('branches', (signal) => signal.type === 'pulse' || changed(signal, 'branches'))
-  if (head === 'hands') return document('hands', (signal) => changed(signal, 'hands'))
-  if (head === 'code') return document('code', (signal) => changed(signal, 'code'))
-  if (head === 'machines') return document('machines', (signal) => signal.type === 'pulse' || signal.type === 'entry' || changed(signal, 'hands'), Limits.Watch.gapMs)
-  return document(head, anything)
+  if (head === 'machines') return { events: ['snapshot'], gap: Limits.Watch.gapMs, name: 'machines', scope, stirs: (signal) => signal.type === 'pulse' || signal.type === 'entry' || changed(signal, 'hands') }
+  if (head === 'chat' && nid !== undefined && /^\d+$/.test(nid) && tail === undefined) return { events: ['snapshot'], name: 'chat', scope, stirs: anything }
+  const stirs = nid === undefined ? documents(head) : undefined
+  return stirs && { events: ['snapshot'], name: head, scope, stirs }
+}
+
+function documents(head: string): ((signal: Signal) => boolean) | undefined {
+  switch (head) {
+    case 'proofs':
+      return (signal) => proving.has(delta(signal)?.event ?? 'doing')
+    case 'progress':
+      return (signal) => signal.type === 'pulse' || changed(signal, 'detail') || stored(signal)
+    case 'ledger':
+    case 'backers':
+      return money
+    case 'artifacts':
+      return (signal) => signal.type === 'artifacts' || changed(signal, 'artifacts', 'detail')
+    case 'team':
+      return (signal) => signal.type === 'roster' || changed(signal, 'members')
+    case 'branches':
+      return (signal) => signal.type === 'pulse' || changed(signal, 'branches')
+    case 'hands':
+      return (signal) => changed(signal, 'hands')
+    case 'code':
+      return (signal) => changed(signal, 'code')
+    case 'answer':
+    case 'updates':
+    case 'search':
+      return anything
+    default:
+      return undefined
+  }
 }
 
 export function topic(path: string, search: URLSearchParams = new URLSearchParams()): Topic | undefined {
@@ -167,7 +220,7 @@ export function topic(path: string, search: URLSearchParams = new URLSearchParam
       scope: { kind: 'hall' },
       stirs: () => false,
     }
-  if (first === undefined || first === 'hooks' || first === 'auth' || first === 'feedback' || (first === 'general' && second === 'chat')) return undefined
+  if (first === undefined || !lobbied.test(parts.slice(1).join('/'))) return undefined
   return { events: ['snapshot'], gap: Limits.Watch.gapMs, name: first, scope: { kind: 'lobby' }, stirs: (signal) => signal.type === 'swarm' }
 }
 
@@ -325,9 +378,8 @@ export function tap(response: Response, on: (signal: Signal) => void): Tap | Res
   socket.addEventListener('message', (event) => {
     clearTimeout(quiet)
     if (typeof event.data !== 'string' || event.data === 'pong') return
-    try {
-      on(JSON.parse(event.data) as Signal)
-    } catch {}
+    const signal = received(event.data)
+    if (signal) on(signal)
   })
   socket.addEventListener('close', lost)
   socket.addEventListener('error', lost)
