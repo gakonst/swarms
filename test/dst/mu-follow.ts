@@ -1,5 +1,6 @@
 import { registerHooks } from 'node:module'
 import type * as FollowModule from '../../src/worker/Follow.ts'
+import type * as LeadModule from '../../src/worker/machines/Lead.ts'
 import { applied, load, mutant } from './mh-kit.ts'
 import { checker, recorder, rng, type Checker, type Outcome } from './mi.ts'
 
@@ -19,6 +20,7 @@ async function follow(seed: string): Promise<Outcome> {
   })
 
   const Follow = await load<typeof FollowModule>('src/worker/Follow.ts')
+  const Lead = await load<typeof LeadModule>('src/worker/machines/Lead.ts')
 
   const self = { kv: { get: () => undefined } } as never
 
@@ -33,6 +35,71 @@ async function follow(seed: string): Promise<Outcome> {
 
   applied()
   const dstCases: [string, (t: { after: (fn: () => unknown) => void }) => Promise<void> | void][] = [
+    [
+      "a retired agent's cursor or brief never lands on the agent that replaced it",
+      async (_t) => {
+        const kept = new Map<string, unknown>()
+        const kv = {
+          delete: (key: string) => kept.delete(key),
+          get: (key: string) => kept.get(key),
+          put: (key: string, value: unknown) => kept.set(key, value),
+        }
+        Lead.made(kv as never, { at: 1, briefed: false, cursor: 0, id: 'agt_old', instructed: true, url: 'backers' })
+        a.equal(Lead.patch(kv as never, 'agt_old', { cursor: 40 })?.cursor, 40)
+        a.ok(Lead.retire(kv as never, 'agt_old'))
+        a.equal(Lead.patch(kv as never, 'agt_old', { briefed: true }), undefined)
+        a.equal(kept.has('agent'), false)
+        Lead.made(kv as never, { at: 2, briefed: false, cursor: 0, id: 'agt_new', instructed: true, url: 'backers' })
+        a.equal(Lead.patch(kv as never, 'agt_old', { briefed: true, cursor: 90 }), undefined)
+        a.equal(Lead.retire(kv as never, 'agt_old'), false)
+        const now = Lead.read(kv as never)
+        a.deepEqual([now?.id, now?.cursor, now?.briefed], ['agt_new', 0, false])
+      },
+    ],
+    [
+      'the agent is told to move off Modal only once the gateway took the message, and only once per refusal',
+      async (_t) => {
+        const kept = new Map<string, unknown>()
+        kept.set('provider', { count: 1, gpu: false, message: 'spend limit reached', provider: 'modal', spent: true, tool: 'compute_create' })
+        let status = 401
+        let prompts = 0
+        const logged: string[] = []
+        const object = {
+          env: {
+            GATEWAY: {
+              fetch: async () => {
+                prompts += 1
+                return status === 200 ? Response.json({ request_id: 'agt_1:4', status: 'queued' }) : new Response('{"detail":"no"}', { status })
+              },
+            },
+            GATEWAY_URL: 'https://gateway.test',
+            SWARMS_GATEWAY_KEY: 'test',
+          },
+          kv: { delete: (key: string) => kept.delete(key), get: (key: string) => kept.get(key), put: (key: string, value: unknown) => kept.set(key, value) },
+          log: (_kind: string, text: string) => logged.push(text),
+        }
+        const row = { id: 'abc123abc123' } as never
+        const agent = { briefed: true, cursor: 0, id: 'agt_1', url: 'backers' }
+        const run = { from: 0, n: 3, since: 1, started: 1, state: 'working', turn: 'agt_1:3' } as const
+        await Follow.reroute(object as never, row, agent, run)
+        a.ok(prompts > 0)
+        a.deepEqual([kept.has('rerouted'), logged.length], [false, 0])
+        status = 200
+        await Follow.reroute(object as never, row, agent, run)
+        a.deepEqual([kept.has('rerouted'), logged.length], [true, 1])
+        const sent = prompts
+        await Follow.reroute(object as never, row, agent, run)
+        a.deepEqual([prompts, logged.length], [sent, 1])
+      },
+    ],
+    [
+      'a malformed stream frame is skipped instead of failing the step',
+      async (_t) => {
+        a.equal(Follow.parsed('{"seq": 3'), undefined)
+        a.equal(Follow.parsed('[1]'), undefined)
+        a.deepEqual(Follow.parsed('{"seq":3}'), { seq: 3 })
+      },
+    ],
     [
       'a subagent thinking or tool input stream resent from an offset after a reconnect shows its text once',
       async (_t) => {
@@ -201,6 +268,20 @@ export const canaries: { flip: () => () => void; invariant: string; name: string
     ),
     invariant: 'thinking that arrives only as live frames is kept by offset and taken as one thought when its model call ends',
     name: 'follow.follow',
+    scenario: 'follow',
+    seeds: ['1', '2', '3'],
+  },
+  {
+    flip: mutant('follow.lead.same', 'src/worker/machines/Lead.ts', 'if (!now || now.id !== id) return undefined', 'if (!now) return undefined'),
+    invariant: "a retired agent's cursor or brief never lands on the agent that replaced it",
+    name: 'follow.lead.same',
+    scenario: 'follow',
+    seeds: ['1', '2', '3'],
+  },
+  {
+    flip: mutant('follow.told', 'src/worker/Follow.ts', 'if (!told.ok) return', 'if (told.ok === undefined) return'),
+    invariant: 'the agent is told to move off Modal only once the gateway took the message, and only once per refusal',
+    name: 'follow.told',
     scenario: 'follow',
     seeds: ['1', '2', '3'],
   },

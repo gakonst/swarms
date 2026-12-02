@@ -23,6 +23,7 @@ import * as Relay from './Relay.ts'
 import * as Clock from './Clock.ts'
 import * as Money from './Money.ts'
 import * as Cursor from './machines/Cursor.ts'
+import * as Leader from './machines/Lead.ts'
 import * as Provider from './Provider.ts'
 import type { Lead, Swarm, Turning } from './Swarm.ts'
 import * as Limits from '../shared/Limits.ts'
@@ -104,14 +105,14 @@ export async function follow(self: Swarm, row: Store.Row, run: Turning) {
       const page = Cursor.fresh(read.value.events, cursor)
       for (const event of page.events) ended = digest(self, event, run.turn) || ended
       const next = Math.max(page.cursor, read.value.next_cursor)
-      if (next !== cursor) self.kv.put('agent', { ...(self.agent() ?? agent), cursor: next })
+      if (next !== cursor && !Leader.patch(self.kv, agent.id, { cursor: next })) break
       cursor = next
       await Turns.progressed(self)
       if (!read.value.has_more) break
     }
   }
 
-  if (!ended) await rerouted(self, row, agent, run)
+  if (!ended) await reroute(self, row, agent, run)
   const short = ended ? undefined : starved(self)
   if (short) {
     await Gateway.cancel(self.env, row.id, agent.id, run.turn).catch(() => undefined)
@@ -182,7 +183,8 @@ export async function listen(self: Swarm, row: Store.Row, agent: Lead, run: Turn
       for (const block of blocks) {
         const found = frame(block)
         if (!found) continue
-        const event = JSON.parse(found.data) as Gateway.Event
+        const event = parsed(found.data)
+        if (!event) continue
         if (!found.live && Cursor.fresh([event], cursor).events.length === 0) continue
         if (found.live) {
           for (const delta of deltas(self, event, agent.id)) {
@@ -194,7 +196,12 @@ export async function listen(self: Swarm, row: Store.Row, agent: Lead, run: Turn
         ended = digest(self, event, run.turn) || ended
         cursor = Math.max(cursor, event.seq)
       }
-      if (cursor !== (self.agent() ?? agent).cursor) self.kv.put('agent', { ...(self.agent() ?? agent), cursor })
+      const kept = Leader.read(self.kv)
+      if (kept?.id !== agent.id) {
+        stop.abort()
+        return { ended }
+      }
+      if (cursor !== kept.cursor) Leader.patch(self.kv, agent.id, { cursor })
       await Turns.progressed(self)
       if (ended || Date.now() >= closing) stop.abort()
     }
@@ -202,6 +209,21 @@ export async function listen(self: Swarm, row: Store.Row, agent: Lead, run: Turn
     clearTimeout(timer)
     if (self.window?.stop === stop) self.window = undefined
   }
+}
+
+function json(data: string): unknown {
+  try {
+    return JSON.parse(data)
+  } catch {
+    return undefined
+  }
+}
+
+export function parsed(data: string): Gateway.Event | undefined {
+  const event = json(data)
+  if (typeof event === 'object' && event !== null && !Array.isArray(event)) return event as Gateway.Event
+  console.warn(JSON.stringify({ skipped: clip(data, Limits.Follow.messageChars) }))
+  return undefined
 }
 
 export function deltas(self: Swarm, event: Gateway.Event, agent: string): Live[] {
@@ -383,14 +405,15 @@ export function provided(self: Swarm, who: string | null, type: string | undefin
   else if (!failed && held !== undefined) self.kv.delete('provider')
 }
 
-async function rerouted(self: Swarm, row: Store.Row, agent: Lead, run: Turning) {
+export async function reroute(self: Swarm, row: Store.Row, agent: Lead, run: Turning) {
   const held = self.kv.get<Provider.Seen>('provider')
   if (!held || !Provider.avoidable(held)) return
   const key = run.turn + ':' + held.message
   if (self.kv.get<string>('rerouted') === key) return
+  const told = await Gateway.prompt(self.env, row.id, agent.id, { prompt: Provider.reroute(held), steer: true })
+  if (!told.ok) return
   self.kv.put('rerouted', key)
   self.log('status', 'Modal refused a machine, so the swarm told the agent to use E2B and keeps working.', held.message)
-  await Gateway.prompt(self.env, row.id, agent.id, { prompt: Provider.reroute(held), steer: true })
 }
 
 export function starved(self: Swarm) {

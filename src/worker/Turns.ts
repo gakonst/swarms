@@ -28,6 +28,7 @@ import * as Branching from './Branching.ts'
 import * as Chat from './Chat.ts'
 import * as Work from './Work.ts'
 import * as Run from './machines/Run.ts'
+import * as Leader from './machines/Lead.ts'
 import * as Provider from './Provider.ts'
 import * as Handoff from './Handoff.ts'
 import * as Session from './machines/Session.ts'
@@ -300,7 +301,8 @@ export async function remodel(self: Swarm, row: Store.Row): Promise<Store.Row | 
   await Store.update(self.env, row.id, { setup: JSON.stringify(priced) })
   const moved = { ...row, setup: JSON.stringify(priced) }
   self.remember(moved)
-  self.kv.delete('agent')
+  const known = Leader.read(self.kv)
+  if (known) Leader.retire(self.kv, known.id)
   self.kv.delete('instructions')
   self.log(
     'status',
@@ -428,7 +430,7 @@ export async function advance(self: Swarm, found: Store.Row) {
     return Date.now()
   }
   if (!sent.ok && sent.status !== Limits.Http.conflict) {
-    if (sent.status === Limits.Http.missing) self.kv.delete('agent')
+    if (sent.status === Limits.Http.missing) Leader.retire(self.kv, agent.id)
     if (sent.status < Limits.Http.failed) return fail(self, money.row, task, claim, 'The gateway did not take the next message for the agent.', sent.detail)
     failed(self, 'The gateway did not take the next message for the agent.', sent.detail)
     const until = Date.now() + Clock.retryMs
@@ -461,7 +463,7 @@ export async function advance(self: Swarm, found: Store.Row) {
   if (until !== undefined) leased(self, task, until)
   await Money.cap(self, row, money.left / Hands.share, money.listed)
   await heed(self, start.told)
-  self.kv.put('agent', { ...(self.agent() ?? agent), briefed: true })
+  Leader.patch(self.kv, agent.id, { briefed: true })
   const seeded = Session.read(sessions)
   if (seeded.kind === 'Seeding' && seeded.agent === agent.id)
     Session.write(sessions, Session.step(seeded, { agent: agent.id, type: 'seeded' }), Session.rev(seeded))
@@ -536,12 +538,12 @@ export async function lead(self: Swarm, row: Store.Row): Promise<Lead | { detail
     if (known.url === credited) return instructed(self, row, known)
     const patched = await Gateway.fund(self.env, row.id, known.id)
     if (patched.ok) {
-      const moved = { ...known, url: credited }
-      self.kv.put('agent', moved)
+      const moved = Leader.patch(self.kv, known.id, { url: credited })
+      if (!moved) return { detail: known.id, error: 'The agent changed while it was moved to the backers.' }
       return instructed(self, row, moved)
     }
     if (patched.status !== Limits.Http.missing) return { detail: patched.detail, error: "The gateway did not move the agent to the swarm's backers." }
-    self.kv.delete('agent')
+    Leader.retire(self.kv, known.id)
   }
 
   const setup = Store.setup(row)
@@ -554,7 +556,7 @@ export async function lead(self: Swarm, row: Store.Row): Promise<Lead | { detail
   const agent: Lead = { at: Date.now(), briefed: false, cursor: 0, id: created.value.id, instructed: true, url: credited }
   const fresh = before.kind === 'Rotating' || before.kind === 'Seeding'
   if (fresh) Session.write(sessions, Session.step(before, { agent: agent.id, type: 'made' }), Session.rev(before))
-  self.kv.put('agent', agent)
+  Leader.made(self.kv, agent)
   if (fresh) {
     self.log('status', Handoff.said, before.from + ' -> ' + agent.id)
     Drive.post(self, Handoff.said)
@@ -573,12 +575,11 @@ export async function instructed(self: Swarm, row: Store.Row, agent: Lead): Prom
   const instructions = Persona.frozen(self.kv, Store.setup(row))
   const patched = await Gateway.instruct(self.env, row.id, agent.id, instructions)
   if (!patched.ok && patched.status !== Limits.Http.conflict) {
-    console.error("Giving the agent the swarm's own instructions failed", patched.status, patched.detail)
+    failed(self, "The gateway did not give the agent the swarm's own instructions, so it keeps the shared swarm persona for now.", patched.detail)
     return agent
   }
   Persona.keep(self.kv, instructions)
-  const given = { ...agent, instructed: true }
-  self.kv.put('agent', given)
+  const given = Leader.patch(self.kv, agent.id, { instructed: true }) ?? { ...agent, instructed: true }
   if (patched.ok)
     self.log(
       'status',
@@ -863,7 +864,7 @@ export function rotate(self: Swarm, why: string, detail: string | null) {
   if (next === now) return false
   Session.write(sessions, next, Session.rev(now))
   if (next.kind !== 'Rotating') return false
-  if (guards.switch) self.kv.delete('agent')
+  if (guards.switch) Leader.retire(self.kv, agent.id)
   self.log(
     'error',
     why +

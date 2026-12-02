@@ -56,6 +56,7 @@ async function instructions(seed: string): Promise<Outcome> {
     const sent: { body: unknown; method: string; path: string }[] = []
     const self = {
       agent: () => kv.get('agent'),
+      ctx: { storage: { sql: { exec: () => ({ one: () => ({ at: null }) }) } } },
       env: {
         GATEWAY: {
           fetch: async (request: Request) => {

@@ -1471,7 +1471,7 @@ function money() {
     const timed = <T>(work: Promise<T>) => Promise.race([work, new Promise<'late'>((resolve) => patient(() => resolve('late'), B.slowMost))])
     try {
       await w.seed()
-      w.swarm.kv.put('agent', { briefed: true, cursor: 0, id: 'agt_1' })
+      w.swarm.kv.put('agent', { briefed: true, cursor: 0, id: 'agt_1', url: '' })
       keep()
       let release = () => {}
       answer = () => new Promise<Response>((resolve) => (release = () => resolve(Response.json({ agents: [] }))))

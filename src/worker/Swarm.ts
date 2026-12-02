@@ -54,6 +54,7 @@ import * as Chat from './Chat.ts'
 import * as Turns from './Turns.ts'
 import * as Work from './Work.ts'
 import * as Run from './machines/Run.ts'
+import * as Leader from './machines/Lead.ts'
 import * as Host from './Host.ts'
 import * as Feed from './Feed.ts'
 import * as Runs from './Runs.ts'
@@ -105,7 +106,7 @@ export type Spoken = {
 
 type Seen = { title: string; turn: number; version: number }
 
-export type Lead = { at?: number | undefined; briefed: boolean; cursor: number; id: string; instructed?: boolean; url: string }
+export type Lead = Leader.Agent
 
 export type Turning = Run.At<'working'>
 
@@ -427,7 +428,7 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
   }
 
   agent(): Lead | undefined {
-    return this.kv.get<Lead>('agent')
+    return Leader.read(this.kv)
   }
 
   turn() {
