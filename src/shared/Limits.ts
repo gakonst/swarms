@@ -1281,10 +1281,6 @@ export const WebBoard = {
   uncountedMs: 2600,
 } as const
 
-export const WebBox = {
-  faces: 5,
-} as const
-
 export const WebBranches = {
   deadMarks: 5,
   faces: 3,
@@ -1317,10 +1313,8 @@ export const WebCompose = {
 } as const
 
 export const WebContribute = {
-  caretEm: 0.4,
   most: 100,
   rideLeastUnits: 1_000_000n,
-  stops: [1, 2, 3, 5, 8, 10, 15, 20, 25, 35, 50, 75, 100, 150, 250, 500],
 } as const
 
 export const WebCrew = {

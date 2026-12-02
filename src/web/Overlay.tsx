@@ -6,13 +6,20 @@ const gap = Limits.WebOverlay.gap
 
 const edge = Limits.WebOverlay.edge
 
-export function Overlay(props: { anchor?: HTMLElement | null | undefined; children: ReactNode; className?: string | undefined; label: string; onClose: () => void }) {
+export function Overlay(props: {
+  anchor?: HTMLElement | null | undefined
+  children: ReactNode
+  className?: string | undefined
+  label: string
+  onClose: () => void
+  sheet?: boolean | undefined
+}) {
   const card = useRef<HTMLDivElement>(null)
   const close = useRef(props.onClose)
   close.current = props.onClose
   const [mounted, setMounted] = useState(false)
   const [at, setAt] = useState<{ left: number; top: number } | undefined>()
-  const anchor = props.anchor
+  const anchor = props.sheet ? undefined : props.anchor
   useEffect(() => {
     setMounted(true)
     const escape = (event: KeyboardEvent) => event.key === 'Escape' && close.current()
@@ -55,9 +62,24 @@ export function Overlay(props: { anchor?: HTMLElement | null | undefined; childr
   }, [anchor, mounted])
   if (!mounted) return null
   return createPortal(
-    <div className="overlay" data-anchored={anchor ? '' : undefined} onClick={(event) => event.target === event.currentTarget && props.onClose()}>
-      <div aria-label={props.label} aria-modal="true" className={props.className ? `overlay-card ${props.className}` : 'overlay-card'} data-placed={at ? '' : undefined} ref={card} role="dialog" style={at && ({ '--x': `${at.left}px`, '--y': `${at.top}px` } as CSSProperties)}>
-        <button aria-label="Close" className="sheet-close" onClick={props.onClose} type="button">×</button>
+    <div
+      className="overlay"
+      data-anchored={anchor ? '' : undefined}
+      data-sheet={props.sheet ? '' : undefined}
+      onClick={(event) => event.target === event.currentTarget && props.onClose()}
+    >
+      <div
+        aria-label={props.label}
+        aria-modal="true"
+        className={props.className ? `overlay-card ${props.className}` : 'overlay-card'}
+        data-placed={at ? '' : undefined}
+        ref={card}
+        role="dialog"
+        style={at && ({ '--x': `${at.left}px`, '--y': `${at.top}px` } as CSSProperties)}
+      >
+        <button aria-label="Close" className="sheet-close" onClick={props.onClose} type="button">
+          ×
+        </button>
         {props.children}
       </div>
     </div>,

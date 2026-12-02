@@ -776,10 +776,10 @@ html {
 }
 .alert {
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 2px 12px;
-  padding: 12px 14px;
+  padding: 8px 12px;
   border: 1px solid var(--red-line);
   border-radius: 12px;
   background: var(--red-wash);
@@ -792,23 +792,6 @@ html {
 .alert[data-tone='warn'] {
   border-color: var(--warn-line);
   background: var(--warn-wash);
-}
-.alert-mark {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background: var(--red);
-  color: var(--bg);
-  font: 600 14px var(--mono);
-}
-.alert[data-tone='good'] .alert-mark {
-  background: var(--fg);
-}
-.alert[data-tone='warn'] .alert-mark {
-  background: var(--warn);
-  font-size: 20px;
 }
 .alert-text {
   display: grid;
@@ -842,14 +825,6 @@ html {
   color: var(--fg);
   background: var(--bg);
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.19);
-}
-.fuel-least {
-  font: 11px var(--mono);
-  color: var(--muted);
-  text-align: center;
-}
-.fuel-least[data-bad='true'] {
-  color: var(--red);
 }
 .error {
   display: block;
