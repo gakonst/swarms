@@ -15,10 +15,8 @@ export const limits = {
     flights: 5,
     keys: 12,
     messages: 8,
-    mutations: 8,
     nodes: 4,
     parts: 3,
-    replays: 3,
     replies: 3,
     says: 10,
     seqMost: 40,
@@ -33,28 +31,15 @@ type Check = ReturnType<typeof recorder>
 
 type Row = { state: string; version: string | undefined }
 
-type Mutation = { input: unknown; state: string; swarm: string }
-
 type Local = {
   advance: (swarm: string, next: string, changed: boolean) => void
   caught: (swarm: string, next: number) => void
   cursor: (swarm: string) => number | undefined
-  define: (
-    kind: string,
-    runner: {
-      confirm: (mutation: Mutation, result: unknown) => void
-      landed: (mutation: Mutation) => Promise<boolean>
-      run: (mutation: Mutation) => Promise<unknown>
-    },
-  ) => void
   delta: (swarm: string, event: Tree.Delta) => void
   fresh: (key: string) => boolean
   load: <T>(key: string, loader: () => Promise<T>) => Promise<T>
   lost: (swarm: string) => void
-  mutate: (kind: string, swarm: string, input: unknown) => Promise<unknown>
-  pending: (swarm: string, kind: string) => Mutation[]
   put: (key: string, data: unknown) => void
-  replay: () => Promise<void>
   reset: () => void
   row: (key: string) => Row | undefined
   said: (swarm: string, message: { id: number; parent?: number }) => void
@@ -131,17 +116,6 @@ function said(seq: number, event: string, id = 'n1', extra: Record<string, unkno
   return { at: seq, event, node: { id, parent: 'root', title: 't' + seq, ...extra }, seq, text: 'd' + seq } as unknown as Tree.Delta
 }
 
-type Settled = { state: 'pending' } | { state: 'resolved'; value?: unknown } | { error: string; state: 'rejected' }
-
-function watch(promise: Promise<unknown>) {
-  const box: { at: Settled } = { at: { state: 'pending' } }
-  promise.then(
-    (value) => (box.at = { state: 'resolved', value }),
-    (error: unknown) => (box.at = { error: error instanceof Error ? error.message : String(error), state: 'rejected' }),
-  )
-  return box
-}
-
 async function localFixtures(L: Local, check: Check) {
   const swarm = fixtureSwarm
   boot(L, swarm)
@@ -205,44 +179,6 @@ async function localFixtures(L: Local, check: Check) {
   L.advance(swarm, 'v2', true)
   check.same('advance', 'fixture advance', [L.fresh('artifacts:' + swarm), L.fresh(swarm), L.row(swarm)?.version], [false, true, 'v2'])
   stop()
-
-  boot(L, swarm)
-  const sent: string[] = []
-  const confirmed: unknown[] = []
-  const world = { landed: false, mode: 'ok' as Mode }
-  L.define('say', {
-    confirm: (_mutation, result) => confirmed.push(result),
-    landed: async () => world.landed,
-    run: async (mutation) => {
-      sent.push(mutation.input as string)
-      if (world.mode === 'down') throw new TypeError('fetch failed')
-      if (world.mode === 'no') throw new Error('Not a member.')
-      return { id: sent.length }
-    },
-  })
-  const one = watch(L.mutate('say', swarm, 'one'))
-  await tick()
-  check.same('mutation confirm', 'fixture one', [one.at, L.pending(swarm, 'say').length], [{ state: 'resolved', value: { id: 1 } }, 0])
-  world.mode = 'no'
-  const two = watch(L.mutate('say', swarm, 'two'))
-  await tick()
-  check.same('mutation rollback', 'fixture two', [two.at, L.pending(swarm, 'say').length], [{ error: 'Not a member.', state: 'rejected' }, 0])
-  world.mode = 'down'
-  const three = watch(L.mutate('say', swarm, 'three'))
-  await tick()
-  check.same('mutation offline', 'fixture three queued', L.pending(swarm, 'say')[0]?.state, 'queued')
-  world.landed = true
-  await L.replay()
-  await tick()
-  check.same('replay landed', 'fixture three', [three.at, sent, L.pending(swarm, 'say').length], [{ state: 'resolved' }, ['one', 'two', 'three'], 0])
-  world.landed = false
-  const four = watch(L.mutate('say', swarm, 'four'))
-  await tick()
-  world.mode = 'ok'
-  await L.replay()
-  await tick()
-  check.same('replay landed', 'fixture four', four.at, { state: 'resolved', value: { id: 5 } })
-  check.same('mutation confirm', 'fixture confirmed', confirmed, [{ id: 1 }, undefined, { id: 5 }])
 
   boot(L, swarm)
   L.put('room:' + swarm, { messages: [{ id: 1, text: 'top' }], next: 1 })
@@ -437,92 +373,6 @@ async function advances(L: Local, random: Rng, check: Check, swarm: string) {
   return keys.length
 }
 
-type Mode = 'ok' | 'down' | 'no'
-
-type Sent = { box: { at: Settled }; input: string; invariant: string; swarm: string; want: Settled }
-
-async function mutations(L: Local, random: Rng, check: Check, swarm: string) {
-  boot(L, swarm)
-  await tick()
-  const other = hex(random)
-  const sent: string[] = []
-  const confirmed: unknown[] = []
-  const world = { landed: new Set<string>(), mode: 'ok' as Mode }
-  L.define('say', {
-    confirm: (_mutation, result) => confirmed.push(result),
-    landed: async (mutation) => world.landed.has(mutation.input as string),
-    run: async (mutation) => {
-      sent.push(mutation.input as string)
-      if (world.mode === 'down') throw new TypeError('fetch failed')
-      if (world.mode === 'no') throw new Error('Not a member.')
-      return { id: sent.length }
-    },
-  })
-  const want = { confirmed: [] as unknown[], sent: [] as string[] }
-  const held: Sent[] = []
-  let queued: Sent[] = []
-  const look = (when: string) => {
-    for (const entry of held) check.same(entry.invariant, entry.input + ' ' + when, entry.box.at, entry.want)
-    check.same('mutation confirm', 'sent ' + when, sent, want.sent)
-    check.same('mutation confirm', 'confirmed ' + when, confirmed, want.confirmed)
-    const pending = new Map(
-      [...L.pending(swarm, 'say'), ...L.pending(other, 'say')].map((mutation) => [mutation.input as string, mutation.state + ':' + mutation.swarm]),
-    )
-    for (const entry of held)
-      check.same(entry.invariant, entry.input + ' pending ' + when, pending.get(entry.input), queued.includes(entry) ? 'queued:' + entry.swarm : undefined)
-  }
-  const count = random.int(1, limits.local.mutations)
-  for (let i = 0; i < count; i++) {
-    const mode = random.pick(['ok', 'down', 'no'] as const)
-    world.mode = mode
-    const input = 'm' + i
-    const where = random.chance(limits.chance) ? swarm : other
-    const box = watch(L.mutate('say', where, input))
-    want.sent.push(input)
-    const entry: Sent = { box, input, invariant: 'mutation confirm', swarm: where, want: { state: 'pending' } }
-    if (mode === 'ok') {
-      entry.want = { state: 'resolved', value: { id: want.sent.length } }
-      want.confirmed.push({ id: want.sent.length })
-    }
-    if (mode === 'no') {
-      entry.want = { error: 'Not a member.', state: 'rejected' }
-      entry.invariant = 'mutation rollback'
-    }
-    if (mode === 'down') {
-      entry.invariant = 'mutation offline'
-      queued.push(entry)
-    }
-    held.push(entry)
-    await tick()
-    look('after sending ' + input)
-  }
-  for (let round = 0; round < limits.local.replays && queued.length; round++) {
-    const mode: Mode = round === limits.local.replays - 1 ? 'ok' : random.pick(['ok', 'down'] as const)
-    world.mode = mode
-    for (const entry of queued) if (random.chance(limits.chance)) world.landed.add(entry.input)
-    const next: Sent[] = []
-    for (const entry of queued) {
-      if (world.landed.has(entry.input)) {
-        entry.invariant = 'replay landed'
-        entry.want = { state: 'resolved' }
-        want.confirmed.push(undefined)
-        continue
-      }
-      want.sent.push(entry.input)
-      if (mode === 'ok') {
-        entry.invariant = 'replay landed'
-        entry.want = { state: 'resolved', value: { id: want.sent.length } }
-        want.confirmed.push({ id: want.sent.length })
-      } else next.push(entry)
-    }
-    queued = next
-    await L.replay()
-    await tick()
-    look('after replay ' + round + ' ' + mode)
-  }
-  return count
-}
-
 type Note = { id: number; parent?: number; reactions?: unknown }
 
 async function replies(L: Local, random: Rng, check: Check, swarm: string) {
@@ -629,7 +479,7 @@ async function local(seed: string): Promise<Outcome> {
     const L = await load<Local>('src/web/local.ts')
     applied()
     steps += await localFixtures(L, check)
-    const episodes = random.shuffle([flights, welcomes, deltas, advances, mutations, replies])
+    const episodes = random.shuffle([flights, welcomes, deltas, advances, replies])
     for (const episode of episodes) steps += await episode(L, random, check, hex(random))
     L.reset()
   } finally {
@@ -792,24 +642,6 @@ export const canaries: Canary[] = [
     'web_local',
   ),
   canary('web.local.watched', localFile, 'if (changed && !watched(key) && ', 'if (changed && ', 'advance', 'web_local'),
-  canary('web.local.confirm', localFile, 'runner.confirm(mutation, result)', 'void runner', 'mutation confirm', 'web_local'),
-  canary(
-    'web.local.rollback',
-    localFile,
-    '      queue.delete(mutation.id)\n      shelve(mutation)\n      waiting.get(mutation.id)?.reject(error)',
-    '      shelve(mutation)\n      waiting.get(mutation.id)?.reject(error)',
-    'mutation rollback',
-    'web_local',
-  ),
-  canary('web.local.offline', localFile, 'if (offline(error)) {', 'if (offline(error) && !error) {', 'mutation offline', 'web_local'),
-  canary(
-    'web.local.landed',
-    localFile,
-    'if (landed) settle(mutation, runner, undefined)',
-    'if (landed === false) settle(mutation, runner, undefined)',
-    'replay landed',
-    'web_local',
-  ),
   canary('web.local.placed', localFile, 'list.some((each) => each.id === message.id) ? list : ', '', 'reply placement', 'web_local'),
   canary(
     'web.local.parent',

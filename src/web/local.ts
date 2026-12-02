@@ -6,10 +6,6 @@ export type State = 'fresh' | 'stale' | 'stored'
 
 export type Row = { at: number; state: State; value: unknown; version: string | undefined }
 
-export type Mutation = { after: number; at: number; id: string; input: unknown; kind: string; state: 'queued' | 'sending'; swarm: string }
-
-export type Runner = { confirm: (mutation: Mutation, result: unknown) => void; landed: (mutation: Mutation) => Promise<boolean>; run: (mutation: Mutation) => Promise<unknown> }
-
 const tables = ['swarms', 'nodes', 'messages', 'riders', 'runs', 'views'] as const
 
 type Table = (typeof tables)[number]
@@ -26,10 +22,7 @@ const flights = new Map<string, Promise<unknown>>()
 const versions = new Map<string, string>()
 const cursors = new Map<string, number>()
 const linked = new Set<string>()
-const queue = new Map<string, Mutation>()
-const runners = new Map<string, Runner>()
-const waiting = new Map<string, { reject: (error: unknown) => void; resolve: (value: unknown) => void }>()
-const dirty = { meta: new Set<string>(), outbox: new Set<string>(), rows: new Set<string>() }
+const dirty = { meta: new Set<string>(), rows: new Set<string>() }
 let timer: ReturnType<typeof setTimeout> | undefined
 let database: Promise<IDBDatabase | undefined> | undefined
 let persist = false
@@ -310,107 +303,8 @@ export function useRow(key: string, server: () => Row | undefined) {
   )
 }
 
-export function define(kind: string, runner: Runner) {
-  runners.set(kind, runner)
-}
-
-export function pending(swarm: string, kind: string) {
-  return [...queue.values()].filter((mutation) => mutation.swarm === swarm && mutation.kind === kind)
-}
-
-const none: readonly Mutation[] = Object.freeze([])
-const lists = new Map<string, readonly Mutation[]>()
-
-function listed(swarm: string, kind: string) {
-  const name = `outbox:${swarm}:${kind}`
-  const list = pending(swarm, kind)
-  const before = lists.get(name) ?? none
-  if (before.length === list.length && before.every((each, index) => each === list[index])) return before
-  lists.set(name, list)
-  return list
-}
-
-export function usePending(swarm: string, kind: string) {
-  return useSyncExternalStore(
-    (listener) => subscribe(`outbox:${swarm}`, listener),
-    () => listed(swarm, kind),
-    () => none,
-  )
-}
-
-function shelve(mutation: Mutation) {
-  if (persist) {
-    dirty.outbox.add(mutation.id)
-    soon()
-  }
-  ping(`outbox:${mutation.swarm}`)
-}
-
 export function offline(error: unknown) {
   return error instanceof TypeError || (typeof navigator !== 'undefined' && navigator.onLine === false)
-}
-
-function send(mutation: Mutation, runner: Runner) {
-  queue.set(mutation.id, { ...mutation, state: 'sending' })
-  shelve(mutation)
-  runner.run(mutation).then(
-    (result) => settle(mutation, runner, result),
-    (error: unknown) => {
-      if (offline(error)) {
-        queue.set(mutation.id, { ...mutation, state: 'queued' })
-        return shelve(mutation)
-      }
-      queue.delete(mutation.id)
-      shelve(mutation)
-      waiting.get(mutation.id)?.reject(error)
-      waiting.delete(mutation.id)
-    },
-  )
-}
-
-function settle(mutation: Mutation, runner: Runner, result: unknown) {
-  runner.confirm(mutation, result)
-  queue.delete(mutation.id)
-  shelve(mutation)
-  waiting.get(mutation.id)?.resolve(result)
-  waiting.delete(mutation.id)
-}
-
-export function mutate<T>(kind: string, swarm: string, input: unknown, after = 0): Promise<T> {
-  const runner = runners.get(kind)
-  if (!runner) return Promise.reject(new Error(`No runner for ${kind}.`))
-  const mutation: Mutation = { after, at: Date.now(), id: crypto.randomUUID(), input, kind, state: 'sending', swarm }
-  const promise = new Promise<T>((resolve, reject) => waiting.set(mutation.id, { reject, resolve: resolve as (value: unknown) => void }))
-  send(mutation, runner)
-  return promise
-}
-
-export function drop(id: string) {
-  const mutation = queue.get(id)
-  if (!mutation) return
-  queue.delete(id)
-  shelve(mutation)
-  waiting.get(id)?.reject(new Error('Dropped.'))
-  waiting.delete(id)
-}
-
-let replaying = false
-
-export async function replay() {
-  if (replaying || (typeof navigator !== 'undefined' && navigator.onLine === false)) return
-  replaying = true
-  try {
-    for (const mutation of [...queue.values()]) {
-      const runner = runners.get(mutation.kind)
-      if (!runner || mutation.state !== 'queued') continue
-      const landed = await runner.landed(mutation).catch(() => undefined)
-      if (landed === undefined) continue
-      if (landed) settle(mutation, runner, undefined)
-      else send(mutation, runner)
-    }
-  } finally {
-    replaying = false
-  }
 }
 
 function soon() {
@@ -434,11 +328,9 @@ async function flush() {
   if (!base) return
   const keys = [...dirty.rows]
   const metas = [...dirty.meta]
-  const boxes = [...dirty.outbox]
   dirty.rows.clear()
   dirty.meta.clear()
-  dirty.outbox.clear()
-  const transaction = base.transaction([...tables, 'meta', 'outbox'], 'readwrite')
+  const transaction = base.transaction([...tables, 'meta'], 'readwrite')
   for (const key of keys) {
     const held = rows.get(key)
     const store = transaction.objectStore(table(key))
@@ -446,11 +338,6 @@ async function flush() {
     else store.delete(key)
   }
   for (const swarm of metas) transaction.objectStore('meta').put({ seq: cursors.get(swarm), version: versions.get(swarm) }, swarm)
-  for (const id of boxes) {
-    const mutation = queue.get(id)
-    if (mutation) transaction.objectStore('outbox').put({ ...mutation, state: 'queued' }, id)
-    else transaction.objectStore('outbox').delete(id)
-  }
   await done(transaction)
 }
 
@@ -480,8 +367,8 @@ function every(store: IDBObjectStore) {
 async function hydrate() {
   const base = await open()
   if (!base) return
-  const transaction = base.transaction([...tables, 'meta', 'outbox'], 'readwrite')
-  const [[swarms, marks], [, boxes], ...read] = await Promise.all([every(transaction.objectStore('meta')), every(transaction.objectStore('outbox')), ...tables.map((name) => every(transaction.objectStore(name)))])
+  const transaction = base.transaction([...tables, 'meta'], 'readwrite')
+  const [[swarms, marks], ...read] = await Promise.all([every(transaction.objectStore('meta')), ...tables.map((name) => every(transaction.objectStore(name)))])
   for (const [at, name] of tables.entries()) {
     const store = transaction.objectStore(name)
     const [keys, values] = read[at]!
@@ -500,17 +387,13 @@ async function hydrate() {
     if (held.version) versions.set(swarm, held.version)
     if (held.seq !== undefined && !cursors.has(swarm)) cursors.set(swarm, held.seq)
   })
-  for (const mutation of boxes as Mutation[]) if (!queue.has(mutation.id)) queue.set(mutation.id, { ...mutation, state: 'queued' })
-  for (const swarm of new Set((boxes as Mutation[]).map((mutation) => mutation.swarm))) ping(`outbox:${swarm}`)
 }
 
 export function start(options: { data: Record<string, unknown>; now: number; persist: boolean }) {
   live = true
   persist = options.persist
   seed(options.data, options.now)
-  const ready = hydrate().catch(() => {})
-  if (typeof addEventListener !== 'undefined') addEventListener('online', () => void replay())
-  return ready.then(() => replay())
+  return hydrate().catch(() => {})
 }
 
 export function reset() {
@@ -520,6 +403,4 @@ export function reset() {
   flights.clear()
   versions.clear()
   cursors.clear()
-  queue.clear()
-  waiting.clear()
 }
