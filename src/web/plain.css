@@ -1,0 +1,28 @@
+.page.plain { display:grid; grid-template-columns:minmax(0,1fr); align-content:start; gap:20px; max-width:688px; margin:0; padding-top:32px; padding-bottom:64px; }
+.plain-title { margin:0; font:400 20px/1.3 var(--serif); letter-spacing:-.01em; }
+.plain-body { margin:0; font:400 16px/1.45 var(--serif); color:var(--fg); }
+.plain-meta { margin:0; font:400 12px/1.4 var(--mono); color:var(--muted); }
+.plain-bad { color:var(--red); }
+.plain-head { display:flex; align-items:center; gap:12px; }
+.plain-balance { display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
+.plain-sum { font:400 20px/1.3 var(--serif); }
+.plain-band { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; }
+.plain-list { margin:0; padding:0; list-style:none; border-top:1px solid var(--line); }
+.plain-row { display:flex; align-items:center; gap:12px; min-height:48px; padding:8px 0; border-bottom:1px solid var(--line); color:var(--fg); font:400 16px/1.45 var(--serif); text-decoration:none; }
+.plain-row:hover { background:var(--wash); }
+.plain-row .chip { flex-shrink:0; }
+.plain-name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.plain-out { justify-self:start; min-height:44px; padding:0; border:0; background:none; color:var(--muted); font:400 12px/1.4 var(--mono); cursor:pointer; }
+.plain-out:hover { color:var(--fg); }
+.plain-faq { display:grid; gap:16px; margin:0; }
+.plain-faq dd { margin:0; color:var(--muted); }
+.overlay-card.start { align-content:start; gap:16px; }
+.start-title { margin:0; padding-right:40px; font:400 20px/1.3 var(--serif); letter-spacing:-.01em; }
+.start-ask { display:grid; gap:6px; font:400 12px/1.4 var(--mono); color:var(--muted); }
+.start-ask textarea { display:block; width:100%; box-sizing:border-box; padding:10px 12px; border:1px solid var(--edge); border-radius:10px; background:none; color:var(--fg); font:400 16px/1.45 var(--serif); resize:none; outline:none; field-sizing:content; min-height:4.4em; }
+.start-ask textarea::placeholder { color:var(--faint); }
+.start-ask textarea:focus { border-color:var(--fg); }
+.start-ideas { display:flex; flex-wrap:wrap; gap:6px; margin-top:-8px; }
+.start-idea { min-height:32px; padding:0 12px; border:1px solid var(--line); border-radius:999px; background:none; color:var(--fg); font:400 12px/1.4 var(--mono); cursor:pointer; }
+.start-idea:not(:disabled):hover { border-color:var(--edge); background:var(--wash); }
+@media (min-width:900px) { .overlay-card.start { width:480px; padding:20px; } }

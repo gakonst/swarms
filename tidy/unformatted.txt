@@ -25,7 +25,6 @@ src/shared/Trace.ts 1 pre-existing hand formatting
 src/shared/Trail.ts 1 pre-existing hand formatting
 src/shared/Tree.ts 1 pre-existing hand formatting
 src/shared/Wishlist.ts 1 pre-existing hand formatting
-src/web/About.tsx 1 pre-existing hand formatting
 src/web/Alert.tsx 1 pre-existing hand formatting
 src/web/App.tsx 1 pre-existing hand formatting
 src/web/Art.tsx 1 pre-existing hand formatting
@@ -45,7 +44,6 @@ src/web/Crew.tsx 1 pre-existing hand formatting
 src/web/Docs.tsx 1 pre-existing hand formatting
 src/web/Edit.tsx 1 pre-existing hand formatting
 src/web/Explored.tsx 1 pre-existing hand formatting
-src/web/Faq.tsx 1 pre-existing hand formatting
 src/web/General.tsx 1 pre-existing hand formatting
 src/web/Headline.tsx 1 pre-existing hand formatting
 src/web/Hello.tsx 1 pre-existing hand formatting
@@ -53,13 +51,10 @@ src/web/Home.tsx 1 pre-existing hand formatting
 src/web/Lost.tsx 1 pre-existing hand formatting
 src/web/Machines.tsx 1 pre-existing hand formatting
 src/web/Markdown.tsx 1 pre-existing hand formatting
-src/web/New.tsx 1 pre-existing hand formatting
 src/web/Node.tsx 1 pre-existing hand formatting
 src/web/Now.tsx 1 pre-existing hand formatting
 src/web/Overlay.tsx 1 pre-existing hand formatting
-src/web/OwnAi.tsx 1 pre-existing hand formatting
 src/web/Picture.tsx 1 pre-existing hand formatting
-src/web/Profile.tsx 1 pre-existing hand formatting
 src/web/Reactions.tsx 1 pre-existing hand formatting
 src/web/Repo.tsx 1 pre-existing hand formatting
 src/web/Results.tsx 1 pre-existing hand formatting
