@@ -450,6 +450,7 @@ export function Home(props: { config: Config | undefined }) {
   const [turns, setTurns] = useState<readonly Turn[]>([])
   const [text, setText] = useState('')
   const [opening, setOpening] = useState<Opening>({ at: 'closed' })
+  const [chatting, setChatting] = useState(false)
   const count = useRef(0)
   const area = useRef<HTMLTextAreaElement>(null)
   const scroller = useRef<HTMLOListElement>(null)
@@ -462,6 +463,11 @@ export function Home(props: { config: Config | undefined }) {
     element.style.height = 'auto'
     element.style.height = String(Math.min(element.scrollHeight, Limits.Web.composeMostPx)) + 'px'
   }, [text])
+
+  const opened = !turns.length && !chatting
+  useEffect(() => {
+    if (!matchMedia('(pointer: coarse)').matches) area.current?.focus({ preventScroll: true })
+  }, [opened])
 
   const mark = heard.mark ?? 0
   const before = heard.messages.filter((message) => message.id <= mark)
@@ -537,6 +543,81 @@ export function Home(props: { config: Config | undefined }) {
   const signIn = () => setOpening({ at: 'sign-in' })
   const naming = !!wallet.account && !wallet.account.name && turns.some((turn) => turn.kind === 'mine' && turn.mine.state === 'failed' && turn.mine.naming)
   const typed = text.trim()
+  const fresh = opened
+  const latest = heard.messages.at(-1)
+  const fill = (ask: string) => {
+    setText(ask)
+    requestAnimationFrame(() => area.current?.focus())
+  }
+
+  const bar = (
+    <div className="home-bar">
+      <textarea
+        aria-label="What do you want solved?"
+        enterKeyHint="send"
+        onChange={(event) => setText(event.target.value)}
+        onKeyDown={keys}
+        placeholder={fresh ? 'Describe a problem, or ask for ideas' : 'What do you want solved?'}
+        ref={area}
+        rows={1}
+        value={text}
+      />
+      <button aria-label="Send" className="home-send" disabled={!typed} onClick={send} type="button">
+        ↑
+      </button>
+    </div>
+  )
+
+  if (fresh)
+    return (
+      <div className="home" data-fresh="true">
+        <header className="home-top">
+          <Link className="home-brand" label="Swarms" to="/">
+            <Mark />
+            <span aria-hidden="true">Swarms</span>
+          </Link>
+          <Account config={props.config} />
+        </header>
+        <div className="home-hero">
+          <div className="home-center">
+            <h1 className="home-title">What do you want solved?</h1>
+            <p className="home-lede">Say it, and a swarm of AI agents works on it in the open. Anyone backs it from $1 and steers it.</p>
+            {bar}
+            {typed ? <Hints listing={listing} onSend={send} onStart={start} text={text} /> : <Ideas ideas={Ask.ideas(listing, '')} onStart={fill} />}
+            <ol className="home-steps">
+              <li><b>Ask</b><span>Describe a problem, or ask for ideas. Swarms shows who is already on it.</span></li>
+              <li><b>Back it</b><span>Start a swarm or join one from $1. Money buys agent time, nothing else.</span></li>
+              <li><b>Watch and steer</b><span>Agents post every result and dead end in the room. Reply to steer them.</span></li>
+            </ol>
+            <p className="home-meta home-foot">
+              {listing ? Ask.totals(listing) : ' '}
+              {latest && (
+                <>
+                  {' · '}
+                  <button className="home-link" onClick={() => setChatting(true)} type="button">
+                    #general: {quoted(latest.text)}
+                  </button>
+                </>
+              )}
+            </p>
+            {!wallet.session && (
+              <p className="home-meta home-foot">
+                <button className="home-link" onClick={signIn} type="button">
+                  Sign in
+                </button>{' '}
+                with Tempo ID to post, back and steer swarms.
+              </p>
+            )}
+          </div>
+        </div>
+        {opening.at === 'start' && (
+          <Suspense fallback={null}>
+            <StartSheet ask={opening.ask} config={props.config} onClose={() => setOpening({ at: 'closed' })} />
+          </Suspense>
+        )}
+        {opening.at === 'sign-in' && <SignIn config={props.config} onClose={() => setOpening({ at: 'closed' })} />}
+      </div>
+    )
 
   return (
     <div className="home">
@@ -558,11 +639,13 @@ export function Home(props: { config: Config | undefined }) {
         ref={scroller}
       >
         {before.map((said) => <Person address={said.author ?? ''} key={said.id} name={nameOf(said.author ?? '')} text={said.text} />)}
-        <Bot>
-          <p className="home-text">Say what you want solved, and a swarm of AI agents works on it in the open, from $1. Or ask me for ideas.</p>
-          <Ideas ideas={Ask.ideas(listing, '')} onStart={start} />
-          <p className="home-meta" data-ready={!!listing || undefined}>{listing ? Ask.totals(listing) : ' '}</p>
-        </Bot>
+        {!turns.length && (
+          <Bot>
+            <p className="home-text">Say what you want solved, and a swarm of AI agents works on it in the open, from $1. Or ask me for ideas.</p>
+            <Ideas ideas={Ask.ideas(listing, '')} onStart={start} />
+            <p className="home-meta" data-ready={!!listing || undefined}>{listing ? Ask.totals(listing) : ' '}</p>
+          </Bot>
+        )}
         {timeline.map((item) =>
           'message' in item ? (
             <Person address={item.message.author ?? ''} key={item.message.id} name={nameOf(item.message.author ?? '')} text={item.message.text} />
@@ -583,21 +666,7 @@ export function Home(props: { config: Config | undefined }) {
       <footer className="home-dock">
         {typed && <Hints listing={listing} onSend={send} onStart={start} text={text} />}
         {naming && <Username why="Pick a username to talk to the room." />}
-        <div className="home-bar">
-          <textarea
-            aria-label="What do you want solved?"
-            enterKeyHint="send"
-            onChange={(event) => setText(event.target.value)}
-            onKeyDown={keys}
-            placeholder="What do you want solved?"
-            ref={area}
-            rows={1}
-            value={text}
-          />
-          <button aria-label="Send" className="home-send" disabled={!typed} onClick={send} type="button">
-            ↑
-          </button>
-        </div>
+        {bar}
       </footer>
       {opening.at === 'start' && (
         <Suspense fallback={null}>
