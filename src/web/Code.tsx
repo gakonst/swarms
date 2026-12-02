@@ -9,6 +9,7 @@ import * as Api from './api.ts'
 import { ago } from './format.ts'
 import { message, useMedia, useNow } from './hooks.ts'
 import { Markdown } from './Markdown.tsx'
+import { useRead } from './read.ts'
 import * as Wire from './wire.ts'
 import { Capped } from './capped.ts'
 
@@ -100,27 +101,16 @@ function Files(props: { files: readonly string[]; id: string; onOpen: (path: str
 }
 
 function Viewer(props: { path: string; preset?: string | undefined; sha: string; swarm: string }) {
-  const [state, setState] = useState<{ error?: string; text?: { size: number; text?: string } }>(() => (props.preset === undefined ? {} : { text: { size: props.preset.length, text: props.preset } }))
+  const preset = useMemo(() => (props.preset === undefined ? undefined : { size: props.preset.length, text: props.preset }), [props.preset])
+  const read = useRead(`${props.swarm}:${props.sha}:${props.path}`, () => source(props.swarm, props.path, props.sha), preset)
   const narrow = useMedia('(max-width: 799px)')
+  const text = read.at === 'ready' ? read.value : undefined
 
-  useEffect(() => {
-    if (props.preset !== undefined) return setState({ text: { size: props.preset.length, text: props.preset } })
-    let alive = true
-    setState({})
-    source(props.swarm, props.path, props.sha).then(
-      (text) => alive && setState({ text }),
-      (error: unknown) => alive && setState({ error: message(error) }),
-    )
-    return () => {
-      alive = false
-    }
-  }, [props.path, props.preset, props.sha, props.swarm])
+  const file = useMemo(() => (text?.text === undefined ? undefined : { cacheKey: `${props.sha}:${props.path}`, contents: text.text, name: props.path }), [props.path, props.sha, text])
 
-  const file = useMemo(() => (state.text?.text === undefined ? undefined : { cacheKey: `${props.sha}:${props.path}`, contents: state.text.text, name: props.path }), [props.path, props.sha, state.text])
-
-  if (state.error) return <p className="repo-quiet">{state.error}</p>
-  if (!state.text) return <p className="repo-quiet" aria-busy="true">Opening {props.path}…</p>
-  if (!file) return <p className="repo-quiet">{props.path} is a binary file, {state.text.size.toLocaleString('en-US')} bytes.</p>
+  if (read.at === 'failed') return <p className="repo-quiet">{read.why}</p>
+  if (read.at === 'loading') return <p className="repo-quiet" aria-busy="true">Opening {props.path}…</p>
+  if (!file) return <p className="repo-quiet">{props.path} is a binary file, {read.value.size.toLocaleString('en-US')} bytes.</p>
   if (prose.test(props.path))
     return (
       <section className="repo-readme" aria-label={props.path}>

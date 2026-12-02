@@ -3,8 +3,8 @@ import type { Artifact } from '../shared/Api.ts'
 import * as Surface from '../shared/Surface.ts'
 import * as Wishlist from '../shared/Wishlist.ts'
 import { seeded } from './boot.ts'
-import { message } from './hooks.ts'
 import { Inline, Markdown } from './Markdown.tsx'
+import { useRead } from './read.ts'
 import * as Limits from '../shared/Limits.ts'
 
 function source(artifact: Artifact) {
@@ -95,28 +95,16 @@ function Grid(props: { rows: string[][] }) {
 
 function Text(props: { artifact: Artifact }) {
   const artifact = props.artifact
-  const [state, setState] = useState<{ error?: string; text?: string }>({})
   const url = source(artifact)
+  const read = useRead(url, async () => {
+    const response = await fetch(url)
+    if (!response.ok) throw new Error(`It answered ${response.status}.`)
+    return response.text()
+  })
 
-  useEffect(() => {
-    let alive = true
-    setState({})
-    fetch(url)
-      .then(async (response) => {
-        if (!response.ok) throw new Error(`It answered ${response.status}.`)
-        return response.text()
-      })
-      .then(
-        (text) => alive && setState({ text }),
-        (error: unknown) => alive && setState({ error: message(error) }),
-      )
-    return () => {
-      alive = false
-    }
-  }, [url])
-
-  if (state.error) return <p className="viewer-note">{state.error}</p>
-  if (state.text === undefined) return <p className="viewer-note">Loading…</p>
+  if (read.at === 'failed') return <p className="viewer-note">{read.why}</p>
+  if (read.at === 'loading') return <p className="viewer-note">Loading…</p>
+  const state = { text: read.value }
   if (artifact.form === 'markdown') return <div className="viewer-prose"><Markdown base={artifact.url} text={state.text} /></div>
   if (artifact.form === 'table') return <Grid rows={rows(state.text, artifact.entry.endsWith('.tsv') ? '\t' : ',')} />
   if (artifact.form === 'json') {
