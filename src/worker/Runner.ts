@@ -6,6 +6,7 @@ import { type Thinking, call, clip, gist, named, placed, redact } from '../share
 import * as Flow from './Flow.ts'
 import * as Follow from './Follow.ts'
 import * as Gateway from './Gateway.ts'
+import * as Attempt from './machines/Attempt.ts'
 import * as Machine from './machines/Tree.ts'
 import * as Nodes from './Nodes.ts'
 import * as Persona from './Persona.ts'
@@ -23,7 +24,7 @@ export const rotateAfter = Limits.Runner.rotateAfter
 
 export const verifiers = Limits.Runner.verifiers
 
-export const guards = { adopt: true, bound: true, claims: true, final: true, folded: true, halt: true, heard: true, hold: true, kick: true, late: true, needs: true, reappear: true, relay: true, rest: true, rotate: true, stray: true, topped: true }
+export const guards = { adopt: true, bound: true, rebind: true, claims: true, final: true, folded: true, halt: true, heard: true, hold: true, kick: true, late: true, needs: true, reappear: true, relay: true, rest: true, rotate: true, stray: true, topped: true }
 
 export const paying: Work.Retry = { backoffMs: Phase.rereadMs, maxAttempts: Limits.Runner.payingAttempts }
 
@@ -348,9 +349,11 @@ async function running(self: Swarm, task: Work.Task, lease: Board.PoolLease): Pr
     const agent = await dispatcher(self, swarm)
     if (!agent.ok) return await refusal(self, task, lease, agent)
     follow(self, swarm, agent.value)
-    let spawned = self.kv.get<Nodes.Spawned>('run:' + task.id)
-    let budgeted = false
-    if (!spawned) {
+    const was = Attempt.read(self.kv, task.id)
+    let attempt = was.kind === 'Spawned' ? was : undefined
+    if (!attempt) {
+      let spawned: Nodes.Spawned
+      let budgeted = false
       const listed = await list(self, swarm, agent.value, true)
       const adopted = guards.adopt && listed.ok ? listed.value.find((sub) => sub.role === role && sub.parent_agent_id === null) : undefined
       const prompted = self.kv.get<string>('prompted:' + task.id)
@@ -375,15 +378,12 @@ async function running(self: Swarm, task: Work.Task, lease: Board.PoolLease): Pr
       }
       track(self, spawned, task)
       Sub.seed(self.kv, spawned.agent, spawned.sub, role)
-      self.kv.put('run:' + task.id, spawned)
-      if (!budgeted) {
-        const room = budget - (await dispatched(self, swarm, spawned))
-        const set = await Gateway.budget(self.env, swarm, spawned.agent, spawned.sub, Flow.number(room > 0n ? room : 0n))
-        if (!set.ok && set.status === Limits.Http.paymentRequired) return await refusal(self, task, lease, set)
-      }
-      await strays(self, swarm, spawned.agent)
+      attempt = Attempt.write(self.kv, task.id, was, { bound: budgeted, spawned, type: 'spawned' })
       Nodes.emit(self, nid, 'started', 'Run ' + k + ' started' + (spawned.pick ? ' on ' + Setup.name(spawned.pick.model) : ''))
-    }
+      if (!attempt.bound) attempt = await bind(self, swarm, task, lease, budget, attempt)
+      await strays(self, swarm, spawned.agent)
+    } else if (!attempt.bound && guards.rebind) attempt = await bind(self, swarm, task, lease, budget, attempt)
+    const spawned = attempt.spawned
     self.kv.delete('paid:' + task.id)
     self.kv.delete('unready:' + task.id)
     self.kv.delete('rest:' + task.id)
@@ -393,6 +393,15 @@ async function running(self: Swarm, task: Work.Task, lease: Board.PoolLease): Pr
     rt.aborts.delete(task.id)
     idle(self, task.id)
   }
+}
+
+async function bind(self: Swarm, swarm: string, task: Work.Task, lease: Board.PoolLease, budget: bigint, attempt: Extract<Attempt.Attempt, { kind: 'Spawned' }>) {
+  const spawned = attempt.spawned
+  const room = budget - (await dispatched(self, swarm, spawned))
+  const set = await Gateway.budget(self.env, swarm, spawned.agent, spawned.sub, Flow.number(room > 0n ? room : 0n))
+  const retry = !set.ok && (set.status === Limits.Http.paymentRequired || (guards.rebind && (set.status === Limits.Http.conflict || set.status >= Limits.Http.failed)))
+  if (retry) return refusal(self, task, lease, set)
+  return Attempt.write(self.kv, task.id, attempt, { type: 'bound' })
 }
 
 function track(self: Swarm, spawned: Nodes.Spawned, task: Work.Task) {

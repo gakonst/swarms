@@ -11,6 +11,7 @@ export const limits = {
   end: { amountMost: 5 },
   money: { cent: 10_000n, cents: 100, places: 6, unit: 1_000_000n },
   pick: { fuzz: 300, harnesses: ['claude', 'codex'], sideUsd: 0.002, turnUsd: 0.004 },
+  rebind: { failuresMost: 2, waitMs: 20_000 },
   refold: { refusalsMost: 2 },
   ride: { amountLeast: 1, amountMost: 20, childrenMost: 3, startingMost: 3, stepLeast: 2, stepMost: 8 },
   steer: { amountMost: 9, notesMost: 3, settleMs: 100 },
@@ -83,6 +84,7 @@ const mutants = {
   kick: false,
   needs: false,
   patience: false,
+  rebind: false,
   relay: false,
   topped: false,
 }
@@ -106,7 +108,8 @@ async function armed() {
     target[key] = value
     undo.push(() => void (target[key] = was))
   }
-  for (const key of ['bound', 'claims', 'halt', 'heard', 'kick', 'needs', 'relay', 'topped'] as const) if (mutants[key]) set(Runner.guards, key, false)
+  for (const key of ['bound', 'claims', 'halt', 'heard', 'kick', 'needs', 'rebind', 'relay', 'topped'] as const)
+    if (mutants[key]) set(Runner.guards, key, false)
   if (mutants.patience) set(Runner.timing, 'spawnMs', 0)
   if (mutants.cap) set(Nodes.defaults, 'runCap', Nodes.defaults.runMin)
   if (mutants.harness) {
@@ -580,6 +583,61 @@ async function refold(seed: string): Promise<Outcome> {
   })
 }
 
+async function rebind(seed: string): Promise<Outcome> {
+  return scenario(seed, 'rebind', async (random, fail, D) => {
+    const Runner = await import('../../src/worker/Runner.ts')
+    const L = limits.ride
+    const step = random.int(L.stepLeast, L.stepMost)
+    const amount = random.int(L.amountLeast, L.amountMost)
+    const bound = units(Math.min(step, amount))
+    const turn = BigInt(Math.round(limits.pick.turnUsd * Number(limits.money.unit)))
+    const failures = random.int(1, limits.rebind.failuresMost)
+    const restart = random.chance(0.5)
+    const g = D.gateway()
+    g.state.spawnRoute = false
+    let refused = 0
+    const route = async (request: Request, url: URL) => {
+      if (/^\/v1\/agents\/agt_d\d+\/subagents\/\d+\/budget$/.test(url.pathname) && refused < failures) {
+        refused += 1
+        return Response.json({ code: 'unavailable', detail: 'the gateway is restarting' }, { status: 503 })
+      }
+      return g.route(request, url)
+    }
+    const rest = Runner.guards.rest
+    Runner.guards.rest = false
+    const w = await plant(D, route as never, { runStep: usd(units(step)) })
+    const wait = waiter(D, fail)
+    const told = failures + ' refused budget calls' + (restart ? ' and a restart' : '') + ' with step ' + step + ' and pledge ' + amount
+    try {
+      await w.swarm.treePledge(D.id, { amount: String(amount), contributor: D.ana, hash: hash(random), nid: null })
+      if (!(await wait('spawn bound', told + ': the first refusal', () => refused >= 1))) return { steps: 1, w }
+      if (restart) {
+        await Runner.stop(w.swarm)
+        w.swarm.runtime = undefined
+        await Runner.tick(w.swarm)
+      }
+      const set = await wait(
+        'spawn bound',
+        told + ': the budget bound',
+        async () => {
+          if (g.budgets.length === 0) await Runner.tick(w.swarm)
+          return g.budgets.length > 0
+        },
+        limits.rebind.waitMs,
+      )
+      if (!set) return { steps: 2, w }
+      if (g.subs.length !== 1 || g.prompts.length !== 1) fail('spawn once', told + ': ' + g.subs.length + ' subagents from ' + g.prompts.length + ' prompts')
+      if (JSON.stringify(g.budgets) !== JSON.stringify([[1, dollars(bound - turn)]]))
+        fail('spawn bound', told + ': budgets set ' + JSON.stringify(g.budgets) + ', not ' + dollars(bound - turn))
+      return { steps: 3, w }
+    } finally {
+      Runner.guards.rest = rest
+      await Runner.stop(w.swarm)
+      w.restore()
+    }
+  })
+}
+
 async function stream(seed: string): Promise<Outcome> {
   return scenario(seed, 'stream', async (random, fail, D) => {
     const Runner = await import('../../src/worker/Runner.ts')
@@ -776,6 +834,7 @@ export const scenarios: Record<string, (seed: string) => Promise<Outcome>> = {
   'mf-runner.check': check,
   'mf-runner.end': end,
   'mf-runner.pick': pick,
+  'mf-runner.rebind': rebind,
   'mf-runner.refold': refold,
   'mf-runner.ride': ride,
   'mf-runner.steer': steer,
@@ -785,6 +844,7 @@ export const scenarios: Record<string, (seed: string) => Promise<Outcome>> = {
 export const canaries: { flip: () => () => void; invariant: string; name: string; scenario: string; seeds: string[] }[] = [
   { flip: mutant('patience'), invariant: 'spawn once', name: 'mf-runner.ride.patience', scenario: 'mf-runner.ride', seeds: ['1', '2', '4'] },
   { flip: mutant('bound'), invariant: 'spawn bound', name: 'mf-runner.ride.bound', scenario: 'mf-runner.ride', seeds: ['1', '3', '5'] },
+  { flip: mutant('rebind'), invariant: 'spawn bound', name: 'mf-runner.rebind.resume', scenario: 'mf-runner.rebind', seeds: ['1', '2', '3'] },
   { flip: mutant('cap'), invariant: 'money', name: 'mf-runner.ride.cap', scenario: 'mf-runner.ride', seeds: ['1', '2', '3'] },
   { flip: mutant('needs'), invariant: 'split', name: 'mf-runner.ride.needs', scenario: 'mf-runner.ride', seeds: ['4', '7', '13'] },
   { flip: mutant('drop'), invariant: 'proven', name: 'mf-runner.check.drop', scenario: 'mf-runner.check', seeds: ['1', '2', '6'] },
