@@ -81,7 +81,12 @@ export function Told(props: { act: Pay.Act; config: Config | undefined; onFund: 
         {act.tries < Pay.retries.length ? 'Trying again by itself. Nothing is paid twice.' : 'Nothing is paid twice.'}
       </Alert>
     )
-  if (act.at === 'counted') return <Alert action={{ label: 'Add more', onClick: () => Pay.forget(props.slot) }} title={`${act.started ? 'You started it' : "You're riding"}. ${dollars(act.amount)} is in.`} tone="good" />
+  if (act.at === 'counted')
+    return (
+      <Alert action={{ label: 'Add more', onClick: () => Pay.forget(props.slot) }} title={`${act.started ? 'You started it' : "You're riding"}. ${dollars(act.amount)} is in.`} tone={act.unsent ? 'warn' : 'good'}>
+        {act.unsent && `Your note was not sent: ${act.unsent}`}
+      </Alert>
+    )
   if (act.at === 'refused')
     return (
       <Alert action={props.config && { href: `${props.config.explorer}/tx/${act.owed.hash}`, label: short(act.owed.hash) }} title="Sent, but it cannot be counted." tone="bad">

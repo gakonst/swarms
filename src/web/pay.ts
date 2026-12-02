@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react'
+import * as z from 'zod/mini'
 import * as Limits from '../shared/Limits.ts'
 import * as Api from './api.ts'
 import { message } from './hooks.ts'
@@ -14,7 +15,7 @@ export type Act =
   | { at: 'paying' }
   | { at: 'counting'; owed: Owed; tries: number }
   | { at: 'owed'; owed: Owed; tries: number }
-  | { amount: string; at: 'counted'; node?: string | undefined; parent?: string | undefined; started?: boolean | undefined; swarm: string; title?: string | undefined }
+  | { amount: string; at: 'counted'; node?: string | undefined; parent?: string | undefined; started?: boolean | undefined; swarm: string; title?: string | undefined; unsent?: string | undefined }
   | { at: 'failed'; error: string; why: Why }
   | { at: 'refused'; error: string; owed: Owed }
 
@@ -23,14 +24,14 @@ export type Event =
   | { type: 'signed' }
   | { type: 'created' }
   | { owed: Owed; type: 'sent' }
-  | { type: 'counted' }
+  | { type: 'counted'; unsent?: string | undefined }
   | { type: 'later' }
   | { error: string; type: 'refused' }
   | { error: string; type: 'failed' }
   | { type: 'retry' }
   | { type: 'reset' }
 
-export type Counted = { at: 'counted' } | { at: 'later' } | { at: 'refused'; reason: string }
+export type Counted = { at: 'counted'; unsent?: string | undefined } | { at: 'later' } | { at: 'refused'; reason: string }
 
 export const idle: Act = { at: 'idle' }
 
@@ -70,7 +71,7 @@ export function next(act: Act, event: Event): Act | null {
     case 'sent':
       return act.at === 'paying' ? { at: 'counting', owed: event.owed, tries: 0 } : null
     case 'counted':
-      return act.at === 'counting' ? { amount: act.owed.amount, at: 'counted', node: act.owed.node, parent: act.owed.parent, started: act.owed.started, swarm: act.owed.swarm, title: act.owed.title } : null
+      return act.at === 'counting' ? { amount: act.owed.amount, at: 'counted', node: act.owed.node, parent: act.owed.parent, started: act.owed.started, swarm: act.owed.swarm, title: act.owed.title, unsent: event.unsent } : null
     case 'later':
       return act.at === 'counting' ? { at: 'owed', owed: act.owed, tries: act.tries } : null
     case 'refused':
@@ -98,13 +99,33 @@ export function code(error: unknown) {
 
 const kept = 'swarms.owed'
 
-let saved: { all: readonly Owed[]; raw: string | null } = { all: [], raw: null }
+type Kept = { owed: Owed; tries: number }
+
+const fields = {
+  amount: z.string(),
+  hash: z.string(),
+  node: z.optional(z.string()),
+  note: z.string(),
+  parent: z.optional(z.string()),
+  started: z.optional(z.boolean()),
+  swarm: z.string(),
+  title: z.optional(z.string()),
+}
+
+const Stored = z.union([z.object({ ...fields, tries: z.number(), v: z.literal(1) }), z.object(fields)])
+
+function parse(each: unknown): Kept[] {
+  const read = Stored.safeParse(each)
+  if (!read.success) return []
+  const { tries, v, ...owed } = { tries: 0, v: 0, ...read.data }
+  return [{ owed, tries: v === 1 ? tries : 0 }]
+}
+
+let saved: { all: readonly Kept[]; raw: string | null } = { all: [], raw: null }
 
 const acts = new Map<string, Act>()
 
 const derived = new WeakMap<Owed, Act & { at: 'owed' }>()
-
-const tried = new Map<string, number>()
 
 const watchers = new Map<string, Set<() => void>>()
 
@@ -119,20 +140,20 @@ function notify() {
   for (const listeners of [...watchers.values()]) for (const listener of [...listeners]) listener()
 }
 
-function owing(): readonly Owed[] {
+function owing(): readonly Kept[] {
   if (Api.fixture) return saved.all
   try {
     const raw = localStorage.getItem(kept)
     if (raw !== saved.raw) {
       const all: unknown = raw ? JSON.parse(raw) : []
-      saved = { all: Array.isArray(all) ? (all as Owed[]).filter((each) => typeof each?.hash === 'string' && typeof each?.swarm === 'string') : [], raw }
+      saved = { all: Array.isArray(all) ? all.flatMap(parse) : [], raw }
     }
   } catch {}
   return saved.all
 }
 
-function keep(all: readonly Owed[]) {
-  const raw = JSON.stringify(all)
+function keep(all: readonly Kept[]) {
+  const raw = JSON.stringify(all.map((each) => ({ ...each.owed, tries: each.tries, v: 1 })))
   let stored = saved.raw
   try {
     if (!Api.fixture) {
@@ -141,20 +162,18 @@ function keep(all: readonly Owed[]) {
     }
   } catch {}
   saved = { all, raw: stored }
-  const owed = new Set(all.map((each) => each.hash))
-  for (const hash of [...tried.keys()]) if (!owed.has(hash)) tried.delete(hash)
 }
 
 function without(owed: Owed) {
-  return owing().filter((each) => each.hash !== owed.hash)
+  return owing().filter((each) => each.owed.hash !== owed.hash)
 }
 
 export function flow(slot: string): Act {
   const act = acts.get(slot)
   if (act) return act
-  const owed = owing().find((each) => home(each) === slot)
-  if (!owed) return idle
-  const tries = tried.get(owed.hash) ?? 0
+  const kept = owing().find((each) => home(each.owed) === slot)
+  if (!kept) return idle
+  const { owed, tries } = kept
   const known = derived.get(owed)
   if (known?.tries === tries) return known
   const waiting = { at: 'owed', owed, tries } as const
@@ -172,7 +191,7 @@ export function move(slot: string, event: Event) {
   if (!to) throw new Error(`A payment cannot go from ${from.at} on ${event.type}.`)
   const at = event.type === 'sent' ? home(event.owed) : slot
   if (at !== slot) acts.delete(slot)
-  if (to.at === 'owed') tried.set(to.owed.hash, to.tries)
+  if (to.at === 'owed') keep(owing().map((each) => (each.owed.hash === to.owed.hash ? { owed: each.owed, tries: to.tries } : each)))
   if (to.at === 'idle' || to.at === 'owed') acts.delete(at)
   else acts.set(at, to)
   schedule(at, to)
@@ -225,8 +244,10 @@ async function count(owed: Owed): Promise<Counted> {
     try {
       if (owed.node) {
         await Api.ride(owed.swarm, { hash: owed.hash, node: owed.node })
-        if (owed.note) await Api.steerNode(owed.swarm, owed.node, { amount: '0', note: owed.note }).catch(() => {})
-      } else await Api.contribute(owed.swarm, { hash: owed.hash, ...note })
+        const unsent = owed.note ? await Api.steerNode(owed.swarm, owed.node, { amount: '0', note: owed.note }).then(() => undefined, (error: unknown) => message(error)) : undefined
+        return unsent ? { at: 'counted', unsent } : { at: 'counted' }
+      }
+      await Api.contribute(owed.swarm, { hash: owed.hash, ...note })
       return { at: 'counted' }
     } catch (error) {
       if (code(error) === 'conflict') return { at: 'counted' }
@@ -242,16 +263,13 @@ async function count(owed: Owed): Promise<Counted> {
 
 async function counting(owed: Owed) {
   const counted = await count(owed)
-  if (counted.at !== 'later') {
-    keep(without(owed))
-    tried.delete(owed.hash)
-  }
-  move(home(owed), counted.at === 'counted' ? { type: 'counted' } : counted.at === 'refused' ? { error: counted.reason, type: 'refused' } : { type: 'later' })
+  if (counted.at !== 'later') keep(without(owed))
+  move(home(owed), counted.at === 'counted' ? { type: 'counted', unsent: counted.unsent } : counted.at === 'refused' ? { error: counted.reason, type: 'refused' } : { type: 'later' })
   return counted
 }
 
 export function record(owed: Owed, from = home(owed)) {
-  keep([...without(owed), owed])
+  keep([...without(owed), { owed, tries: 0 }])
   move(from, { owed, type: 'sent' })
   return counting(owed)
 }
@@ -270,7 +288,7 @@ export function forget(slot: string) {
 
 export function ghosts(swarm: string, parent: string): readonly { act: Act; owed: Owed }[] {
   const found = new Map<string, { act: Act; owed: Owed }>()
-  for (const owed of owing()) if (owed.swarm === swarm && owed.parent === parent) found.set(owed.hash, { act: flow(home(owed)), owed })
+  for (const { owed } of owing()) if (owed.swarm === swarm && owed.parent === parent) found.set(owed.hash, { act: flow(home(owed)), owed })
   for (const act of acts.values()) {
     const owed = sent(act)
     if (owed && owed.swarm === swarm && owed.parent === parent) found.set(owed.hash, { act, owed })
@@ -279,7 +297,7 @@ export function ghosts(swarm: string, parent: string): readonly { act: Act; owed
 }
 
 export function resume() {
-  for (const owed of owing()) if (flow(home(owed)).at === 'owed') void retry(home(owed))
+  for (const { owed } of owing()) if (flow(home(owed)).at === 'owed') void retry(home(owed))
 }
 
 if (typeof document !== 'undefined') {

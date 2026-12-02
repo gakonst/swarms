@@ -42,7 +42,9 @@ async function pay(seed: string): Promise<Outcome> {
 
   const counted = Response.json({ contribution: { hash: '0xabc' }, swarm: {} })
 
-  const owed = () => JSON.parse(stored.get('swarms.owed') ?? '[]') as PayModule.Owed[]
+  const kept = () => JSON.parse(stored.get('swarms.owed') ?? '[]') as (PayModule.Owed & { tries: number; v: number })[]
+
+  const owed = () => kept().map(({ tries: _tries, v: _v, ...each }) => each)
 
   const every: Record<PayModule.Act['at'], PayModule.Act> = {
     counted: { amount: '5.000000', at: 'counted', swarm: 's1' },
@@ -111,6 +113,7 @@ async function pay(seed: string): Promise<Outcome> {
           started: undefined,
           swarm: 's1',
           title: undefined,
+          unsent: undefined,
         })
         a.deepEqual(Pay.next({ at: 'counting', owed: sent, tries: 2 }, { type: 'later' }), { at: 'owed', owed: sent, tries: 2 })
         a.deepEqual(Pay.next({ at: 'owed', owed: sent, tries: 2 }, { type: 'retry' }), { at: 'counting', owed: sent, tries: 3 })
@@ -172,6 +175,7 @@ async function pay(seed: string): Promise<Outcome> {
             started: undefined,
             swarm: 's1',
             title: undefined,
+            unsent: undefined,
           })
         }
         const asked = answering(counted)
@@ -216,6 +220,7 @@ async function pay(seed: string): Promise<Outcome> {
           started: undefined,
           swarm: 's1',
           title: undefined,
+          unsent: undefined,
         })
         a.deepEqual(owed(), [])
         a.deepEqual(Pay.flow('s1'), { at: 'idle' })
@@ -270,6 +275,7 @@ async function pay(seed: string): Promise<Outcome> {
           started: undefined,
           swarm: 's1',
           title: 'A new lemma',
+          unsent: undefined,
         })
         a.deepEqual(Pay.ghosts('s1', 'root'), [])
         a.deepEqual(heard, ['s1/propose/root signing', 's1/propose/root creating', 's1/propose/root paying', 's1/n/n9 counting', 's1/n/n9 counted'])
@@ -321,6 +327,7 @@ async function pay(seed: string): Promise<Outcome> {
           started: undefined,
           swarm: 's1',
           title: 'A late lemma',
+          unsent: undefined,
         })
         a.deepEqual(owed(), [])
       },
@@ -339,6 +346,58 @@ async function pay(seed: string): Promise<Outcome> {
         a.deepEqual(Pay.flow('s9'), { at: 'owed', owed: { ...sent, swarm: 's9' }, tries: 0 })
         answering(counted)
         a.deepEqual(await Pay.retry('s9'), { at: 'counted' })
+        a.deepEqual(owed(), [])
+      },
+    ],
+    [
+      'a ride whose note is refused is counted and says the note was not sent',
+      async (_t) => {
+        const Pay = await loaded()
+        const rode: PayModule.Owed = { amount: '1.000000', hash: '0xbee', node: 'n3', note: 'try rust', swarm: 's1' }
+        const at = Pay.slot('s1', 'n3')
+        const asked = answering(counted, problem(403, 'forbidden', 'Pick a username first.'))
+        Pay.move(at, events.start)
+        a.deepEqual(await Pay.record(rode), { at: 'counted', unsent: 'Pick a username first.' })
+        a.equal(asked.length, 2)
+        const told = Pay.flow(at)
+        a.equal(told.at === 'counted' ? told.unsent : undefined, 'Pick a username first.')
+        a.deepEqual(owed(), [])
+        Pay.move(at, events.reset)
+        answering(counted, counted)
+        Pay.move(at, events.start)
+        a.deepEqual(await Pay.record({ ...rode, hash: '0xbef' }), { at: 'counted' })
+        Pay.move(at, events.reset)
+      },
+    ],
+    [
+      'a kept transfer an older page wrote still reads, and what this page keeps an older page still reads',
+      async (_t) => {
+        const older: PayModule.Owed = { ...sent, hash: '0x888', swarm: 's8' }
+        stored.set('swarms.owed', JSON.stringify([older]))
+        const Pay = await loaded()
+        a.deepEqual(Pay.flow('s8'), { at: 'owed', owed: older, tries: 0 })
+        answering(problem(502, 'upstream_failed', 'The gateway did not credit the transfer: timeout'))
+        a.deepEqual(await Pay.retry('s8'), { at: 'later' })
+        a.deepEqual(kept(), [{ ...older, tries: 1, v: 1 }])
+        a.ok(kept().every((each) => typeof each.hash === 'string' && typeof each.swarm === 'string'))
+        answering(counted)
+        a.deepEqual(await Pay.retry('s8'), { at: 'counted' })
+        a.deepEqual(owed(), [])
+      },
+    ],
+    [
+      'a reload resumes the retry count of a kept transfer',
+      async (_t) => {
+        const Pay = await loaded()
+        const late: PayModule.Owed = { ...sent, hash: '0x777', swarm: 's7' }
+        answering(problem(502, 'upstream_failed', 'The gateway did not credit the transfer: timeout'))
+        Pay.move('s7', events.start)
+        a.deepEqual(await Pay.record(late), { at: 'later' })
+        a.deepEqual(await Pay.retry('s7'), { at: 'later' })
+        const reloaded = await loaded()
+        a.deepEqual(reloaded.flow('s7'), { at: 'owed', owed: late, tries: 1 })
+        answering(counted)
+        a.deepEqual(await reloaded.retry('s7'), { at: 'counted' })
         a.deepEqual(owed(), [])
       },
     ],
@@ -370,5 +429,26 @@ export const canaries: { flip: () => () => void; invariant: string; name: string
     name: 'pay.signed',
     scenario: 'pay',
     seeds: ['1', '2', '3'],
+  },
+  {
+    flip: mutant('pay.unsent', 'src/web/pay.ts', '(error: unknown) => message(error))', '() => undefined)'),
+    invariant: 'a ride whose note is refused is counted and says the note was not sent',
+    name: 'pay.unsent',
+    scenario: 'pay',
+    seeds: ['1', '2'],
+  },
+  {
+    flip: mutant('pay.older', 'src/web/pay.ts', ', z.object(fields)])', '])'),
+    invariant: 'a kept transfer an older page wrote still reads, and what this page keeps an older page still reads',
+    name: 'pay.older',
+    scenario: 'pay',
+    seeds: ['1', '2'],
+  },
+  {
+    flip: mutant('pay.tries', 'src/web/pay.ts', 'tries: v === 1 ? tries : 0', 'tries: 0'),
+    invariant: 'a reload resumes the retry count of a kept transfer',
+    name: 'pay.tries',
+    scenario: 'pay',
+    seeds: ['1', '2'],
   },
 ]

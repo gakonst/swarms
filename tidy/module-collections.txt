@@ -8,7 +8,7 @@ src/web/Markdown.tsx 1 pre-existing; bound it in Limits or move it into the requ
 src/web/names.ts 1 pre-existing; bound it in Limits or move it into the request or Durable Object
 src/web/outbox.ts 6 pre-existing; bound it in Limits or move it into the request or Durable Object
 src/web/pages.ts 1 pre-existing; bound it in Limits or move it into the request or Durable Object
-src/web/pay.ts 6 pre-existing; bound it in Limits or move it into the request or Durable Object
+src/web/pay.ts 5 pre-existing; bound it in Limits or move it into the request or Durable Object
 src/web/router.tsx 1 pre-existing; bound it in Limits or move it into the request or Durable Object
 src/web/Search.tsx 2 pre-existing; bound it in Limits or move it into the request or Durable Object
 src/web/Share.tsx 2 pre-existing; bound it in Limits or move it into the request or Durable Object
