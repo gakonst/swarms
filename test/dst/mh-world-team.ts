@@ -50,13 +50,14 @@ function world(kit: Kit, operator: string, swarm: string, options: { creator: Ad
   const teams = new Map<string, Team>()
   const calls: string[] = []
   const down = new Set<string>()
+  const once = new Set<string>()
   const told: Roster[] = []
   const deposits = new Map<string, unknown[]>()
   let made = 0
   const gateway = async (request: Request) => {
     const path = new URL(request.url).pathname
     calls.push(path)
-    if (down.has(path)) return Response.json({ detail: 'down' }, { status: 503 })
+    if (down.has(path) || once.delete(path)) return Response.json({ detail: 'down' }, { status: 503 })
     if (path === '/api/keys/me') return Response.json({ wallet: operator })
     if (path === '/api/keys/backings') return Response.json({ backings: [], left: '5', spent: '0' })
     const body = (await request.json()) as {
@@ -131,7 +132,7 @@ function world(kit: Kit, operator: string, swarm: string, options: { creator: Ad
     return told
   }
   const creates = () => calls.filter((path) => path === '/v1/teams/create').length
-  return { calls, creates, db, deposits, down, env, give, name, room, seated, settled, teams, told }
+  return { calls, creates, db, deposits, down, env, give, name, once, room, seated, settled, teams, told }
 }
 
 function expect(checks: Checks) {
@@ -283,6 +284,38 @@ async function team(seed: string): Promise<Outcome> {
           const mended = await value('leader seated', 'the creator seating cyd', Operations.seat(w.env, { member: cyd, swarm }, ada))
           same('leader seated', 'admins once mended', mended.admins, [ada])
           same('leader seated', 'gateway team once mended', w.seated(team), [ada + ':admin', cyd + ':member'].toSorted())
+        },
+      ],
+      [
+        'promoted',
+        'a leader promoted midway keeps a seat',
+        async (swarm) => {
+          const w = world(kit, operator, swarm, { creator: ada })
+          const team = (await value('a leader promoted midway keeps a seat', 'the creator seating bob', Operations.seat(w.env, { member: bob, swarm }, ada)))
+            .team as string
+          w.teams.get(team)?.members.set(ada, { limit: null, role: 'member' })
+          Team.forget(swarm)
+          w.once.add('/v1/teams/add')
+          await status(
+            'a leader promoted midway keeps a seat',
+            'seating cyd while the gateway drops one add',
+            Operations.seat(w.env, { member: cyd, swarm }, ada),
+            502,
+          )
+          same(
+            'a leader promoted midway keeps a seat',
+            'gateway team after a promotion died midway',
+            w.seated(team),
+            [ada + ':member', bob + ':member'].toSorted(),
+          )
+          Team.forget(swarm)
+          await value('a leader promoted midway keeps a seat', 'seating cyd again', Operations.seat(w.env, { member: cyd, swarm }, ada))
+          same(
+            'a leader promoted midway keeps a seat',
+            'gateway team once promoted',
+            w.seated(team),
+            [ada + ':admin', bob + ':member', cyd + ':member'].toSorted(),
+          )
         },
       ],
       [
@@ -584,6 +617,13 @@ export const canaries: Canary[] = [
     'if (chair) await Gateway.dismiss(env, team, address)',
     'if (!chair) await Gateway.dismiss(env, team, address)',
     'leader seated',
+  ),
+  canary(
+    'world.team.promoted',
+    'src/worker/Team.ts',
+    'if (chair && !after) await Gateway.enlist(',
+    'if (chair && !after && false) await Gateway.enlist(',
+    'a leader promoted midway keeps a seat',
   ),
   canary(
     'world.team.biggest',

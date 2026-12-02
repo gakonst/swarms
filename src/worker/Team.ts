@@ -110,7 +110,9 @@ async function led(env: Cloudflare.Env, team: string, admin: Address): Promise<P
   if (chair?.role === 'admin') return Problem.ok(null)
   if (chair) await Gateway.dismiss(env, team, address)
   const added = await Gateway.enlist(env, team, { member: address, role: 'admin' })
-  if (added.ok || (await leads())?.role === 'admin') return Problem.ok(null)
+  const after = await leads()
+  if (added.ok || after?.role === 'admin') return Problem.ok(null)
+  if (chair && !after) await Gateway.enlist(env, team, { member: address, role: chair.role })
   return Problem.fail(Limits.Http.upstream, 'upstream_failed', `The gateway did not add the swarm's admin to its team: ${added.detail}`)
 }
 
