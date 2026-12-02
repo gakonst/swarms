@@ -4,9 +4,9 @@ import { decimal } from '../shared/Memo.ts'
 import * as Nickname from '../shared/Nickname.ts'
 import * as Site from '../shared/Site.ts'
 import * as Limits from '../shared/Limits.ts'
-import { explain } from './Alert.tsx'
+import { Alert, explain } from './Alert.tsx'
 import { signed, usd } from './format.ts'
-import { message, useConfig, usePoll, useSolo, useWallet } from './hooks.ts'
+import { message, useConfig, useFunding, usePoll, useSolo, useWallet } from './hooks.ts'
 import * as Api from './api.ts'
 import { here } from './boot.ts'
 import { General } from './General.tsx'
@@ -76,8 +76,7 @@ function WalletButton(props: { config: Config | undefined }) {
   const wallet = useWallet()
   const [error, setError] = useState<string>()
   const [open, setOpen] = useState(false)
-  const [funding, setFunding] = useState(false)
-  const [funded, setFunded] = useState<string>()
+  const [funding, fund] = useFunding(props.config)
   const [signing, setSigning] = useState(false)
   const menu = useRef<HTMLDivElement>(null)
   const token = wallet.session?.token
@@ -112,42 +111,38 @@ function WalletButton(props: { config: Config | undefined }) {
 
   useSolo(open, close)
 
-  const fund = () => {
-    if (!props.config || funding) return
-    setFunding(true)
-    setFunded(undefined)
-    Wallet.fund(props.config).then(
-      (status) => {
-        setError(undefined)
-        if (status === 'received') setFunded('Funds added.')
-      },
-      (reason: unknown) => setFunded(explain(message(reason)).title),
-    ).finally(() => setFunding(false))
+  const add = () => {
+    void fund().then((done) => {
+      if (done && done.at !== 'failed') setError(undefined)
+    })
   }
+
+  const failed = funding.at === 'failed' ? explain(funding.error) : undefined
 
   if (wallet.address)
     return (
       <div className="wallet-menu" data-open={open} onPointerEnter={() => props.config && Wallet.primeFunds(props.config)} ref={menu}>
-        <button aria-busy={wallet.pending || funding || undefined} aria-expanded={open} aria-haspopup="menu" className="btn btn-medium wallet" onClick={() => (open ? close() : setOpen(true))} title={error ?? (wallet.account ? `@${wallet.account.handle} · ${wallet.address}` : wallet.email ? `${wallet.email} · ${wallet.address}` : 'Your Tempo ID')} type="button">
+        <button aria-busy={wallet.pending || funding.at === 'adding' || undefined} aria-expanded={open} aria-haspopup="menu" className="btn btn-medium wallet" onClick={() => (open ? close() : setOpen(true))} title={error ?? (wallet.account ? `@${wallet.account.handle} · ${wallet.address}` : wallet.email ? `${wallet.email} · ${wallet.address}` : 'Your Tempo ID')} type="button">
           <span>{signed(wallet.account, wallet.address, wallet.email)}</span>
           {wallet.balance !== undefined && <span className="wallet-balance">{usd(decimal(wallet.balance))}</span>}
         </button>
         <div className="wallet-drop">
           <div className="wallet-list" onClick={close} role="menu">
             {wallet.balance !== undefined && <p className="wallet-note">{usd(decimal(wallet.balance))} in your wallet</p>}
-            {funded && <p className="wallet-note" role="status">{funded}</p>}
+            {funding.at === 'added' && <p className="wallet-note" role="status">Funds added.</p>}
+            {failed && <Alert title={failed.title} tone="bad">{failed.detail}</Alert>}
             <button
-              aria-busy={funding || undefined}
+              aria-busy={funding.at === 'adding' || undefined}
               className="wallet-out"
-              disabled={funding}
+              disabled={funding.at === 'adding'}
               onClick={(event) => {
                 event.stopPropagation()
-                fund()
+                add()
               }}
               role="menuitem"
               type="button"
             >
-              {funding ? 'Adding funds…' : 'Add funds'}
+              {funding.at === 'adding' ? 'Adding funds…' : 'Add funds'}
             </button>
             <Link className="wallet-out" to={mine(wallet.account, wallet.address)}>Your profile</Link>
             {props.config?.ownAi !== false && <Link className="wallet-out" to="/me/ai">Use your own AI</Link>}

@@ -4,6 +4,7 @@ import * as Limits from '../shared/Limits.ts'
 import * as Api from './api.ts'
 import * as Attempt from './attempt.ts'
 import { boot, seeded } from './boot.ts'
+import * as Funding from './funding.ts'
 import * as Local from './local.ts'
 import * as Wallet from './wallet.ts'
 
@@ -237,6 +238,21 @@ export function useMedia(query: string) {
 
 export function useWallet() {
   return useSyncExternalStore(Wallet.subscribe, Wallet.snapshot, Wallet.initial)
+}
+
+export function useFunding(config: Config | undefined) {
+  const [now, setNow] = useState<Funding.Funding>(Funding.idle)
+  const live = useRef(now)
+  const write = useCallback((next: Funding.Funding) => {
+    live.current = next
+    setNow(next)
+  }, [])
+  const fund = useCallback(() => (config ? Funding.add(() => live.current, write, () => Wallet.fund(config)) : Promise.resolve(undefined)), [config, write])
+  const reset = useCallback(() => {
+    const next = Funding.next(live.current, { type: 'reset' })
+    if (next) write(next)
+  }, [write])
+  return [now, fund, reset] as const
 }
 
 export function useAttempt() {

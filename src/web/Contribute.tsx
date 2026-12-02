@@ -3,7 +3,7 @@ import type { Config, Currency } from '../shared/Api.ts'
 import { decimal, units } from '../shared/Memo.ts'
 import { here } from './boot.ts'
 import { mach, short, usd } from './format.ts'
-import { message, useWallet } from './hooks.ts'
+import { message, useFunding, useWallet } from './hooks.ts'
 import { Alert, explain } from './Alert.tsx'
 import * as Amount from './amount.ts'
 import * as Pay from './pay.ts'
@@ -130,8 +130,7 @@ export function Fuel(props: {
   const wallet = useWallet()
   const [amount, setAmount] = useState(props.prefill.amount)
   const [picked] = useState<Currency | undefined>(props.prefill.token)
-  const [funding, setFunding] = useState(false)
-  const [added, setAdded] = useState(false)
+  const [funding, add, reset] = useFunding(props.config)
   const act = Pay.useFlow(props.slot)
   const told = useRef<HTMLDivElement>(null)
   const steer = useRef<HTMLInputElement>(null)
@@ -158,7 +157,7 @@ export function Fuel(props: {
   const floor = Amount.floor(props.least)
   const ok = Amount.valid(amount, floor)
   const signed = !!wallet.session
-  const ready = ok && !!props.config && !busy && !props.locked && !props.ended && act.at !== 'owed' && !funding
+  const ready = ok && !!props.config && !busy && !props.locked && !props.ended && act.at !== 'owed' && funding.at !== 'adding'
   const text = props.note.trim()
   const least = Math.ceil(Number(floor) * Limits.Web.centsPerDollar) / Limits.Web.centsPerDollar
   const marks = grown(least > stops[0] ? [least, ...stops.filter((stop) => stop > least)] : stops, amount)
@@ -167,18 +166,11 @@ export function Fuel(props: {
   const said = props.creates && !signed ? `Sign in and ${verb.charAt(0).toLowerCase()}${verb.slice(1)}` : verb
 
   const fund = async () => {
-    if (!props.config || funding) return
-    setFunding(true)
-    setAdded(false)
-    try {
-      if ((await Wallet.fund(props.config)) !== 'received') return
-      if (Pay.flow(props.slot).at === 'failed') Pay.forget(props.slot)
-      setAdded(true)
-    } catch {
-    } finally {
-      setFunding(false)
-    }
+    const done = await add()
+    if (done?.at === 'added' && Pay.flow(props.slot).at === 'failed') Pay.forget(props.slot)
   }
+
+  const broke = funding.at === 'failed' ? explain(funding.error) : undefined
 
   const retry = () => void Pay.retry(props.slot)
 
@@ -187,7 +179,7 @@ export function Fuel(props: {
     const start = { creates: !!props.creates, signed: !!Wallet.snapshot().session, type: 'start' } as const
     if (!config || !ready || !Pay.can(props.slot, start)) return
     Pay.move(props.slot, start)
-    setAdded(false)
+    reset()
     try {
       if (start.creates && !start.signed) {
         await Wallet.signIn(config)
@@ -219,10 +211,10 @@ export function Fuel(props: {
       {props.extra}
       {!props.first && props.steers !== false && <input aria-label={props.ask ?? 'What should it try next?'} className="fuel-steer" disabled={busy} onChange={(event) => props.onNote(event.target.value)} placeholder={`${props.ask ?? 'What should it try next?'} (optional)`} ref={steer} value={props.note} />}
       <button aria-busy={busy || undefined} className="btn btn-high fuel-go" disabled={!ready} onClick={() => void submit()} type="button">
-        {busy ? working[act.at as keyof typeof working] : funding ? 'Adding funds…' : props.ended ? 'Ended' : props.locked && props.wants ? props.wants : ok ? `${said} · ${dollars(amount)}` : said}
+        {busy ? working[act.at as keyof typeof working] : funding.at === 'adding' ? 'Adding funds…' : props.ended ? 'Ended' : props.locked && props.wants ? props.wants : ok ? `${said} · ${dollars(amount)}` : said}
       </button>
       <div className="fuel-told" ref={told}>
-        {props.ended && (act.at === 'idle' || act.at === 'failed') ? <Alert title={props.ended} tone="warn" /> : added && act.at === 'idle' ? <Alert title="Funds added." tone="good">{wallet.balance === undefined ? 'Ride it now.' : `Your wallet has ${usd(decimal(wallet.balance))}. Ride it now.`}</Alert> : <Told act={act} config={props.config} onFund={() => void fund()} onRetry={retry} slot={props.slot} />}
+        {props.ended && (act.at === 'idle' || act.at === 'failed') ? <Alert title={props.ended} tone="warn" /> : broke && (act.at === 'idle' || act.at === 'failed') ? <Alert action={{ label: 'Try again', onClick: () => void fund() }} title={broke.title} tone="bad">{broke.detail}</Alert> : funding.at === 'added' && act.at === 'idle' ? <Alert title="Funds added." tone="good">{wallet.balance === undefined ? 'Ride it now.' : `Your wallet has ${usd(decimal(wallet.balance))}. Ride it now.`}</Alert> : <Told act={act} config={props.config} onFund={() => void fund()} onRetry={retry} slot={props.slot} />}
       </div>
     </div>
   )
