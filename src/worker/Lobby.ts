@@ -12,7 +12,8 @@ const socketsMost = Limits.Lobby.socketsMost
 
 const quietMs = Limits.Lobby.quietMs
 
-const room = 'CREATE TABLE IF NOT EXISTS hall (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, author TEXT NOT NULL, name TEXT NOT NULL, text TEXT NOT NULL)'
+const room =
+  'CREATE TABLE IF NOT EXISTS hall (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, author TEXT NOT NULL, name TEXT NOT NULL, text TEXT NOT NULL)'
 
 type Row = { at: number; author: string; id: number; name: string; text: string }
 
@@ -25,11 +26,24 @@ function listed(summary: Summary): Summary {
 }
 
 function gist(summary: Summary) {
-  return JSON.stringify([summary.status, summary.why, summary.title, summary.goal, summary.problem, summary.steering, summary.answer?.at ?? null, summary.answer?.done ?? null, summary.cover?.url ?? null, summary.nickname, summary.picture ?? null])
+  return JSON.stringify([
+    summary.status,
+    summary.why,
+    summary.title,
+    summary.goal,
+    summary.problem,
+    summary.steering,
+    summary.answer?.at ?? null,
+    summary.answer?.done ?? null,
+    summary.cover?.url ?? null,
+    summary.nickname,
+    summary.picture ?? null,
+  ])
 }
 
 export class Lobby extends DurableObject<Cloudflare.Env> {
   sent = new Map<string, { at: number; gist: string; json: string }>()
+  alarmAt: number | null | undefined = undefined
 
   constructor(ctx: DurableObjectState, env: Cloudflare.Env) {
     super(ctx, env)
@@ -39,7 +53,8 @@ export class Lobby extends DurableObject<Cloudflare.Env> {
 
   override async fetch(request: Request) {
     if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') return new Response('Open the lobby as a WebSocket.', { status: Limits.Http.upgrade })
-    if (this.ctx.getWebSockets().length >= socketsMost) return new Response('The lobby is full right now; read the list over HTTP.', { status: Limits.Http.unavailable })
+    if (this.ctx.getWebSockets().length >= socketsMost)
+      return new Response('The lobby is full right now; read the list over HTTP.', { status: Limits.Http.unavailable })
     const [client, server] = Object.values(new WebSocketPair()) as [WebSocket, WebSocket]
     this.ctx.acceptWebSocket(server)
     server.send(JSON.stringify({ type: 'welcome' } satisfies Message))
@@ -55,8 +70,11 @@ export class Lobby extends DurableObject<Cloudflare.Env> {
     const now = Date.now()
     if (last && last.gist === gist(swarm) && now - last.at < quietMs) {
       this.ctx.storage.kv.put(`held:${swarm.id}`, swarm)
-      const alarm = await this.ctx.storage.getAlarm()
-      if (alarm === null || alarm > last.at + quietMs) await this.ctx.storage.setAlarm(last.at + quietMs)
+      const at = last.at + quietMs
+      if (this.alarmAt === undefined) this.alarmAt = await this.ctx.storage.getAlarm()
+      if (this.alarmAt !== null && this.alarmAt <= at) return
+      this.alarmAt = at
+      await this.ctx.storage.setAlarm(at)
       return
     }
     this.send(swarm, json, now)
@@ -94,7 +112,9 @@ export class Lobby extends DurableObject<Cloudflare.Env> {
     if (recent.length >= postsPerMinute) return null
     this.ctx.storage.kv.put(key, [...recent, now])
     const text = redact(input.text)
-    const row = this.ctx.storage.sql.exec<{ id: number }>('INSERT INTO hall (at, author, name, text) VALUES (?, ?, ?, ?) RETURNING id', now, input.author, input.name, text).one()
+    const row = this.ctx.storage.sql
+      .exec<{ id: number }>('INSERT INTO hall (at, author, name, text) VALUES (?, ?, ?, ?) RETURNING id', now, input.author, input.name, text)
+      .one()
     const message = said({ at: now, author: input.author, id: row.id, name: input.name, text })
     const data = JSON.stringify({ message, name: input.name, type: 'said' } satisfies Heard)
     for (const socket of this.ctx.getWebSockets())
@@ -114,6 +134,7 @@ export class Lobby extends DurableObject<Cloudflare.Env> {
       else if (due <= now) this.send(swarm, JSON.stringify(swarm), now)
       else next = Math.min(next ?? due, due)
     }
+    this.alarmAt = next ?? null
     if (next !== undefined) await this.ctx.storage.setAlarm(next)
   }
 
@@ -125,12 +146,15 @@ export class Lobby extends DurableObject<Cloudflare.Env> {
 }
 
 export function enter(env: Cloudflare.Env, request: Request) {
-  if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') return Problem.json({ code: 'invalid_request', detail: 'Open this route as a WebSocket.', status: Limits.Http.invalid })
+  if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket')
+    return Problem.json({ code: 'invalid_request', detail: 'Open this route as a WebSocket.', status: Limits.Http.invalid })
   return env.LOBBY.getByName('lobby').fetch(request)
 }
 
 export function tell(env: Cloudflare.Env, summary: Summary) {
-  return env.LOBBY.getByName('lobby').changed(summary).catch(() => undefined)
+  return env.LOBBY.getByName('lobby')
+    .changed(summary)
+    .catch(() => undefined)
 }
 
 export function hall(env: Cloudflare.Env) {
@@ -138,6 +162,7 @@ export function hall(env: Cloudflare.Env) {
 }
 
 export function listen(env: Cloudflare.Env, request: Request) {
-  if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') return Problem.json({ code: 'invalid_request', detail: 'Open this route as a WebSocket.', status: Limits.Http.invalid })
+  if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket')
+    return Problem.json({ code: 'invalid_request', detail: 'Open this route as a WebSocket.', status: Limits.Http.invalid })
   return hall(env).fetch(request)
 }

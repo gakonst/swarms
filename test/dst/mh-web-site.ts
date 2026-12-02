@@ -323,8 +323,8 @@ export const canaries: Canary[] = [
   canary(
     'web.site.plain',
     'src/worker/Lobby.ts',
-    "export function enter(env: Cloudflare.Env, request: Request) {\n  if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') return",
-    'export function enter(env: Cloudflare.Env, request: Request) {\n  if (!request) return',
+    "export function enter(env: Cloudflare.Env, request: Request) {\n  if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket')\n",
+    'export function enter(env: Cloudflare.Env, request: Request) {\n  if (!request)\n',
     'plain socket route',
     'web_site',
   ),

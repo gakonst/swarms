@@ -103,7 +103,6 @@ src/worker/Flow.ts 1 pre-existing hand formatting
 src/worker/Glyphs.ts 1 pre-existing hand formatting
 src/worker/Hands.ts 1 pre-existing hand formatting
 src/worker/Held.ts 1 pre-existing hand formatting
-src/worker/Lobby.ts 1 pre-existing hand formatting
 src/worker/Machines.ts 1 pre-existing hand formatting
 src/worker/Mcp.ts 1 pre-existing hand formatting
 src/worker/Money.ts 1 pre-existing hand formatting
