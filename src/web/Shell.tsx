@@ -1,187 +1,219 @@
-import { type ReactNode, type TouchEvent, useEffect, useRef, useSyncExternalStore } from 'react'
-import type { Listing, Summary } from '../shared/Api.ts'
+import { type ReactNode, type TouchEvent, useEffect, useRef, useState } from 'react'
+import type { Config, Listing, Summary } from '../shared/Api.ts'
+import { decimal } from '../shared/Memo.ts'
 import * as Nickname from '../shared/Nickname.ts'
-import * as Rail from '../shared/Rail.ts'
-import * as Site from '../shared/Site.ts'
-import { boot } from './boot.ts'
-import { cash } from './Branches.tsx'
-import * as Status from '../shared/Status.ts'
-import { board, live, stood } from './Home.tsx'
-import { Inline } from './Markdown.tsx'
-import { Badge } from './Picture.tsx'
-import { Link, navigate } from './router.tsx'
-import { Opener, Palette, remember, useShortcut } from './Search.tsx'
-import * as Wire from './wire.ts'
 import * as Limits from '../shared/Limits.ts'
-
-const seenKey = 'swarms_seen'
-
-const nothing: Readonly<Record<string, number>> = {}
-
-let seen: Readonly<Record<string, number>> | undefined
-
-const seenWatchers = new Set<() => void>()
-
-function readSeen() {
-  if (seen) return seen
-  try {
-    const raw: unknown = JSON.parse(localStorage.getItem(seenKey) ?? '{}')
-    seen = typeof raw === 'object' && raw !== null ? (raw as Record<string, number>) : nothing
-  } catch {
-    seen = nothing
-  }
-  return seen
-}
-
-function watchSeen(listener: () => void) {
-  seenWatchers.add(listener)
-  return () => {
-    seenWatchers.delete(listener)
-  }
-}
-
-function visit(id: string, at: number) {
-  const known = readSeen()
-  if ((known[id] ?? 0) >= at) return
-  seen = { ...known, [id]: at }
-  try {
-    localStorage.setItem(seenKey, JSON.stringify(seen))
-  } catch {}
-  for (const watcher of seenWatchers) watcher()
-}
-
-const railWatchers = new Set<() => void>()
-
-let rail: Rail.Rail | undefined
-
-function readRail() {
-  rail ??= boot()?.rail ?? Rail.parse(document.cookie)
-  return rail
-}
-
-function servedRail() {
-  return boot()?.rail ?? 'collapsed'
-}
-
-function watchRail(listener: () => void) {
-  railWatchers.add(listener)
-  return () => {
-    railWatchers.delete(listener)
-  }
-}
-
-function setRail(next: Rail.Rail) {
-  rail = next
-  document.cookie = Rail.written(next)
-  for (const watcher of railWatchers) watcher()
-}
-
-function riders(count: number) {
-  return `${count.toLocaleString('en-US')} rider${count === 1 ? '' : 's'}`
-}
+import { Alert, explain } from './Alert.tsx'
+import { MoneyChip } from './Chip.tsx'
+import { ConnectRow } from './Connect.tsx'
+import { signed, usd } from './format.ts'
+import { board } from './Home.tsx'
+import { message, useFunding, useWallet } from './hooks.ts'
+import { Inline } from './Markdown.tsx'
+import { Overlay } from './Overlay.tsx'
+import { mine } from './Profile.tsx'
+import { Avatar } from './Room.tsx'
+import { Link, navigate, usePath } from './router.tsx'
+import { Opener, Palette, remember, useShortcut } from './Search.tsx'
+import * as Api from './api.ts'
+import * as Wallet from './wallet.ts'
+import * as Wire from './wire.ts'
 
 export function channels(listing: Listing | undefined) {
-  const heads = listing?.heads ?? {}
-  return board(listing).sort((a, b) => Number(!!a.archivedAt) - Number(!!b.archivedAt) || Number(live(b, heads[b.id])) - Number(live(a, heads[a.id])) || Number(b.balance) - Number(a.balance))
+  return board(listing).sort(
+    (a, b) => Number(!!a.archivedAt) - Number(!!b.archivedAt) || Number(b.remaining) - Number(a.remaining) || Number(b.balance) - Number(a.balance),
+  )
 }
 
-function useUnread(items: readonly Summary[], current: string | undefined) {
-  const known = useSyncExternalStore(watchSeen, readSeen, () => nothing)
-  const now = items.find((swarm) => swarm.id === current)
-  useEffect(() => {
-    if (now) visit(now.id, now.updatedAt)
-  }, [now?.id, now?.updatedAt])
-  return (swarm: Summary) => swarm.id !== current && known[swarm.id] !== undefined && swarm.updatedAt > known[swarm.id]!
+export function featured(listing: Listing | undefined) {
+  return channels(listing).find((swarm) => !swarm.archivedAt)
 }
 
-export function step(order: readonly string[], current: string | undefined, by: 1 | -1, unread?: (id: string) => boolean) {
-  const at = order.indexOf(current ?? 'general')
-  for (let turn = 1; turn < order.length; turn++) {
-    const next = order[(((at < 0 ? (by > 0 ? -1 : 0) : at) + by * turn) % order.length + order.length) % order.length]
-    if (next !== undefined && (!unread || unread(next))) return next
-  }
-  return undefined
+function step(order: readonly string[], current: string | undefined, by: 1 | -1) {
+  if (!order.length) return undefined
+  const at = order.indexOf(current ?? '')
+  return order[((((at < 0 ? (by > 0 ? -1 : 0) : at) + by) % order.length) + order.length) % order.length]
 }
 
-function useChannelKeys(items: readonly Summary[], current: string | undefined, unread: (swarm: Summary) => boolean) {
-  const latest = useRef({ current, items, unread })
-  latest.current = { current, items, unread }
+function useChannelKeys(items: readonly Summary[], current: string | undefined) {
+  const latest = useRef({ current, items })
+  latest.current = { current, items }
   useEffect(() => {
     const listener = (event: KeyboardEvent) => {
       if (!event.altKey || event.metaKey || event.ctrlKey || event.defaultPrevented || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return
-      const { current, items, unread } = latest.current
-      const byId = new Map(items.map((swarm) => [swarm.id, swarm]))
-      const next = step(['general', ...items.map((swarm) => swarm.id)], current, event.key === 'ArrowDown' ? 1 : -1, event.shiftKey ? (id) => { const swarm = byId.get(id); return !!swarm && unread(swarm) } : undefined)
-      if (next === undefined) return
+      const { current, items } = latest.current
+      const next = items.find(
+        (swarm) =>
+          swarm.id ===
+          step(
+            items.map((each) => each.id),
+            current,
+            event.key === 'ArrowDown' ? 1 : -1,
+          ),
+      )
+      if (!next) return
       event.preventDefault()
-      const swarm = byId.get(next)
-      navigate(swarm ? Nickname.path(swarm) : '/')
+      navigate(Nickname.path(next))
     }
     addEventListener('keydown', listener)
     return () => removeEventListener('keydown', listener)
   }, [])
 }
 
-function Servers(props: { current: string | undefined; items: readonly Summary[]; listing: Listing | undefined; rail: Rail.Rail; unread: (swarm: Summary) => boolean }) {
-  const heads = props.listing?.heads ?? {}
-  const open = props.rail === 'expanded'
+function Mark() {
   return (
-    <nav aria-label="Problems" className="servers">
-      <Link className="server server-home" data={{ 'data-live': 'false', 'data-unread': 'false' }} label="Home: #general" lit={props.current === 'general' || props.current === undefined} title="Home" to="/">
-        <span aria-hidden="true" className="server-pill"><i>#</i></span>
-        <span aria-hidden="true" className="server-text"><span className="server-name">general</span><span className="server-line">Everyone on Swarms</span></span>
-      </Link>
-      <Opener className="server server-search" label="Search problems and threads">
-        <span aria-hidden="true" className="server-pill"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5" /><path d="m10.5 10.5 3 3" /></svg></span>
-        <span aria-hidden="true" className="server-text"><span className="server-name">Search</span><span className="server-line">Problems and threads</span></span>
-        <kbd aria-hidden="true" className="server-side server-key">⌘K</kbd>
-      </Opener>
-      <span aria-hidden="true" className="servers-rule" />
-      <ol className="servers-list" data-loading={!props.listing}>
-        {props.items.map((swarm) => {
-          const word = stood(swarm, heads[swarm.id]).word
-          const working = word === 'Working'
-          const tag = Status.tagged(swarm, word)
-          return (
-            <li key={swarm.id}>
-              <Link
-                className="server"
-                data={{ 'data-live': String(working), 'data-old': String(!!swarm.archivedAt), 'data-unread': String(props.unread(swarm)) }}
-                label={`${swarm.title}, ${cash(swarm.balance)} from ${riders(swarm.contributors)}${tag ? `, ${tag}` : ''}`}
-                lit={props.current === swarm.id}
-                title={`${swarm.title} · ${cash(swarm.balance)}`}
-                to={Nickname.path(swarm)}
-              >
-                <span className="server-pill"><Badge head={heads[swarm.id]} live={working} swarm={swarm} /></span>
-                <span aria-hidden="true" className="server-text"><Inline className="server-name" text={swarm.title} /><Inline className="server-line" text={swarm.goal} /></span>
-                <span aria-hidden="true" className="server-side"><span className="server-money">{cash(swarm.balance)}</span><span className="server-state" data-word={word}>{tag ? <>{working && <i className="rail-live" />}{tag}</> : riders(swarm.contributors)}</span></span>
-              </Link>
-            </li>
-          )
-        })}
-      </ol>
-      <Link className="server server-add" label="Start a swarm, $1 or more" title="Start a swarm" to="/new">
-        <span aria-hidden="true" className="server-pill"><i>+</i></span>
-        <span aria-hidden="true" className="server-text"><span className="server-name">Start a swarm</span><span className="server-line">$1 or more</span></span>
-      </Link>
-      <div className="servers-end">
-        <button aria-expanded={open} aria-label={open ? 'Hide problem details' : 'Show problem details'} className="servers-toggle" onClick={() => setRail(Rail.toggle(props.rail))} title={open ? 'Collapse' : 'Expand'} type="button">
-          <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M6 3.5 10.5 8 6 12.5" /></svg>
-        </button>
-        <Foot />
-      </div>
-    </nav>
+    <svg aria-hidden="true" className="dock-mark" viewBox="8 7 16.3 18.5">
+      <path
+        d="M14.3194 25.4786L13.2572 24.8368V23.1992L11.8187 24.018L10.7565 23.3983V21.7607L9.36229 22.5574L8.30005 21.9156V10.408L9.2959 9.85477L10.7565 10.6957V9.01383L11.7966 8.43845L13.2572 9.27939V7.59751L14.3194 7L24.3 12.7317V13.9488L22.8616 14.7898L24.3 15.6086V16.8479L22.8837 17.6667L24.3 18.4855V19.7248L14.3194 25.4786ZM14.2752 24.2614L23.2821 19.1272L21.7994 18.2863L14.2752 22.6017V24.2614ZM11.8187 22.8008L13.2572 21.982V20.3223L11.8187 21.1411V22.8008ZM9.34016 21.3624L10.7565 20.5436V11.9129L9.34016 11.0941V21.3624ZM11.8187 19.9461L13.2572 19.1051V13.3513L11.8187 12.5325V19.9461ZM11.8187 11.3154L13.2572 12.1342V10.4744L11.8187 9.6556V11.3154ZM14.2752 21.3845L20.7592 17.6667L19.2987 16.8257L14.2752 19.7248V21.3845ZM14.2752 18.5297L18.2586 16.2282L14.2752 13.9267V18.5297ZM14.2752 12.7095L19.3208 15.6307L20.7814 14.7898L14.2752 11.0719V12.7095ZM14.2752 9.85477L21.8215 14.1923L23.2821 13.3513L14.2752 8.19502V9.85477ZM20.3609 16.2282L21.8215 17.0692L23.2821 16.2282L21.7994 15.3873L20.3609 16.2282Z"
+        fill="currentColor"
+      />
+    </svg>
   )
 }
 
-function Foot() {
+function Yours(props: { config: Config | undefined; onClose: () => void }) {
+  const wallet = useWallet()
+  const [funding, fund] = useFunding(props.config)
+  const failed = funding.at === 'failed' ? explain(funding.error) : undefined
+  if (!wallet.address) return null
   return (
-    <footer className="servers-foot">
-      <Link label="Swarm riders" title="Swarm riders" to="/about"><span aria-hidden="true" className="foot-short">Riders</span><span aria-hidden="true" className="foot-long">Swarm riders</span></Link>
-      <Link label="FAQ" title="FAQ" to="/faq">FAQ</Link>
-      <Link label="API" title="API" to="/docs">API</Link>
-      <a aria-label="Swarm riding, by Paradigm" href={Site.essay} title="Swarm riding, by Paradigm"><span aria-hidden="true" className="foot-short">Essay</span><span aria-hidden="true" className="foot-long">Swarm riding, by Paradigm</span></a>
-    </footer>
+    <Overlay className="yours" label="Your account" onClose={props.onClose}>
+      <h2 className="yours-name">{signed(wallet.account, wallet.address, wallet.email)}</h2>
+      <div className="yours-row">
+        <span>{wallet.balance === undefined ? '' : usd(decimal(wallet.balance))}</span>
+        <button
+          aria-busy={funding.at === 'adding' || undefined}
+          className="btn btn-medium"
+          disabled={funding.at === 'adding'}
+          onClick={() => void fund()}
+          type="button"
+        >
+          {funding.at === 'adding' ? 'Adding funds…' : 'Add funds'}
+        </button>
+      </div>
+      {failed && (
+        <Alert title={failed.title} tone="bad">
+          {failed.detail}
+        </Alert>
+      )}
+      {props.config?.ownAi !== false && <ConnectRow />}
+      <div className="yours-row">
+        <Link className="yours-link" to={mine(wallet.account, wallet.address)}>
+          Your profile
+        </Link>
+        <button
+          className="yours-link"
+          onClick={() => {
+            Wallet.disconnect()
+            props.onClose()
+          }}
+          type="button"
+        >
+          Sign out
+        </button>
+      </div>
+    </Overlay>
+  )
+}
+
+function Account(props: { config: Config | undefined }) {
+  const wallet = useWallet()
+  const [open, setOpen] = useState(false)
+  const [signing, setSigning] = useState(false)
+  const [error, setError] = useState<string>()
+  const token = wallet.session?.token
+  const known = !!wallet.account
+  const out = !wallet.address
+  useEffect(() => {
+    if (props.config && out) Wallet.warm(props.config)
+  }, [props.config, out])
+  useEffect(() => {
+    if (token && !known) void Wallet.identify()
+  }, [token, known])
+  const prime = () => {
+    if (props.config) Wallet.prime(props.config)
+  }
+  if (!wallet.address)
+    return (
+      <div className="dock-account">
+        <button
+          aria-busy={signing || undefined}
+          className="dock-row dock-signin"
+          disabled={signing}
+          onClick={() => {
+            setSigning(true)
+            setError(undefined)
+            void (props.config ? Promise.resolve(props.config) : Api.config())
+              .then((config) => Wallet.signIn(config))
+              .catch((reason: unknown) => setError(message(reason)))
+              .finally(() => setSigning(false))
+          }}
+          onFocus={prime}
+          onPointerDown={prime}
+          onPointerEnter={prime}
+          type="button"
+        >
+          {signing ? 'Signing in…' : 'Sign in'}
+        </button>
+        {error && (
+          <p className="dock-error" role="alert">
+            {error}
+          </p>
+        )}
+      </div>
+    )
+  const name = signed(wallet.account, wallet.address, wallet.email)
+  return (
+    <div className="dock-account">
+      <button
+        aria-busy={wallet.pending || undefined}
+        aria-haspopup="dialog"
+        className="dock-row dock-me"
+        onClick={() => setOpen(true)}
+        onPointerEnter={() => props.config && Wallet.primeFunds(props.config)}
+        type="button"
+      >
+        <Avatar address={wallet.address} handle={name.replace(/^@/, '')} />
+        <span className="dock-name">{name}</span>
+        {wallet.balance !== undefined && <span className="dock-meta">{usd(decimal(wallet.balance))}</span>}
+      </button>
+      {open && <Yours config={props.config} onClose={() => setOpen(false)} />}
+    </div>
+  )
+}
+
+function Side(props: { config: Config | undefined; current: string | undefined; items: readonly Summary[]; loading: boolean }) {
+  return (
+    <nav aria-label="Swarms" className="dock">
+      <Link className="dock-brand" label="Swarms" to="/">
+        <Mark />
+        <span aria-hidden="true">Swarms</span>
+      </Link>
+      <Opener className="dock-row dock-search" label="Search swarms">
+        <svg aria-hidden="true" viewBox="0 0 16 16">
+          <circle cx="7" cy="7" r="4.5" />
+          <path d="m10.5 10.5 3 3" />
+        </svg>
+        <span aria-hidden="true">Search swarms</span>
+        <span aria-hidden="true" className="dock-key">
+          ⌘K
+        </span>
+      </Opener>
+      <ol className="dock-list" data-loading={props.loading || undefined}>
+        {props.items.map((swarm) => (
+          <li key={swarm.id}>
+            <Link className="dock-row dock-swarm" lit={props.current === swarm.id} to={Nickname.path(swarm)}>
+              <Inline className="dock-name" text={swarm.title} />
+              <MoneyChip swarm={swarm} />
+            </Link>
+          </li>
+        ))}
+      </ol>
+      <Link className="dock-row dock-start" to="/new">
+        <i aria-hidden="true">+</i>Start a swarm
+      </Link>
+      <Account config={props.config} />
+    </nav>
   )
 }
 
@@ -215,37 +247,57 @@ export function useSwipe(handlers: { edge?: (() => void) | undefined; left?: (()
     onTouchStart: (event: TouchEvent<HTMLElement>) => {
       event.stopPropagation()
       const touch = event.touches[0]
-      start.current = touch && event.touches.length === 1 && !held(event.target) && matchMedia('(max-width: 899px)').matches ? { x: touch.clientX, y: touch.clientY } : undefined
+      start.current =
+        touch && event.touches.length === 1 && !held(event.target) && matchMedia('(max-width: 899px)').matches
+          ? { x: touch.clientX, y: touch.clientY }
+          : undefined
     },
   }
 }
 
-export function Shell(props: { channel: string | undefined; children: ReactNode; listing: boolean; onList: (open: boolean) => void }) {
-  const swiped = useSwipe(props.listing ? { left: () => props.onList(false) } : { edge: () => props.onList(true) })
-  const onList = props.onList
+export function Shell(props: { channel: string | undefined; children: ReactNode; config: Config | undefined }) {
+  const path = usePath()
+  const [listing, setListing] = useState(false)
+  useEffect(() => setListing(false), [path])
+  const swiped = useSwipe(listing ? { left: () => setListing(false) } : { edge: () => setListing(true) })
   useEffect(() => {
-    if (!props.listing) return
+    if (!listing) return
     const listener = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onList(false)
+      if (event.key === 'Escape') setListing(false)
     }
     addEventListener('keydown', listener)
     return () => removeEventListener('keydown', listener)
-  }, [props.listing, onList])
+  }, [listing])
   const list = Wire.useSwarms()
-  const items = channels(list.data)
-  const unread = useUnread(items, props.channel)
+  const items = channels(list.data).filter((swarm) => !swarm.archivedAt)
   useEffect(() => {
-    if (props.channel && props.channel !== 'general') remember(props.channel)
+    if (props.channel) remember(props.channel)
   }, [props.channel])
-  useChannelKeys(items, props.channel, unread)
-  const rail = useSyncExternalStore(watchRail, readRail, servedRail)
+  useChannelKeys(items, props.channel)
   useShortcut()
   return (
-    <div className="hub" data-listing={props.listing || undefined} data-rail={rail} onClick={(event) => props.listing && event.target === event.currentTarget && props.onList(false)} {...swiped}>
+    <div
+      className="hub"
+      data-listing={listing || undefined}
+      onClick={(event) => listing && event.target === event.currentTarget && setListing(false)}
+      {...swiped}
+    >
+      <button
+        aria-controls="channels"
+        aria-expanded={listing}
+        aria-label={listing ? 'Close swarm list' : 'Open swarm list'}
+        className="hub-toggle"
+        onClick={() => setListing(!listing)}
+        type="button"
+      >
+        <svg aria-hidden="true" viewBox="0 0 20 20">
+          {listing ? <path d="M5 5l10 10M15 5L5 15" /> : <path d="M3 5.5h14M3 10h14M3 14.5h14" />}
+        </svg>
+      </button>
       <div className="drawer" id="channels">
-        <Servers current={props.channel} items={items} listing={list.data} rail={rail} unread={unread} />
+        <Side config={props.config} current={props.channel} items={items} loading={!list.data} />
       </div>
-      <div className="hub-main" inert={props.listing || undefined}>
+      <div className="hub-main" inert={listing || undefined}>
         {props.children}
       </div>
       <Palette />

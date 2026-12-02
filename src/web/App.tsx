@@ -1,28 +1,23 @@
-import { Component, lazy, type ReactNode, Suspense, useEffect, useRef, useState } from 'react'
+import { Component, lazy, type ReactNode, Suspense, useEffect } from 'react'
 import type { Config } from '../shared/Api.ts'
-import { decimal } from '../shared/Memo.ts'
 import * as Nickname from '../shared/Nickname.ts'
-import * as Site from '../shared/Site.ts'
 import * as Limits from '../shared/Limits.ts'
-import { Alert, explain } from './Alert.tsx'
-import { signed, usd } from './format.ts'
-import { message, useConfig, useFunding, usePoll, useSolo, useWallet } from './hooks.ts'
+import { useConfig, usePoll } from './hooks.ts'
 import * as Api from './api.ts'
-import { here } from './boot.ts'
-import { General } from './General.tsx'
+import { Welcome, useHello } from './Hello.tsx'
 import { Join } from './Home.tsx'
 import { Base, Link, navigate, usePath, warmer } from './router.tsx'
 import { Lost } from './Lost.tsx'
 import * as Local from './local.ts'
 import * as Names from './names.ts'
-import { Cheered, ShareSwarm } from './Share.tsx'
-import { Shell } from './Shell.tsx'
-import { Me, mine, Profile } from './Profile.tsx'
+import { Cheered } from './Share.tsx'
+import { featured, Shell } from './Shell.tsx'
+import { Me, Profile } from './Profile.tsx'
 import { OwnAi } from './OwnAi.tsx'
 import { Authorize } from './Authorize.tsx'
 import { page, preload } from './pages.ts'
 import { problems } from './research.ts'
-import * as Wallet from './wallet.ts'
+import * as Wire from './wire.ts'
 
 const New = page('new', () => import('./New.tsx').then((module) => module.New))
 
@@ -47,7 +42,10 @@ function warmDetail(swarm: string, tail = '') {
 }
 
 function warmSwarm() {
-  return Promise.all([import('./Swarm.tsx').then((module) => preload('swarm', module.Swarm)), import('./TreePage.tsx').then((module) => preload('tree', module.TreePage))])
+  return Promise.all([
+    import('./Swarm.tsx').then((module) => preload('swarm', module.Swarm)),
+    import('./TreePage.tsx').then((module) => preload('tree', module.TreePage)),
+  ])
 }
 
 if (typeof window !== 'undefined') {
@@ -59,182 +57,25 @@ if (typeof window !== 'undefined') {
     if (route === '/faq') void import('./Faq.tsx').then((module) => preload('faq', module.Faq))
     const [, id, tail] = /^\/s\/([^/?#]+)(\/chat|\/code|\/results|\/board|\/about|\/[ntc]\/[^/?#]+)?\/?(?:[?#]|$)/.exec(path) ?? []
     const named = Nickname.parse(route)
-    if (named) void warmSwarm().then(() => Names.warm(named.name)).then((found) => found && warmDetail(found.swarm, named.tail), () => {})
+    if (named)
+      void warmSwarm()
+        .then(() => Names.warm(named.name))
+        .then(
+          (found) => found && warmDetail(found.swarm, named.tail),
+          () => {},
+        )
     if (!id) return
     void warmSwarm()
     warmDetail(decodeURIComponent(id), tail)
   })
-  const idle = (window as { requestIdleCallback?: (run: () => void) => void }).requestIdleCallback ?? ((run: () => void) => setTimeout(run, Limits.Client.idleMs))
+  const idle =
+    (window as { requestIdleCallback?: (run: () => void) => void }).requestIdleCallback ?? ((run: () => void) => setTimeout(run, Limits.Client.idleMs))
   idle(() => void Promise.all([warmSwarm(), import('./New.tsx').then((module) => preload('new', module.New))]))
 }
 
 const About = page('about', () => import('./About.tsx').then((module) => module.About))
 
 const Board = lazy(() => import('./Board.tsx').then((module) => ({ default: module.Board })))
-
-function WalletButton(props: { config: Config | undefined }) {
-  const wallet = useWallet()
-  const [error, setError] = useState<string>()
-  const [open, setOpen] = useState(false)
-  const [funding, fund] = useFunding(props.config)
-  const [signing, setSigning] = useState(false)
-  const menu = useRef<HTMLDivElement>(null)
-  const token = wallet.session?.token
-  const known = !!wallet.account
-  const out = !wallet.address
-
-  useEffect(() => {
-    if (props.config && out) Wallet.warm(props.config)
-  }, [props.config, out])
-
-  useEffect(() => {
-    if (token && !known) void Wallet.identify()
-  }, [token, known])
-
-  useEffect(() => {
-    if (!open) return
-    const close = (event: PointerEvent) => {
-      if (!menu.current?.contains(event.target as Node)) setOpen(false)
-    }
-    addEventListener('pointerdown', close)
-    return () => removeEventListener('pointerdown', close)
-  }, [open])
-
-  const prime = () => {
-    if (props.config) Wallet.prime(props.config)
-  }
-
-  const close = () => {
-    setOpen(false)
-    if (document.activeElement instanceof HTMLElement && menu.current?.contains(document.activeElement)) document.activeElement.blur()
-  }
-
-  useSolo(open, close)
-
-  const add = () => {
-    void fund().then((done) => {
-      if (done && done.at !== 'failed') setError(undefined)
-    })
-  }
-
-  const failed = funding.at === 'failed' ? explain(funding.error) : undefined
-
-  if (wallet.address)
-    return (
-      <div className="wallet-menu" data-open={open} onPointerEnter={() => props.config && Wallet.primeFunds(props.config)} ref={menu}>
-        <button aria-busy={wallet.pending || funding.at === 'adding' || undefined} aria-expanded={open} aria-haspopup="menu" className="btn btn-medium wallet" onClick={() => (open ? close() : setOpen(true))} title={error ?? (wallet.account ? `@${wallet.account.handle} · ${wallet.address}` : wallet.email ? `${wallet.email} · ${wallet.address}` : 'Your Tempo ID')} type="button">
-          <span>{signed(wallet.account, wallet.address, wallet.email)}</span>
-          {wallet.balance !== undefined && <span className="wallet-balance">{usd(decimal(wallet.balance))}</span>}
-        </button>
-        <div className="wallet-drop">
-          <div className="wallet-list" onClick={close} role="menu">
-            {wallet.balance !== undefined && <p className="wallet-note">{usd(decimal(wallet.balance))} in your wallet</p>}
-            {funding.at === 'added' && <p className="wallet-note" role="status">Funds added.</p>}
-            {failed && <Alert title={failed.title} tone="bad">{failed.detail}</Alert>}
-            <button
-              aria-busy={funding.at === 'adding' || undefined}
-              className="wallet-out"
-              disabled={funding.at === 'adding'}
-              onClick={(event) => {
-                event.stopPropagation()
-                add()
-              }}
-              role="menuitem"
-              type="button"
-            >
-              {funding.at === 'adding' ? 'Adding funds…' : 'Add funds'}
-            </button>
-            <Link className="wallet-out" to={mine(wallet.account, wallet.address)}>Your profile</Link>
-            {props.config?.ownAi !== false && <Link className="wallet-out" to="/me/ai">Use your own AI</Link>}
-            <button className="wallet-out" onClick={() => Wallet.disconnect()} role="menuitem" type="button">Sign out</button>
-          </div>
-        </div>
-      </div>
-    )
-  return (
-    <button
-      aria-busy={signing || undefined}
-      className="btn btn-medium wallet"
-      disabled={signing}
-      onClick={() => {
-        setSigning(true)
-        void (props.config ? Promise.resolve(props.config) : Api.config())
-          .then((config) => Wallet.signIn(config))
-          .then(() => setError(undefined), (reason: unknown) => setError(message(reason)))
-          .finally(() => setSigning(false))
-      }}
-      onFocus={prime}
-      onPointerDown={prime}
-      onPointerEnter={prime}
-      title={error ?? 'Sign in with Tempo ID to post in rooms and see your balance'}
-      type="button"
-    >
-      {signing ? 'Signing in…' : 'Sign in'}
-    </button>
-  )
-}
-
-function HeaderMenu(props: { children: ReactNode }) {
-  const menu = useRef<HTMLDetailsElement>(null)
-  const [open, setOpen] = useState(false)
-  const shut = () => {
-    if (menu.current) menu.current.open = false
-  }
-  useSolo(open, shut)
-  useEffect(() => {
-    if (!open) return
-    const outside = (event: PointerEvent) => {
-      if (!menu.current?.contains(event.target as Node)) shut()
-    }
-    addEventListener('pointerdown', outside)
-    return () => removeEventListener('pointerdown', outside)
-  }, [open])
-  return (
-    <details className="header-menu" onToggle={(event) => setOpen(event.currentTarget.open)} ref={menu}>
-      <summary className="game-nav">Menu</summary>
-      <nav>{props.children}</nav>
-    </details>
-  )
-}
-
-function Header(props: { config: Config | undefined; free: boolean; listing: boolean | undefined; onList: (open: boolean) => void; path: string; swarm: string | undefined }) {
-  const links = (
-    <>
-      <Link className={props.path === '/ideas' || props.path.startsWith('/s/') || (!props.free && Nickname.parse(props.path) !== undefined) ? 'game-nav game-nav-on' : 'game-nav'} to="/ideas">All swarms</Link>
-      <Link className={(props.path === '/new' && !here().searchParams.has('q')) || props.free ? 'game-nav game-nav-on' : 'game-nav'} to="/new">Start a swarm</Link>
-      <Link className={props.path === '/about' ? 'game-nav game-nav-on' : 'game-nav'} to="/about">Swarm riders</Link>
-      <Link className={props.path === '/faq' ? 'game-nav game-nav-on' : 'game-nav'} to="/faq">FAQ</Link>
-    </>
-  )
-  return (
-    <header className="game-header" data-shell={props.listing !== undefined || undefined}>
-      {props.listing !== undefined && (
-        <button aria-controls="channels" aria-expanded={props.listing} aria-label={props.listing ? 'Close channels' : 'Open channels'} className="header-toggle" onClick={() => props.onList(!props.listing)} type="button">
-          <svg aria-hidden="true" viewBox="0 0 20 20">{props.listing ? <path d="M5 5l10 10M15 5L5 15" /> : <path d="M3 5.5h14M3 10h14M3 14.5h14" />}</svg>
-        </button>
-      )}
-      <nav className="header-nav">{links}</nav>
-      <HeaderMenu key={props.path}>
-        {links}
-        <a className="game-nav" href={Site.essay}>Swarm riding, by Paradigm</a>
-      </HeaderMenu>
-      <p className="brand">
-        <a aria-label="Paradigm" className="brand-mark" href={Site.paradigm}>
-          <svg aria-hidden="true" viewBox="0 0 25 29"><path d="m9.249 28.39-1.632-.986v-2.516l-2.21 1.258-1.632-.952v-2.516l-2.142 1.224L0 22.916V5.236l1.53-.85 2.244 1.292V3.094l1.598-.884 2.244 1.292V.918L9.249 0l15.334 8.806v1.87l-2.21 1.292 2.21 1.258v1.904l-2.176 1.258 2.176 1.258v1.904zm-.068-1.87 13.838-7.888-2.278-1.292-11.56 6.63zm-3.774-2.244 2.21-1.258v-2.55l-2.21 1.258zm-3.808-2.21 2.176-1.258V7.548L1.599 6.29zm3.808-2.176 2.21-1.292v-8.84L5.407 8.5zm0-13.26 2.21 1.258v-2.55L5.407 4.08zM9.18 22.1l9.962-5.712-2.244-1.292L9.18 19.55zm0-4.386 6.12-3.536-6.12-3.536zm0-8.942 7.752 4.488 2.244-1.292L9.18 6.256zm0-4.386 11.594 6.664 2.244-1.292L9.18 1.836zm9.35 9.792 2.244 1.292 2.244-1.292-2.278-1.292z" fill="currentColor" /></svg>
-        </a>
-        <i aria-hidden="true">/</i>
-        <Link className="wordmark" to="/">
-          Swarms
-        </Link>
-      </p>
-      <div className="header-end">
-        <a className="game-nav header-essay" href={Site.essay}>Swarm riding, by Paradigm</a>
-        {props.swarm && <ShareSwarm id={props.swarm} key={props.swarm} />}
-        <WalletButton config={props.config} />
-      </div>
-    </header>
-  )
-}
 
 class Caught extends Component<{ children: ReactNode; path: string }, { failed: boolean }> {
   override state = { failed: false }
@@ -251,15 +92,26 @@ class Caught extends Component<{ children: ReactNode; path: string }, { failed: 
     if (!this.state.failed) return this.props.children
     return (
       <Lost title="This page did not load.">
-        <button className="lost-row" onClick={() => location.reload()} type="button">Try again <span aria-hidden="true">↻</span></button>
-        <Link className="lost-row" to="/ideas">All swarms <span aria-hidden="true">→</span></Link>
+        <button className="lost-row" onClick={() => location.reload()} type="button">
+          Try again <span aria-hidden="true">↻</span>
+        </button>
       </Lost>
     )
   }
 }
 
 function Busy() {
-  return <section aria-busy="true" className="page lost"><span className="lost-orbit" aria-hidden="true"><i /><i /><i /></span></section>
+  return <section aria-busy="true" className="page lost" />
+}
+
+function Missing() {
+  return (
+    <Lost title="Not found">
+      <Link className="lost-row" replace to="/">
+        Home <span aria-hidden="true">→</span>
+      </Link>
+    </Lost>
+  )
 }
 
 type Tab = 'chat' | 'board' | 'results' | 'code' | 'about'
@@ -271,22 +123,56 @@ function Picked(props: { base: string; config: Config | undefined; id: string; n
   useEffect(() => {
     if (nickname === undefined) return
     const wanted = Nickname.path({ id: props.id, nickname })
-    if (wanted === props.base) return
+    if (wanted === props.base || props.base === '/') return
     if (nickname) Names.keep(nickname, { name: nickname, nickname, swarm: props.id })
     navigate(`${wanted}${props.tail}${location.search}`, { keep: true, replace: true })
   }, [nickname])
   useEffect(() => {
-    if (props.tail.startsWith('/n/')) navigate(`${props.base}/t/${props.tail.slice(Limits.WebApp.nodePrefixChars)}${location.search}`, { keep: true, replace: true })
+    if (props.tail.startsWith('/n/'))
+      navigate(`${props.base}/t/${props.tail.slice(Limits.WebApp.nodePrefixChars)}${location.search}`, { keep: true, replace: true })
     else if (props.tail.startsWith('/c/')) navigate(`${props.base}${location.search}`, { keep: true, replace: true })
   }, [props.base, props.tail])
-  const page = data?.form === 'tree' && !data.archivedAt ? <TreePage config={props.config} detail={data} id={props.id} nid={props.nid} view={props.view} /> : !data && !detail.error ? <Busy /> : !data && /no swarm/i.test(detail.error ?? '') ? <Lost title="This swarm is gone."><Link className="lost-row" replace to="/ideas">All swarms <span aria-hidden="true">→</span></Link></Lost> : props.nid && data ? <Lost title="This swarm has no tree."><Link className="lost-row" replace to={props.base}>Open it <span aria-hidden="true">→</span></Link></Lost> : <Swarm config={props.config} id={props.id} view={props.view} />
-  return <Base value={props.base}>{page}</Base>
+  const page =
+    data?.form === 'tree' && !data.archivedAt ? (
+      <TreePage config={props.config} detail={data} id={props.id} nid={props.nid} view={props.view} />
+    ) : !data && !detail.error ? (
+      <Busy />
+    ) : (!data && /no swarm/i.test(detail.error ?? '')) || (props.nid && data) ? (
+      <Missing />
+    ) : (
+      <Swarm config={props.config} id={props.id} view={props.view} />
+    )
+  return <Base value={props.base === '/' && data ? Nickname.path({ id: props.id, nickname: data.nickname }) : props.base}>{page}</Base>
 }
+
+function Landing(props: { config: Config | undefined; swarm: string | undefined }) {
+  const list = Wire.useSwarms()
+  const hello = useHello()
+  return (
+    <>
+      {hello === 'new' && <Welcome />}
+      {props.swarm ? (
+        <Picked base="/" config={props.config} id={props.swarm} key={props.swarm} nid={undefined} tail="" view="chat" />
+      ) : list.data ? (
+        <Lost title="No swarms yet">
+          <Link className="lost-row" to="/new">
+            Start a swarm <span aria-hidden="true">→</span>
+          </Link>
+        </Lost>
+      ) : (
+        <Busy />
+      )}
+    </>
+  )
+}
+
+const bare = new Set(['/board', '/oauth/authorize', '/cli/login'])
 
 export function App() {
   const path = usePath()
   const config = useConfig()
-  const [listing, setListing] = useState(false)
+  const list = Wire.useSwarms()
+  const top = path === '/' ? featured(list.data)?.id : undefined
   const matched = /^\/s\/([^/]+)((?:\/chat|\/code|\/results|\/board|\/about)|\/[ntc]\/([^/]+))?\/?$/.exec(path)
   const named = matched ? undefined : Nickname.parse(path)
   const found = Names.useNamed(named?.name)
@@ -295,19 +181,38 @@ export function App() {
   const node = /^\/[nt]\/([^/]+)$/.exec(tail)?.[1]
   const view: Tab = node || tail === '/board' ? 'board' : tail === '/code' ? 'code' : tail === '/results' ? 'results' : tail === '/about' ? 'about' : 'chat'
   const free = !!named && found === null
+  const idea = free ? problems.find((each) => each.id === named?.name) : undefined
   const rider = /^\/u\/([^/]+)\/?$/.exec(path)?.[1]
-  const shelled = path === '/' || path === '/ideas' || path === '/new' || path === '/me/ai' || !!rider || !!swarm || (!!named && (found === undefined || free))
 
   useEffect(() => {
     if (path === '/join') navigate(`/ideas${location.search}`, { replace: true })
-    setListing(false)
   }, [path])
 
   useEffect(() => {
-    if (free) {
-      const problem = problems.find((each) => each.id === named?.name)
-      document.title = `${problem ? problem.title : `Start a swarm on ${Nickname.topic(named?.name ?? '')}`} · Swarms`
-    } else if (!swarm && !named && path !== '/board' && !rider && path !== '/me' && path !== '/me/ai' && path !== '/oauth/authorize' && path !== '/cli/login') document.title = path === '/new' ? 'Start a swarm · Swarms' : path === '/ideas' ? 'All swarms · Swarms' : path === '/about' ? 'Swarm riders · Swarms' : path === '/docs' ? 'API and MCP · Swarms' : path === '/faq' ? 'Questions · Swarms' : path === '/' ? 'Swarms · Make a breakthrough. Ride a swarm.' : 'Not found · Swarms'
+    if (free) document.title = `${idea ? idea.title : 'Not found'} · Swarms`
+    else if (
+      !swarm &&
+      !named &&
+      path !== '/' &&
+      path !== '/board' &&
+      !rider &&
+      path !== '/me' &&
+      path !== '/me/ai' &&
+      path !== '/oauth/authorize' &&
+      path !== '/cli/login'
+    )
+      document.title =
+        path === '/new'
+          ? 'Start a swarm · Swarms'
+          : path === '/ideas'
+            ? 'All swarms · Swarms'
+            : path === '/about'
+              ? 'Swarm riders · Swarms'
+              : path === '/docs'
+                ? 'API and MCP · Swarms'
+                : path === '/faq'
+                  ? 'Questions · Swarms'
+                  : 'Not found · Swarms'
   }, [path, swarm, free])
 
   useEffect(() => {
@@ -315,7 +220,6 @@ export function App() {
       const target = event.target as HTMLElement | null
       if (event.metaKey || event.ctrlKey || event.altKey || target?.closest('input, textarea, select, [contenteditable]')) return
       if (event.key === 'n' || event.key === 'N') navigate('/new')
-      if (event.key === 'd' || event.key === 'D') navigate('/docs')
     }
     addEventListener('keydown', listener)
     return () => removeEventListener('keydown', listener)
@@ -332,7 +236,7 @@ export function App() {
     <Caught path={path}>
       <Suspense fallback={<section aria-busy="true" className="page lost" />}>
         {path === '/' ? (
-          <General config={config} />
+          <Landing config={config} swarm={top} />
         ) : path === '/ideas' || path === '/join' ? (
           <Join />
         ) : path === '/new' ? (
@@ -354,36 +258,42 @@ export function App() {
         ) : path === '/faq' ? (
           <Faq />
         ) : swarm ? (
-          <Picked base={named ? `/${named.name}` : `/s/${encodeURIComponent(swarm)}`} config={config} id={swarm} key={swarm} nid={node && decodeURIComponent(node)} tail={tail} view={view} />
+          <Picked
+            base={named ? `/${named.name}` : `/s/${encodeURIComponent(swarm)}`}
+            config={config}
+            id={swarm}
+            key={swarm}
+            nid={node && decodeURIComponent(node)}
+            tail={tail}
+            view={view}
+          />
         ) : named && found === undefined ? (
           <Busy />
-        ) : free && !tail ? (
-          <New config={config} key={named.name} name={named.name} />
+        ) : idea && !tail ? (
+          <New config={config} key={idea.id} name={idea.id} />
         ) : named && found === 'failed' ? (
           <Lost title="This page did not load.">
-            <button className="lost-row" onClick={() => void Names.warm(named.name).catch(() => {})} type="button">Try again <span aria-hidden="true">↻</span></button>
+            <button className="lost-row" onClick={() => void Names.warm(named.name).catch(() => {})} type="button">
+              Try again <span aria-hidden="true">↻</span>
+            </button>
           </Lost>
         ) : (
-          <Lost title="Nothing out here.">
-            <Link className="lost-row" to="/join">All swarms <span aria-hidden="true">→</span></Link>
-            <Link className="lost-row" to="/new">Start a swarm <span aria-hidden="true">→</span></Link>
-          </Lost>
+          <Missing />
         )}
       </Suspense>
     </Caught>
   )
 
   return (
-    <div className="app" data-shell={shelled || undefined}>
-      <Header config={config} free={free} listing={shelled ? listing : undefined} onList={setListing} path={path} swarm={swarm} />
+    <div className="app" data-shell={!bare.has(path) || undefined}>
       <Cheered />
       <main>
-        {shelled ? (
-          <Shell channel={swarm ?? (path === '/' ? 'general' : undefined)} listing={listing} onList={setListing}>
+        {bare.has(path) ? (
+          content
+        ) : (
+          <Shell channel={swarm ?? top} config={config}>
             {content}
           </Shell>
-        ) : (
-          content
         )}
       </main>
     </div>
