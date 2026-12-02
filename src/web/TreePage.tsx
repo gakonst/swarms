@@ -60,6 +60,10 @@ function carried(to: string) {
   return kept.length ? `${to}?${query(kept)}` : to
 }
 
+type Panel = { at: 'none' } | { anchor?: HTMLElement | undefined; at: 'riding'; nid: string } | { at: 'composing'; parent: string } | { anchor: HTMLElement | null; at: 'asking'; sent: () => void; text: string }
+
+const closed: Panel = { at: 'none' }
+
 export function TreePage(props: { config: Config | undefined; detail: Detail; id: string; nid: string | undefined; view: Tab }) {
   const id = props.id
   const view = props.view
@@ -87,20 +91,22 @@ export function TreePage(props: { config: Config | undefined; detail: Detail; id
   const scrolled = useRef<string | undefined>(undefined)
   const [more, setMore] = useState<Readonly<Record<string, number>>>({})
   const [seen, setSeen] = useState<ReadonlySet<Tab>>(() => new Set([view]))
-  const [riding, setRiding] = useState<{ anchor?: HTMLElement | undefined; nid: string } | undefined>()
-  const [composing, setComposing] = useState<string | undefined>()
+  const [panel, setPanel] = useState<Panel>(closed)
+  const riding = panel.at === 'riding' ? panel : undefined
+  const asking = panel.at === 'asking' ? panel : undefined
+  const composing = panel.at === 'composing' ? panel.parent : undefined
+  const shut = (at: Panel['at']) => setPanel((current) => (current.at === at ? closed : current))
   const [fresh, setFresh] = useState<ReadonlySet<string>>(() => new Set())
   const [settled, setSettled] = useState<string | undefined>()
   const [members, setMembers] = useState<readonly Member[]>(() => seeded<{ members: Member[] }>(`room:${id}`)?.members ?? [])
   const [replying, setReplying, unthread] = useThread()
   const [zoomed, zoom] = useZoom()
   const [talked, setTalked] = useState<Readonly<Record<string, Said>>>({})
-  const [asking, setAsking] = useState<{ anchor: HTMLElement | null; sent: () => void; text: string }>()
   const awaited = useRef<string | undefined>(undefined)
   const chatMade = useRef(new Set<string>())
   const swarm = detail.data ?? props.detail
   useShown(swarm)
-  Pay.useKept(Pay.slot(id, 'root'), () => setRiding((current) => current ?? { nid: 'root' }))
+  Pay.useKept(Pay.slot(id, 'root'), () => setPanel((current) => (current.at === 'riding' ? current : { at: 'riding', nid: 'root' })))
 
   useEffect(() => {
     setSeen((current) => (current.has(view) ? current : new Set([...current, view])))
@@ -193,9 +199,9 @@ export function TreePage(props: { config: Config | undefined; detail: Detail; id
       setReplying(made.id)
     }
   }, [])
-  const ask = useCallback((text: string, anchor: HTMLElement | null, sent: () => void) => setAsking({ anchor, sent, text }), [])
-  const ride = useCallback((anchor: HTMLElement) => setRiding({ anchor, nid: 'root' }), [])
-  const steer = useCallback(() => setRiding({ nid: 'root' }), [])
+  const ask = useCallback((text: string, anchor: HTMLElement | null, sent: () => void) => setPanel({ anchor, at: 'asking', sent, text }), [])
+  const ride = useCallback((anchor: HTMLElement) => setPanel({ anchor, at: 'riding', nid: 'root' }), [])
+  const steer = useCallback(() => setPanel({ at: 'riding', nid: 'root' }), [])
 
   useEffect(
     () =>
@@ -316,7 +322,7 @@ export function TreePage(props: { config: Config | undefined; detail: Detail; id
                 more={more}
                 nodes={nodes}
                 now={now}
-                onCompose={setComposing}
+                onCompose={(nid) => (nid ? setPanel({ at: 'composing', parent: nid }) : shut('composing'))}
                 onFold={fold}
                 onMore={(nid, count) => setMore((current) => ({ ...current, [nid]: count }))}
                 onPick={pick}
@@ -406,7 +412,7 @@ export function TreePage(props: { config: Config | undefined; detail: Detail; id
                 reupdate()
                 redetail()
               }}
-              onRide={(anchor) => setRiding((current) => (!anchor && current?.nid === selected ? current : { anchor, nid: selected }))}
+              onRide={(anchor) => setPanel((current) => (!anchor && current.at === 'riding' && current.nid === selected ? current : { anchor, at: 'riding', nid: selected }))}
               swarm={id}
               updates={updates.data?.deltas}
               view={node.data?.id === selected ? node.data : undefined}
@@ -432,7 +438,7 @@ export function TreePage(props: { config: Config | undefined; detail: Detail; id
       {replying !== undefined && !thread && <ChatThread config={props.config} id={replying} items={items} key={replying} onClose={unthread} swarm={id} />}
       </section>
       {asking && root && (
-        <Overlay anchor={asking.anchor} className="compose-card" label="Add it to the board" onClose={() => setAsking(undefined)}>
+        <Overlay anchor={asking.anchor} className="compose-card" label="Add it to the board" onClose={() => shut('asking')}>
           <Compose
             config={props.config}
             heading="Add it to the board"
@@ -442,7 +448,7 @@ export function TreePage(props: { config: Config | undefined; detail: Detail; id
             }}
             onSent={() => {
               asking.sent()
-              setAsking(undefined)
+              shut('asking')
             }}
             parent={root}
             said={asking.text}
@@ -450,7 +456,7 @@ export function TreePage(props: { config: Config | undefined; detail: Detail; id
           />
         </Overlay>
       )}
-      {riding && nodes[riding.nid] && <Ride anchor={riding.anchor} config={props.config} key={riding.nid} node={nodes[riding.nid]!} onClose={() => setRiding(undefined)} onDone={() => redetail()} swarm={id} />}
+      {riding && nodes[riding.nid] && <Ride anchor={riding.anchor} config={props.config} key={riding.nid} node={nodes[riding.nid]!} onClose={() => shut('riding')} onDone={() => redetail()} swarm={id} />}
     </article>
   )
 }
