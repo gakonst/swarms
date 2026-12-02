@@ -37,10 +37,11 @@ export const Ideas = {
   ideasMost: 3,
   matchesMost: 3,
   titleChars: 120,
-  goalChars: 400,
+  goalAsked: 280,
+  goalChars: 600,
   goalShownChars: 240,
   replyChars: 600,
-  tokensMost: 900,
+  tokensMost: 2_000,
   textChars: 2_000,
 } as const
 
