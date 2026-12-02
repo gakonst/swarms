@@ -484,6 +484,15 @@ export const Room = memo(function Room(props: {
     focus(at)
   }
 
+  const again = (note: string) => {
+    if (!helm || !mine) return props.onBack(note)
+    setProblem(undefined)
+    setText(note)
+    setAi(true)
+    setCaret(note.length)
+    focus(note.length)
+  }
+
   const post = (body: string, steer?: Said['steer']) => {
     if (!mine) return
     setProblem(undefined)
@@ -728,7 +737,7 @@ export const Room = memo(function Room(props: {
                 <p>
                   <span aria-hidden="true">♥</span> <Words handles={handles} me={myNames} text={row.text} />
                 </p>
-                {row.note && steers && <button onClick={() => props.onBack(row.note ?? '')} type="button">+ Steer this</button>}
+                {row.note && steers && <button onClick={() => again(row.note ?? '')} type="button">+ Steer this</button>}
               </div>
             )
           if (row.kind === 'idle')
@@ -780,7 +789,7 @@ export const Room = memo(function Room(props: {
                 {item.steer && (
                   <p className="msg-steer">
                     <span>✦ Told the AI · {usd(item.steer.amount)}</span>
-                    {steers && <button onClick={() => props.onBack(item.steer?.note ?? '')} type="button">+ Steer this</button>}
+                    {steers && <button onClick={() => again(item.steer?.note ?? '')} type="button">+ Steer this</button>}
                   </p>
                 )}
                 {under(item)}
