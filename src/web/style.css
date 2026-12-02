@@ -94,16 +94,19 @@
   --blue-line: rgba(10, 130, 225, 0.45);
   --serif: 'Paradigm Serif', Georgia, 'Times New Roman', serif;
   --mono: 'Paradigm SemiMono', 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
+  --title: 500 20px/1.3 var(--serif);
+  --body: 400 16px/1.45 var(--serif);
+  --meta: 400 12px/1.4 var(--mono);
   --size-x-small: 12px;
   --size-small: 12px;
-  --size-button: 14px;
-  --size-body: 15px;
+  --size-button: 12px;
+  --size-body: 16px;
   --size-large: 16px;
-  --size-headline: 19px;
-  --size-title: 22px;
-  --size-display: 28px;
-  --size-intro: 19px;
-  --size-event: 34px;
+  --size-headline: 20px;
+  --size-title: 20px;
+  --size-display: 20px;
+  --size-intro: 20px;
+  --size-event: 20px;
   --track-event: -0.03em;
   --indent: 62px;
   --columns: 6;
@@ -127,13 +130,6 @@
 
 @media (min-width: 600px) {
   :root {
-    --size-x-small: 10px;
-    --size-body: 16px;
-    --size-headline: 21px;
-    --size-title: 24px;
-    --size-display: 34px;
-    --size-intro: 23px;
-    --size-event: 44px;
     --indent: 102px;
     --columns: 8;
     --gutter: 24px;
@@ -149,12 +145,6 @@
 
 @media (min-width: 1024px) {
   :root {
-    --size-button: 12px;
-    --size-large: 18px;
-    --size-title: 28px;
-    --size-display: 56px;
-    --size-intro: 25px;
-    --size-event: 56px;
     --indent: 117px;
     --columns: 12;
     --space-1: 8px;
@@ -340,7 +330,7 @@ main {
   border: 1px solid var(--rule);
   border-radius: 9px;
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--size-small);
   letter-spacing: 0.02em;
   white-space: nowrap;
   color: var(--soft);
@@ -459,13 +449,6 @@ kbd::after {
   line-height: 1;
   letter-spacing: -0.03em;
   font-feature-settings: 'lnum', 'tnum';
-}
-
-@media (min-width: 1024px) {
-
-  .totals dd {
-    font-size: 38px;
-  }
 }
 
 .block {
