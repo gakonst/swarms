@@ -36,6 +36,7 @@ import * as Chain from './Chain.ts'
 import * as Drive from './Drive.ts'
 import * as Gateway from './Gateway.ts'
 import * as Hands from './Hands.ts'
+import * as Archive from './machines/Archive.ts'
 import * as Payment from './machines/Payment.ts'
 import * as Phase from './Phase.ts'
 import type { Why } from '../shared/Api.ts'
@@ -1280,18 +1281,19 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
 
   async archive(swarm: string, at: number) {
     this.kv.put('id', swarm)
-    if (this.kv.get<number>('archivedAt')) return this.kv.get<number>('archivedAt') ?? at
-    if (this.kv.get<string>('form') === 'tree') {
-      await Riding.archive(this, at)
-      return at
-    }
-    const row = await this.found(swarm)
-    if (row) await Turns.sweep(this, row, ', which was still running when the swarm was archived')
-    await Branching.release(this, swarm, '')
-    this.kv.put('archivedAt', at)
+    const life = Archive.read(this.kv)
+    if (life.at === 'archived') return life.since
+    Archive.begin(this.kv, life, at)
     await this.ctx.storage.deleteAlarm()
+    if (this.kv.get<string>('form') === 'tree') await Runner.stop(this)
+    else {
+      const row = await this.found(swarm)
+      if (row) await Turns.sweep(this, row, ', which was still running when the swarm was archived')
+      await Branching.release(this, swarm, '')
+    }
+    const ended = Archive.end(this.kv, Archive.read(this.kv))
     this.changed('detail', 'branches', 'members')
-    return at
+    return ended.since
   }
 
   treeLive(request: Request, after: number) {

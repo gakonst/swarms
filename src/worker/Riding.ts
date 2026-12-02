@@ -8,6 +8,7 @@ import { clip, redact } from '../shared/Trail.ts'
 import * as Chat from './Chat.ts'
 import * as Flow from './Flow.ts'
 import * as Gateway from './Gateway.ts'
+import * as Archive from './machines/Archive.ts'
 import * as Payment from './machines/Payment.ts'
 import * as Nodes from './Nodes.ts'
 import * as Runner from './Runner.ts'
@@ -68,7 +69,8 @@ export async function plant(self: Swarm, input: Plant) {
 }
 
 export function archived(self: Swarm) {
-  return self.kv.get<number>('archivedAt') ?? null
+  const life = Archive.read(self.kv)
+  return life.at === 'live' ? null : life.since
 }
 
 function filtered(view: Nodes.View, query: { depth: number; root: string; status: Tree.Status | undefined }) {
@@ -386,11 +388,5 @@ export async function review(self: Swarm, nid: string, by: string): Promise<Answ
   self.kv.put('reviewed:' + nid, Ride.reviewed(Date.now(), by))
   Nodes.changed(self)
   return { ok: true, value: true }
-}
-
-export async function archive(self: Swarm, at: number) {
-  self.kv.put('archivedAt', at)
-  await Runner.stop(self)
-  await self.ctx.storage.deleteAlarm()
 }
 

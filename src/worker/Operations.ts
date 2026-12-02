@@ -2282,10 +2282,14 @@ export async function archive(env: Cloudflare.Env, input: Input<'swarm'>, addres
   if (!row) return missing()
   const allowed = await owned(env, row, address, operated, "Only the swarm's admins and the operator archive it.")
   if (!allowed.ok) return allowed
-  const at = row.archived_at ?? Date.now()
-  const archived = await stub(env, row.id).archive(row.id, at).then(() => undefined, (error: unknown) => (error instanceof Error ? error.message : String(error)))
-  if (archived !== undefined) return Problem.fail(Limits.Http.unavailable, 'unavailable', 'The swarm was not archived. ' + archived + ' Try again shortly.')
-  await Store.archive(env, row.id, at)
+  const archived = await stub(env, row.id)
+    .archive(row.id, row.archived_at ?? Date.now())
+    .then(
+      (at: number) => ({ at, ok: true as const }),
+      (error: unknown) => ({ detail: error instanceof Error ? error.message : String(error), ok: false as const }),
+    )
+  if (!archived.ok) return Problem.fail(Limits.Http.unavailable, 'unavailable', 'The swarm was not archived. ' + archived.detail + ' Try again shortly.')
+  await Store.archive(env, row.id, archived.at)
   Edge.put(env, 'swarms?status=active', (await Store.list(env)).map((each) => Store.summary(each)), idleSeconds)
   const updated = await Store.find(env, row.id)
   return Problem.ok(Store.summary(updated ?? row))
