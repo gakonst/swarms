@@ -1428,11 +1428,14 @@ export const WebResults = {
 } as const
 
 export const WebRoom = {
+  answerChars: 120,
   boardMost: 3,
   here: 4,
   hues: 360,
   joinMs: 5 * 60_000,
+  litShare: 3,
   options: 6,
+  pinChars: 200,
   tickMs: 60_000,
   tintPrime: 31,
   typedMs: 3000,

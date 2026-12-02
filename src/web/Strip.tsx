@@ -1,7 +1,9 @@
 import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import type { Detail } from '../shared/Api.ts'
+import * as Drive from '../shared/Drive.ts'
+import * as Limits from '../shared/Limits.ts'
+import * as Setup from '../shared/Setup.ts'
 import * as Status from '../shared/Status.ts'
-import { MoneyChip } from './Chip.tsx'
 import { spent, usd } from './format.ts'
 import { Inline, Markdown } from './Markdown.tsx'
 import { href } from './router.tsx'
@@ -31,8 +33,45 @@ export function dollars(value: string) {
   return usd(value)
 }
 
-export function Head(props: { children?: ReactNode; onBack: ((anchor: HTMLElement) => void) | undefined; swarm: Detail }) {
+const words: Record<Status.Word, string> = {
+  'Needs money': 'Needs money',
+  'Not started': 'Not started',
+  Paused: 'Paused',
+  Starting: 'Starting',
+  Stopped: 'Archived',
+  Stuck: 'Stuck',
+  Working: 'Working',
+}
+
+function whole(value: string) {
+  return usd(value).replace(/\.00$/, '')
+}
+
+function counted(count: number, one: string, many: string) {
+  return `${count} ${count === 1 ? one : many}`
+}
+
+export function facts(swarm: Detail, now: number) {
+  const left = Number(swarm.remaining)
+  const money = Setup.planned(swarm.setup) ? 'Runs on its plan' : left > 0 && Number(swarm.balance) > 0 ? `${Status.money(swarm)} of ${whole(swarm.balance)}` : Status.money(swarm)
+  const counts = swarm.board?.counts
+  const days = Math.max(1, Math.floor((now - swarm.createdAt) / Limits.Clock.dayMs))
+  return [
+    money,
+    counts && counts.done > 0 ? `${counts.done} done` : null,
+    counts && counts.dead > 0 ? counted(counts.dead, 'dead end', 'dead ends') : null,
+    swarm.contributors > 0 ? counted(swarm.contributors, 'backer', 'backers') : null,
+    counted(days, 'day', 'days'),
+  ].filter((fact): fact is string => fact !== null)
+}
+
+function asked(halt: Drive.Halt) {
+  return Drive.plain(Drive.reason(halt)).replace(/^Stuck, here's why:\s*/, '')
+}
+
+export function Head(props: { children?: ReactNode; onBack: ((anchor: HTMLElement) => void) | undefined; onReply?: (() => void) | undefined; swarm: Detail }) {
   const [open, setOpen] = useState(false)
+  const [why, setWhy] = useState(false)
   const more = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!open) return
@@ -47,27 +86,59 @@ export function Head(props: { children?: ReactNode; onBack: ((anchor: HTMLElemen
       removeEventListener('keydown', escape)
     }
   }, [open])
-  const out = Status.broke(props.swarm)
+  const swarm = props.swarm
+  const out = Status.broke(swarm)
+  const halt = swarm.archivedAt ? null : (swarm.board?.halt ?? null)
+  const stood = Status.standing(swarm)
   return (
     <header aria-label="The swarm" className="head">
-      <div className="head-name">
-        <h1 className="head-title">
-          <Inline text={props.swarm.title} />
-        </h1>
-        <MoneyChip swarm={props.swarm} />
-      </div>
-      {props.onBack && (
-        <button className="btn btn-high head-back" onClick={(event) => props.onBack?.(event.currentTarget)} type="button">
-          {out ? 'Add $1' : 'Back it'}
-        </button>
-      )}
-      <div className="head-more" ref={more}>
-        <button aria-expanded={open} aria-haspopup="menu" aria-label="More" className="head-dots" onClick={() => setOpen(!open)} type="button">
-          ⋯
-        </button>
-        <div className="head-menu" hidden={!open} onClick={() => setOpen(false)} role="menu">
-          {props.children}
+      <div className="head-top">
+        <div className="head-name">
+          <h1 className="head-title">
+            <Inline text={swarm.title} />
+          </h1>
+          {!halt && (
+            <p className="head-state" data-mood={stood.mood}>
+              <i aria-hidden="true" />
+              {words[stood.word]}
+            </p>
+          )}
         </div>
+        {props.onBack && (
+          <button className="btn btn-high head-back" onClick={(event) => props.onBack?.(event.currentTarget)} type="button">
+            {out ? 'Add $1' : 'Back it'}
+          </button>
+        )}
+        <div className="head-more" ref={more}>
+          <button aria-expanded={open} aria-haspopup="menu" aria-label="More" className="head-dots" onClick={() => setOpen(!open)} type="button">
+            ⋯
+          </button>
+          <div className="head-menu" hidden={!open} onClick={() => setOpen(false)} role="menu">
+            {props.children}
+          </div>
+        </div>
+      </div>
+      {halt && (
+        <div className="head-halt">
+          <p className="head-halt-line">
+            <button aria-expanded={why} className="head-halt-why" onClick={() => setWhy(!why)} type="button">
+              {Drive.card(halt)}
+            </button>
+            {props.onReply && (
+              <button className="head-halt-reply" onClick={props.onReply} type="button">
+                Reply
+              </button>
+            )}
+          </p>
+          {why && <p className="head-halt-long">{asked(halt)}</p>}
+        </div>
+      )}
+      <div className="head-facts">
+        <p data-out={out || undefined}>
+          {facts(swarm, Date.now()).map((fact) => (
+            <span key={fact}>{fact}</span>
+          ))}
+        </p>
       </div>
     </header>
   )

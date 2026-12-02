@@ -22,7 +22,7 @@ import * as Pay from './pay.ts'
 import { Reins, steerer, useRoster } from './Steering.tsx'
 import { at, Explainer, Head, type Tab } from './Strip.tsx'
 import { back, Link, navigate, useBase, useQuery, useThread } from './router.tsx'
-import { ChatThread } from './Thread.tsx'
+import { AgentThread, ChatThread } from './Thread.tsx'
 import { state, Traces } from './Traces.tsx'
 import * as Wire from './wire.ts'
 import { Edit } from './Edit.tsx'
@@ -61,6 +61,7 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
   const [riding, setRiding] = useState<{ anchor?: HTMLElement | undefined } | undefined>(() => (prefill.note || here().searchParams.has('fund') ? {} : undefined))
   const [stir, setStir] = useState(0)
   const [traced, setTraced] = useState(false)
+  const [agent, setAgent] = useState<number>()
   const [members, setMembers] = useState<readonly Member[]>(() => seeded<RoomState>(`room:${id}`)?.members ?? [])
   const wallet = useWallet()
   const [replying, setReplying, unthread] = useThread()
@@ -110,6 +111,7 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
 
   const swarm: Detail = detail.data
   const archived = !!swarm.archivedAt
+  const board = swarm.board
   const stood = Status.standing(swarm)
   const running = stood.word === 'Working' || stood.word === 'Stuck'
   const out = !archived && Status.broke(swarm)
@@ -132,7 +134,7 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
 
   return (
     <article className="swarm" data-view={view}>
-      <Head onBack={archived ? undefined : (anchor) => steer('', anchor)} swarm={swarm}>
+      <Head onBack={archived ? undefined : (anchor) => steer('', anchor)} onReply={board ? () => setReplying(board.root) : undefined} swarm={swarm}>
         <button className="head-item" onClick={() => show('about')} role="menuitem" type="button">About</button>
         <button className="head-item" onClick={share} role="menuitem" type="button">Share</button>
         <Edit swarm={swarm} />
@@ -142,8 +144,11 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
       {view === 'chat' ? (
         <div className="swarm-body">
           <Room
+            agent={agent}
+            agents={tree.data?.branches}
             config={props.config}
             onArtifact={(slug) => navigate(`${base}/results?r=${encodeURIComponent(slug)}`)}
+            onAgent={setAgent}
             onBack={steer}
             onMessages={heard}
             onResults={() => show('results')}
@@ -184,6 +189,12 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
         <div className="swarm-thread">
           <button aria-label="Close the thread" className="swarm-scrim" onClick={unthread} type="button" />
           <ChatThread config={props.config} id={replying} key={replying} onBack={archived ? undefined : () => steer('')} onClose={unthread} swarm={id} />
+        </div>
+      )}
+      {agent !== undefined && tree.data && (
+        <div className="swarm-thread">
+          <button aria-label="Close the agent" className="swarm-scrim" onClick={() => setAgent(undefined)} type="button" />
+          <AgentThread branches={tree.data.branches} id={agent} key={agent} onBack={archived ? undefined : () => steer('')} onClose={() => setAgent(undefined)} />
         </div>
       )}
       {riding && !archived && (

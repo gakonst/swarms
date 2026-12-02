@@ -1,6 +1,44 @@
 .swarm { flex:1; display:flex; flex-direction:column; width:100%; max-width:800px; min-height:0; margin:0 auto; }
-.head { flex:none; display:flex; align-items:center; gap:12px; padding:16px 24px 12px max(24px, var(--hub-inset, 0px)); border-bottom:1px solid var(--line); }
-.head-name { flex:1; display:grid; justify-items:start; gap:6px; min-width:0; }
+.head { flex:none; display:grid; gap:8px; padding:16px 24px 12px max(24px, var(--hub-inset, 0px)); border-bottom:1px solid var(--line); }
+.head-top { display:flex; align-items:center; gap:12px; min-width:0; }
+.head-name { flex:1; display:grid; justify-items:start; gap:4px; min-width:0; }
+.head-state { display:inline-flex; align-items:center; gap:6px; margin:0; font:12px var(--mono); color:var(--fg); }
+.head-state i { width:6px; height:6px; border-radius:50%; background:var(--edge); }
+.head-state[data-mood='live'] i { background:var(--green); }
+.head-state[data-mood='stuck'] i { background:var(--warn); }
+.head-state[data-mood='money'] i { background:var(--red); }
+.head-facts { min-width:0; overflow:hidden; }
+.head-facts p { display:flex; flex-wrap:wrap; row-gap:2px; margin:0 0 0 -14px; font:12px/1.5 var(--mono); color:var(--muted); }
+.head-facts span { position:relative; padding-left:14px; white-space:nowrap; }
+.head-facts span::before { content:'·'; position:absolute; left:4px; }
+.head-facts p[data-out] span:first-child { color:var(--fg); }
+.head-halt { min-width:0; border-radius:10px; background:var(--warn-wash); }
+.head-halt-line { display:flex; align-items:center; gap:10px; min-width:0; margin:0; padding:4px 4px 4px 10px; }
+.head-halt-why { flex:1; min-width:0; min-height:28px; padding:0; border:0; background:none; font:var(--size-body)/1.35 var(--serif); color:var(--fg); text-align:left; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; cursor:pointer; }
+.head-halt-reply { flex:none; min-height:28px; padding:0 12px; border:0; border-radius:14px; background:var(--bg); font:12px var(--mono); color:var(--fg); cursor:pointer; }
+.head-halt-long { margin:0; padding:0 10px 10px; font:12px/1.5 var(--mono); color:var(--muted); white-space:pre-line; overflow-wrap:anywhere; }
+
+.chat-pin { flex:none; padding:10px 24px; border-bottom:1px solid var(--line); --fold-lines:3; }
+.chat-pin .msg-who { margin:0 0 2px; }
+.chat-pin .msg-who b { color:var(--muted); font-weight:400; }
+.chat-pin .markdown, .chat-pin-text { margin:0; font:var(--size-body)/1.45 var(--serif); }
+.chat-pin .fold[data-open] { max-height:50vh; overflow-y:auto; }
+.chat-pin .markdown > :first-child { margin-top:0; }
+.msg-todo { display:grid; gap:2px; width:100%; min-width:0; margin:2px 0; padding:8px 10px; border:1px solid var(--line); border-radius:10px; background:none; font:var(--size-body)/1.35 var(--serif); color:var(--fg); text-align:left; cursor:pointer; }
+.msg-todo:disabled { cursor:default; }
+.msg-todo:not(:disabled):hover, .msg[data-lit] .msg-todo { background:var(--wash); }
+.msg-todo-title { display:-webkit-box; min-width:0; overflow:hidden; overflow-wrap:anywhere; -webkit-box-orient:vertical; -webkit-line-clamp:2; }
+.msg-todo-tag { display:-webkit-box; min-width:0; margin:0; overflow:hidden; font:12px/1.5 var(--mono); color:var(--muted); overflow-wrap:anywhere; -webkit-box-orient:vertical; -webkit-line-clamp:2; }
+.msg-todo-tag b { font-weight:400; color:var(--fg); }
+.msg-todo:is([data-state='done'], [data-state='dead']) .msg-todo-title { color:var(--muted); }
+.msg-agent-who { display:block; min-width:0; overflow:hidden; }
+.msg-agent-open .msg-who { display:flex; flex-wrap:wrap; gap:0; margin:0 0 0 -14px; }
+.msg-agent-open .msg-who > * { position:relative; padding-left:14px; white-space:nowrap; }
+.msg-agent-open .msg-who > b { white-space:normal; overflow-wrap:anywhere; }
+:is(.swarm, .grove) .msg-agent-open .msg-who > span::before { content:'·'; position:absolute; left:4px; }
+.msg-agent-open .msg-who > b::before { content:'·'; position:absolute; left:4px; }
+
+
 .head-title { display:-webkit-box; margin:0; overflow:hidden; font:400 var(--size-title)/1.2 var(--serif); letter-spacing:-.02em; -webkit-box-orient:vertical; -webkit-line-clamp:2; }
 .head-back { flex:none; height:36px; padding:0 18px; background:var(--high); }
 .head-back:hover { background:var(--high-hover); }
@@ -63,6 +101,7 @@
 
 @media (max-width:899px) {
   .head { padding:10px 16px 10px max(16px, var(--hub-inset, 0px)); }
+  .chat-pin { padding-inline:16px; }
   .head-title { font-size:var(--size-headline); }
   .head-back { height:34px; padding:0 14px; }
   .swarm :is(.chat-list, .chat-foot) { padding-inline:16px; }

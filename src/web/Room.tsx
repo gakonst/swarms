@@ -1,20 +1,21 @@
 import { type KeyboardEvent, memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { Config, Detail, Me, Member, Reaction, Replies, Room as RoomState, Said } from '../shared/Api.ts'
+import type { Branch, Config, Detail, Me, Member, Reaction, Replies, Room as RoomState, Said } from '../shared/Api.ts'
 import * as Answer from '../shared/Answer.ts'
 import * as Chatter from '../shared/Chatter.ts'
+import * as Crew from '../shared/Crew.ts'
+import type * as Drive from '../shared/Drive.ts'
 import { units } from '../shared/Memo.ts'
 import * as Mention from '../shared/Mention.ts'
 import type * as Tree from '../shared/Tree.ts'
 import * as Limits from '../shared/Limits.ts'
 import * as Api from './api.ts'
-import { BoardPin } from './BoardPin.tsx'
 import { SignIn } from './SignIn.tsx'
 import { seeded } from './boot.ts'
 import * as Local from './local.ts'
 import * as Feed from './feed.ts'
 import * as Outbox from './outbox.ts'
 import { code } from './pay.ts'
-import { ago, day, minute } from './format.ts'
+import { ago, day, minute, spent } from './format.ts'
 import { message as reason, useNow, useVisible, useWallet } from './hooks.ts'
 import { Inline, Markdown } from './Markdown.tsx'
 import { Acts, Chips, flip, held, Picker, send } from './Reactions.tsx'
@@ -131,6 +132,10 @@ function noted(text: string) {
   return /"([^"]{3,})"/.exec(text)?.[1]
 }
 
+function opening(text: string) {
+  return text.replace(/^Update: /, '').replace(/\s+/g, ' ').trim().slice(0, Limits.WebRoom.answerChars)
+}
+
 function merge(list: readonly Said[], more: readonly Said[]) {
   if (!more.length) return list
   const byId = new Map(list.map((item) => [item.id, item]))
@@ -144,17 +149,32 @@ type Row =
   | { at: number; count: number; key: string; kind: 'idle'; text: string }
   | { at: number; key: string; kind: 'backed'; note: string | undefined; text: string }
   | { at: number; first: boolean; item: Outbox.Shown; key: string; kind: 'said'; last: boolean }
+  | { at: number; first: boolean; item: Drive.Item; key: string; kind: 'todo' }
 
-function rows(messages: readonly Outbox.Shown[], now: number): Row[] {
-  const shown = messages.filter((item) => item.author || item.artifact || item.text.startsWith('Update: ') || backing(item.text))
+type Entry = { at: number; said: Outbox.Shown } | { at: number; todo: Drive.Item }
+
+const todoWords: Record<Drive.ItemState, string> = { dead: 'Dead end', done: 'Done', flying: 'Working', open: 'Open' }
+
+const agentWords: Record<Crew.State, string> = { done: 'done', failed: 'failed', starved: 'out of money', stopped: 'stopped', working: 'working' }
+
+function rows(messages: readonly Outbox.Shown[], now: number, todos: readonly Drive.Item[] = [], hidden: (item: Said) => boolean = () => false): Row[] {
+  const shown = messages.filter((item) => !hidden(item) && (item.author || item.artifact || item.text.startsWith('Update: ') || backing(item.text)))
+  const entries: Entry[] = [...shown.map((said) => ({ at: said.at, said })), ...todos.map((todo) => ({ at: todo.at, todo }))].sort((a, b) => a.at - b.at)
   const out: Row[] = []
   let label = ''
-  shown.forEach((item, index) => {
-    const today = day(item.at, now)
+  entries.forEach((entry, index) => {
+    const today = day(entry.at, now)
     if (today !== label) {
       label = today
-      out.push({ at: item.at, key: `d${item.id}`, kind: 'day', label })
+      out.push({ at: entry.at, key: `d${entry.at}`, kind: 'day', label })
     }
+    if ('todo' in entry) {
+      const before = out.at(-1)
+      const first = !before || before.kind !== 'todo' || before.item.source !== entry.todo.source || entry.at - before.at >= Limits.WebRoom.joinMs
+      out.push({ at: entry.at, first, item: entry.todo, key: `t${entry.todo.id}`, kind: 'todo' })
+      return
+    }
+    const item = entry.said
     if (item.artifact || !item.author) {
       if (item.artifact) out.push({ artifact: item.artifact, at: item.at, count: 1, item, key: Outbox.key(item), kind: 'ai', text: item.text.replace(/^New artifact: /, '') })
       else if (item.text.startsWith('Update: ')) {
@@ -166,8 +186,9 @@ function rows(messages: readonly Outbox.Shown[], now: number): Row[] {
       } else out.push({ at: item.at, key: `m${item.id}`, kind: 'backed', note: noted(item.text), text: friendly(item.text) })
       return
     }
-    const previous = shown[index - 1]
-    const next = shown[index + 1]
+    const around = (other: Entry | undefined) => (other && 'said' in other ? other.said : undefined)
+    const previous = around(entries[index - 1])
+    const next = around(entries[index + 1])
     const joined = (a: Said | undefined, b: Said | undefined) => !!a && !!b && a.author === b.author && b.at - a.at < Limits.WebRoom.joinMs && day(a.at, now) === day(b.at, now) && !directed(a) && !directed(b)
     out.push({ at: item.at, first: !joined(previous, item), item, key: Outbox.key(item), kind: 'said', last: !joined(item, next) })
   })
@@ -213,6 +234,31 @@ function Fold(props: { children: ReactNode }) {
         {props.children}
       </div>
       {(long || open) && (
+        <button aria-expanded={open} className="fold-more" onClick={() => setOpen(!open)} type="button">
+          {open ? 'less' : 'more'}
+        </button>
+      )}
+    </div>
+  )
+}
+
+function gist(text: string) {
+  const prose = text.split(/\n\s*\n/).filter((block) => !/^\s*(\||```|#)/.test(block))
+  return (prose.length ? prose.join('\n') : text).replace(/\s*\n+\s*(?:[-*]\s+)?/g, ' ')
+}
+
+function Pinned(props: { text: string }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="fold" data-open={open || undefined}>
+      {open ? (
+        <Markdown compact text={props.text} />
+      ) : (
+        <p className="fold-body chat-pin-text">
+          <Inline text={gist(props.text)} />
+        </p>
+      )}
+      {props.text.length > Limits.WebRoom.pinChars && (
         <button aria-expanded={open} className="fold-more" onClick={() => setOpen(!open)} type="button">
           {open ? 'less' : 'more'}
         </button>
@@ -271,9 +317,12 @@ export function ThreadLink(props: { lit: boolean; name: (address: string) => str
 }
 
 export const Room = memo(function Room(props: {
+  agent?: number | undefined
+  agents?: readonly Branch[] | undefined
   config: Config | undefined
   items?: Items | undefined
   onArtifact: (slug: string) => void
+  onAgent?: ((id: number) => void) | undefined
   board?: ReactNode
   onBack: (note: string) => void
   onSwarm?: ((text: string, anchor: HTMLElement | null, sent: () => void) => void) | undefined
@@ -317,7 +366,7 @@ export const Room = memo(function Room(props: {
   const list = useRef<HTMLDivElement>(null)
   const sender = useRef<HTMLButtonElement>(null)
   const area = useRef<HTMLTextAreaElement>(null)
-  const stick = useRef(false)
+  const stick = useRef(props.board === undefined)
   const primed = useRef(false)
   const last = useRef(0)
   const typed = useRef(0)
@@ -426,7 +475,7 @@ export const Room = memo(function Room(props: {
   useLayoutEffect(() => {
     const element = list.current
     if (element && props.visible && stick.current) element.scrollTop = element.scrollHeight
-  }, [props.visible])
+  }, [props.visible, props.agents?.length, props.swarm.board?.items.length])
 
   useEffect(() => {
     const element = list.current
@@ -435,6 +484,9 @@ export const Room = memo(function Room(props: {
       if (stick.current) element.scrollTop = element.scrollHeight
     })
     observer.observe(element)
+    void document.fonts?.ready.then(() => {
+      if (stick.current) element.scrollTop = element.scrollHeight
+    })
     return () => observer.disconnect()
   }, [])
 
@@ -518,12 +570,6 @@ export const Room = memo(function Room(props: {
   const archived = !!props.swarm.archivedAt
   const admins = new Set((roster?.admins ?? []).map((address) => address.toLowerCase()))
   const role = (address: string) => (admins.has(address.toLowerCase()) ? 'starter' : null)
-  const newItem = () => {
-    if (!mine) return props.onBack('')
-    setProblem(undefined)
-    setAi(true)
-    focus(text.length)
-  }
 
   const post = (body: string, steer?: Said['steer']) => {
     if (!mine) return
@@ -618,9 +664,16 @@ export const Room = memo(function Room(props: {
     })
   }
 
-  const listed = rows(outbox.shown, now)
+  const board = props.board === undefined ? props.swarm.board : undefined
+  const halt = board?.halt
+  const answer = props.board === undefined ? props.swarm.answer : null
+  const summed = answer ? opening(answer.text) : null
+  const echo = summed === null ? undefined : messages.findLast((item) => !item.author && item.text.startsWith('Update: '))
+  const hidden = (item: Said) => !!board && (item.id === board.root || (halt?.why === 'stuck' && item.text.trim() === halt.question.trim()) || (item.id === echo?.id && opening(item.text) === summed))
+  const listed = rows(outbox.shown, now, board?.items, hidden)
+  const crew = props.agents ? Crew.board(props.agents) : []
   const cutAt = listed.map((row) => row.kind !== 'day').lastIndexOf(true)
-  const folded = !all && props.thread === undefined && cutAt > 0
+  const folded = props.board !== undefined && !all && props.thread === undefined && cutAt > 0
   const latest = folded ? listed.slice(cutAt) : listed
   const named = (address: string) => {
     const handle = handleOf(address)
@@ -722,6 +775,15 @@ export const Room = memo(function Room(props: {
 
   return (
     <section aria-label="Chat" className="chat">
+      {answer && (
+        <div className="chat-pin">
+          <p className="msg-who">
+            <b>Latest answer</b>
+            <time dateTime={new Date(answer.at).toISOString()}>{minute(answer.at)}</time>
+          </p>
+          <Pinned text={answer.text} />
+        </div>
+      )}
       <div
         aria-live="polite"
         className="chat-list"
@@ -735,7 +797,7 @@ export const Room = memo(function Room(props: {
         }}
         ref={list}
       >
-        {props.board ?? <BoardPin lit={props.thread} onNew={archived ? undefined : newItem} onOpen={props.onThread} swarm={props.swarm} />}
+        {props.board}
         {feed.at === 'stale' && <p className="chat-empty" role="status">Can't reach the chat. Trying again…</p>}
         {folded && <button aria-label="Earlier messages" className="chat-earlier chat-fold" onClick={() => setAll(true)} type="button">↑ Earlier</button>}
         {!folded && earlier && <button aria-busy={Feed.paging(feed) || undefined} className="chat-earlier" disabled={Feed.paging(feed)} onClick={() => void older()} type="button">{Feed.paging(feed) ? 'Loading earlier…' : 'Earlier messages'}</button>}
@@ -761,6 +823,33 @@ export const Room = memo(function Room(props: {
                 </p>
               </div>
             )
+          if (row.kind === 'todo') {
+            const thread = row.item.message ?? board?.root
+            const lead = row.item.source === 'lead'
+            return (
+              <div className="msg msg-todo-row" data-first={row.first} data-last="true" data-lit={(thread !== undefined && props.thread === thread) || undefined} key={row.key}>
+                {!row.first ? <span className="avatar-gap" /> : lead ? <span aria-hidden="true" className="avatar avatar-ai">✦</span> : <Avatar address="backer" handle="Backer" />}
+                <div className="msg-col">
+                  {row.first && (
+                    <p className="msg-who">
+                      <b>{lead ? 'AI' : 'Backer'}</b>
+                      {lead && <span>lead</span>}
+                      <time dateTime={new Date(row.at).toISOString()}>{minute(row.at)}</time>
+                    </p>
+                  )}
+                  <button className="msg-todo" data-state={row.item.state} disabled={thread === undefined || !props.onThread} onClick={() => thread !== undefined && props.onThread?.(thread)} type="button">
+                    <span className="msg-todo-title">
+                      <Inline text={row.item.title} />
+                    </span>
+                    <small className="msg-todo-tag">
+                      <b>{todoWords[row.item.state]}</b>
+                      {row.item.why && ` · ${row.item.why}`}
+                    </small>
+                  </button>
+                </div>
+              </div>
+            )
+          }
           if (row.kind === 'ai')
             return (
               <div className="msg msg-ai" data-first="true" data-last="true" data-lit={props.thread === row.item.id || undefined} key={row.key} tabIndex={-1}>
@@ -806,6 +895,27 @@ export const Room = memo(function Room(props: {
             </div>
           )
         })}
+        {crew.map((member) => (
+          <div className="msg msg-agent" data-first="true" data-last="true" data-lit={props.agent === member.id || undefined} key={`a${member.id}`}>
+            <Avatar address={`agent:${member.id}`} handle={member.title} />
+            <div className="msg-col">
+              <button className="msg-todo msg-agent-open" data-state={member.state} disabled={!props.onAgent} onClick={() => props.onAgent?.(member.id)} type="button">
+                <span className="msg-agent-who">
+                  <span className="msg-who">
+                    <b>{member.title}</b>
+                    <span>{agentWords[member.state]}</span>
+                    <span>{spent(String(member.spent))} spent</span>
+                  </span>
+                </span>
+                {member.summary && (
+                  <span className="msg-todo-title">
+                    <Inline text={member.summary} />
+                  </span>
+                )}
+              </button>
+            </div>
+          </div>
+        ))}
       </div>
       {(fresh > 0 || far) && (
         <button

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { Config, Reaction, Replied, Said } from '../shared/Api.ts'
+import type { Branch, Config, Reaction, Replied, Said } from '../shared/Api.ts'
+import * as Crew from '../shared/Crew.ts'
 import * as Mention from '../shared/Mention.ts'
 import * as Api from './api.ts'
 import * as Local from './local.ts'
 import * as Outbox from './outbox.ts'
 import { Composer } from './Channel.tsx'
-import { day, minute } from './format.ts'
+import { day, minute, spent } from './format.ts'
 import { message as reason, useNow, useWallet } from './hooks.ts'
 import { Inline, Markdown } from './Markdown.tsx'
 import { Acts, Chips, flip, held, Picker, send } from './Reactions.tsx'
@@ -72,10 +73,13 @@ export function ChatThread(props: { config: Config | undefined; id: number; item
   const reacted = (message: number, reactions: Reaction[]) =>
     update((thread) => (thread.parent.id === message ? { ...thread, parent: { ...thread.parent, reactions: held(swarm, message, reactions) } } : { ...thread, replies: thread.replies.map((item) => (item.id === message ? { ...item, reactions: held(swarm, message, reactions) } : item)) }))
 
+  const top = state.at === 'ready' ? state.thread.parent.id : id
+  const aimed = top === id ? undefined : id
+
   Wire.useWire(swarm, 'room', (signal) => {
-    if (signal.type === 'said' && signal.message.parent === id) update((thread) => ({ ...thread, next: Math.max(thread.next, signal.message.id), replies: merge(thread.replies, [signal.message]) }))
+    if (signal.type === 'said' && signal.message.parent === top) update((thread) => ({ ...thread, next: Math.max(thread.next, signal.message.id), replies: merge(thread.replies, [signal.message]) }))
     if (signal.type === 'reacted') reacted(signal.id, signal.reactions)
-    if (signal.type === 'replies' && signal.id === id) update((thread) => ({ ...thread, parent: { ...thread.parent, replies: signal.replies } }))
+    if (signal.type === 'replies' && signal.id === top) update((thread) => ({ ...thread, parent: { ...thread.parent, replies: signal.replies } }))
     if (signal.type === 'stir' && signal.cause === 'welcome') void load(last.current)
   })
 
@@ -89,9 +93,16 @@ export function ChatThread(props: { config: Config | undefined; id: number; item
   const count = outbox.shown.length
   last.current = thread?.replies.at(-1)?.id ?? 0
 
+  const found = useRef(false)
   useLayoutEffect(() => {
     const element = scroller.current
-    if (element && stick.current) element.scrollTop = element.scrollHeight
+    if (!element) return
+    const lit = aimed !== undefined && !found.current ? element.querySelector<HTMLElement>('.msg[data-lit]') : null
+    if (lit) {
+      found.current = true
+      stick.current = false
+      element.scrollTop = lit.offsetTop - element.clientHeight / Limits.WebRoom.litShare
+    } else if (stick.current) element.scrollTop = element.scrollHeight
   }, [count, state.at, outbox.shown.at(-1)?.client])
 
   const me = wallet.session?.address
@@ -123,7 +134,7 @@ export function ChatThread(props: { config: Config | undefined; id: number; item
     const author = item.author
     const react = member && !item.sending ? (anchor: HTMLElement) => setPicking({ anchor, id: item.id }) : undefined
     return (
-      <li className="msg" data-first="true" data-lead={lead || undefined} data-sending={item.sending} key={lead ? 'lead' : Outbox.key(item)} tabIndex={-1}>
+      <li className="msg" data-first="true" data-lead={lead || undefined} data-lit={(!lead && item.id === aimed) || undefined} data-sending={item.sending} key={lead ? 'lead' : Outbox.key(item)} tabIndex={-1}>
         {author ? <Avatar address={author} handle={handleOf(author)} /> : <span aria-hidden="true" className="avatar avatar-ai">✦</span>}
         <div className="msg-col">
           <p className="msg-who">
@@ -186,11 +197,75 @@ export function ChatThread(props: { config: Config | undefined; id: number; item
         onPost={async (text) => {
           if (!me) return
           stick.current = true
-          Outbox.send(place, { after: Math.max(id, last.current), author: me, parent: id, text })
+          Outbox.send(place, { after: Math.max(id, last.current), author: me, parent: top, text })
         }}
         placeholder="Reply…"
       />
       {picking && picked && <Picker anchor={picking.anchor} onClose={() => setPicking(undefined)} onPick={(emoji) => toggle(picked, emoji, !(picked.reactions ?? []).some((each) => each.emoji === emoji && each.who.some((address) => address.toLowerCase() === me?.toLowerCase())))} />}
+    </aside>
+  )
+}
+
+const agentWords: Record<Crew.State, string> = { done: 'Done', failed: 'Failed', starved: 'Out of money', stopped: 'Stopped', working: 'Working' }
+
+function task(text: string) {
+  return text.replace(/^\s*CONTEXT\.[\s\S]*?\n\n/, '').trim()
+}
+
+export function AgentThread(props: { branches: readonly Branch[]; id: number; onBack?: (() => void) | undefined; onClose: () => void }) {
+  const branch = props.branches.find((each) => each.id === props.id)
+  const member = branch ? Crew.member(branch) : undefined
+  const helpers = props.branches.filter((each) => each.parent === props.id).map(Crew.member)
+  return (
+    <aside
+      aria-label="Agent"
+      className="chat-thread"
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || event.defaultPrevented) return
+        event.preventDefault()
+        props.onClose()
+      }}
+    >
+      <header className="thread-head">
+        <button aria-label="Close the agent" className="thread-close" onClick={props.onClose} type="button"><span aria-hidden="true" className="thread-x">×</span><span aria-hidden="true" className="thread-back">‹</span></button>
+        <p><b>{member?.title ?? 'Agent'}</b>{member && <span>{agentWords[member.state]} · {spent(String(member.spent))} spent</span>}</p>
+        {props.onBack && <button className="btn btn-high thread-backit" onClick={props.onBack} type="button">Back it</button>}
+      </header>
+      <div className="thread-body chat-thread-body">
+        {!branch || !member ? (
+          <p className="chat-empty">This agent is gone.</p>
+        ) : (
+          <ol aria-label="Messages" className="talk chat-thread-list">
+            <li className="msg" data-first="true" data-lead="true">
+              <span aria-hidden="true" className="avatar avatar-ai">✦</span>
+              <div className="msg-col">
+                <p className="msg-who"><b>AI</b><span>lead</span></p>
+                <div className="msg-bubble"><Markdown compact text={task(branch.task)} /></div>
+              </div>
+            </li>
+            <li aria-hidden="true" className="chat-thread-rule"><span>{agentWords[member.state]}</span></li>
+            {member.told && (
+              <li className="msg" data-first="true">
+                <Avatar address={`agent:${member.id}`} handle={member.title} />
+                <div className="msg-col">
+                  <p className="msg-who"><b>{member.title}</b></p>
+                  <div className="msg-bubble"><Inline text={member.told} /></div>
+                  {member.blockers && <p className="msg-todo-tag"><b>Blocked</b> · {member.blockers}</p>}
+                </div>
+              </li>
+            )}
+            {helpers.map((helper) => (
+              <li className="msg" data-first="true" key={helper.id}>
+                <Avatar address={`agent:${helper.id}`} handle={helper.title} />
+                <div className="msg-col">
+                  <p className="msg-who"><b>{helper.title}</b><span>{agentWords[helper.state].toLowerCase()} · {spent(String(helper.spent))} spent</span></p>
+                  {helper.summary && <div className="msg-bubble"><Inline text={helper.summary} /></div>}
+                </div>
+              </li>
+            ))}
+          </ol>
+        )}
+      </div>
     </aside>
   )
 }
