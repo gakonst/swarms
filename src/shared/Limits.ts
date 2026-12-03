@@ -29,6 +29,19 @@ export const Branching = {
   settleLeaseMs: 60_000,
 } as const
 
+export const WebHump = {
+  toolsUsd: 1,
+} as const
+
+export const Pool = {
+  lendersMost: 50,
+  readMs: 5 * 60_000,
+  shortHex: 6,
+  tailHex: 4,
+  clockFrom: 11,
+  clockTo: 16,
+} as const
+
 export const Ideas = {
   perHour: 12,
   perSiteHour: 400,

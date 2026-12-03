@@ -1,0 +1,254 @@
+import { registerHooks } from 'node:module'
+import type * as PoolModule from '../../src/worker/Pool.ts'
+import type * as OperationsModule from '../../src/worker/Operations.ts'
+import type * as SetupModule from '../../src/shared/Setup.ts'
+import type * as RunModule from '../run.ts'
+import * as Limits from '../../src/shared/Limits.ts'
+import { applied, load, mutant, recorder, rng, type Canary, type Outcome } from './mh-kit.ts'
+
+const limits = {
+  lendersMost: 5,
+  ridersPool: 7,
+  signedChance: 0.75,
+  limitChance: 0.15,
+  ringsLeast: 20,
+  ringsMost: 60,
+  ringMostMinutes: 4,
+  opsMost: 80,
+  restMostMs: 3 * 60 * 60_000,
+  strangerChance: 0.3,
+}
+
+const named = {
+  rotate: 'turns rotate across lent subscriptions: none runs twice in a row while another can run',
+  lent: 'only a rider who lent their AI, the host or the creator runs a turn, and only with their own credentials',
+  rest: 'a subscription at its limit rests until its reset and the next one takes the turn',
+  free: 'a swarm with lent subscriptions runs with no money, and with none and no money it runs nothing',
+  pick: 'the pool picks the next rider after the last one who can run and is not resting',
+}
+
+function address(n: number) {
+  return ('0x' + (n + 1).toString(16).repeat(40).slice(0, 40)) as `0x${string}`
+}
+
+function hooked() {
+  registerHooks({
+    resolve: (specifier, context, next) =>
+      specifier === 'cloudflare:workers'
+        ? { shortCircuit: true, url: 'data:text/javascript,export const waitUntil = () => {}; export class DurableObject {}; export class WorkerEntrypoint {}' }
+        : next(specifier, context),
+  })
+}
+
+async function picks(seed: string): Promise<Outcome> {
+  const random = rng('pool', 'picks', seed)
+  const { fail, violations } = recorder()
+  hooked()
+  const Pool = await load<typeof PoolModule>('src/worker/Pool.ts')
+  applied()
+  const kept = new Map<string, unknown>()
+  const kv = {
+    delete: (key: string) => void kept.delete(key),
+    get: <T>(key: string) => kept.get(key) as T | undefined,
+    put: (key: string, value: unknown) => void kept.set(key, value),
+  }
+  const riders = Array.from({ length: limits.ridersPool }, (_, k) => address(k))
+  const runs = new Map(riders.map((rider) => [rider, random.chance(limits.signedChance)]))
+  const env = {
+    GATEWAY: {
+      fetch: async (request: Request) => {
+        const rider = decodeURIComponent(new URL(request.url).pathname.split('/')[3] ?? '').replace('rider:', '')
+        return Response.json({
+          keys: [],
+          plans: { claude: { state: runs.get(rider as `0x${string}`) ? 'authenticated' : 'signed_out' } },
+          subject: 'rider:' + rider,
+        })
+      },
+    },
+    GATEWAY_URL: 'https://gateway.test',
+    SWARMS_GATEWAY_KEY: 'test',
+  } as unknown as Cloudflare.Env
+  let now = 1_800_000_000_000
+  const row = { ai: random.chance(0.3) ? random.pick(riders) : null, creator: random.chance(0.3) ? random.pick(riders) : null }
+  let steps = 0
+  const rests = new Map<string, number>()
+  const lent: string[] = []
+  let last: string | undefined
+  for (let op = 0; op < limits.opsMost; op++) {
+    steps++
+    now += random.int(1, 10) * 60_000
+    const roll = random.next()
+    if (roll < 0.25) {
+      const rider = random.pick(riders)
+      const on = random.chance(0.7)
+      if (Pool.lend(kv as never, rider, on, now)) {
+        if (on) lent.push(rider)
+        else lent.splice(lent.indexOf(rider), 1)
+      }
+    } else if (roll < 0.35) {
+      const rider = random.pick(riders)
+      const until = now + random.int(1, limits.restMostMs)
+      Pool.rest(kv as never, rider, until)
+      rests.set(rider, until)
+    } else if (roll < 0.4) runs.set(random.pick(riders), random.chance(limits.signedChance))
+    else {
+      kept.forEach((_, key) => key.startsWith('pool:read:') && kept.delete(key))
+      const got = await Pool.pick(kv as never, env, row, 'claude', now)
+      const pool = [...new Set([...lent, ...(row.ai ? [row.ai] : []), ...(row.creator ? [row.creator] : [])])] as `0x${string}`[]
+      const at = last === undefined ? -1 : pool.indexOf(last as `0x${string}`)
+      const order = at < 0 ? pool : [...pool.slice(at + 1), ...pool.slice(0, at + 1)]
+      const rest = (rider: string) => ((rests.get(rider) ?? 0) > now ? (rests.get(rider) ?? 0) : null)
+      const want = order.find((rider) => runs.get(rider) && rest(rider) === null)
+      const restingRunners = order.filter((rider) => runs.get(rider) && rest(rider) !== null)
+      if (want) {
+        if (!got || !('rider' in got) || got.rider !== want) fail(named.pick, 'picked ' + JSON.stringify(got) + ', want ' + want)
+        else {
+          Pool.used(kv as never, got.rider)
+          last = got.rider
+        }
+      } else if (restingRunners.length) {
+        const soonest = Math.min(...restingRunners.map((rider) => rest(rider) ?? 0))
+        if (!got || !('resting' in got) || got.resting !== soonest) fail(named.pick, 'all runners rest, picked ' + JSON.stringify(got))
+      } else if (got) fail(named.pick, 'nobody can run, picked ' + JSON.stringify(got))
+      if (got && 'rider' in got && !pool.includes(got.rider)) fail(named.lent, got.rider + ' never lent')
+    }
+  }
+  return { steps, violations }
+}
+
+async function world(seed: string): Promise<Outcome> {
+  const random = rng('pool', 'world', seed)
+  const { fail, violations } = recorder()
+  let steps = 0
+  const Run = await load<typeof RunModule>('test/run.ts')
+  const Operations = await load<typeof OperationsModule>('src/worker/Operations.ts')
+  const Setup = await load<typeof SetupModule>('src/shared/Setup.ts')
+  applied()
+  const riders = Array.from({ length: random.int(0, limits.lendersMost) }, (_, k) => address(k))
+  const signed = new Set(riders.filter(() => random.chance(limits.signedChance)))
+  const limited = new Map<string, number>()
+  const sent: { at: number; credentials: string | undefined; ok: boolean; until?: number }[] = []
+  let now = 0
+  const w = Run.world(async (request, url) => {
+    now = Date.now()
+    if (url.pathname === '/v1/models')
+      return Response.json({ data: [{ capabilities: { tools: true }, id: Setup.fable, kind: 'generate', pricing: { input: 1, output: 1 } }] })
+    if (url.pathname.startsWith('/v1/credentials/')) {
+      const rider = decodeURIComponent(url.pathname.split('/')[3] ?? '').replace('rider:', '')
+      return Response.json({
+        keys: [],
+        plans: { claude: { state: signed.has(rider as `0x${string}`) ? 'authenticated' : 'signed_out' } },
+        subject: 'rider:' + rider,
+      })
+    }
+    if (url.pathname === '/v1/agents/agt_1/turns' && request.method === 'POST') {
+      const body = (await request.clone().json()) as Record<string, unknown>
+      const credentials = typeof body['credentials'] === 'string' ? body['credentials'] : undefined
+      const rider = credentials?.replace('rider:', '') ?? ''
+      const capped = random.chance(limits.limitChance) || (limited.get(rider) ?? 0) > now
+      if (capped) {
+        const until = Math.ceil((now + random.int(10, 120) * 60_000) / 1000) * 1000
+        if ((limited.get(rider) ?? 0) <= now) limited.set(rider, until)
+        sent.push({ at: now, credentials, ok: false, until: limited.get(rider) ?? until })
+        return Response.json(
+          { detail: 'Claude plan rate limit reached; resets_at: ' + Math.floor((limited.get(rider) ?? until) / 1000), status: 429 },
+          { status: 429 },
+        )
+      }
+      sent.push({ at: now, credentials, ok: true })
+      return Response.json({ request_id: String(body['id']), status: 'queued' })
+    }
+    const turned = /^\/v1\/agents\/agt_1\/turns\/([^/]+)$/.exec(url.pathname)
+    if (turned) return Response.json({ ok: { message: 'Worked on it.' }, request_id: turned[1], status: 'completed' })
+    return undefined
+  })
+  try {
+    ;(w.env as unknown as Record<string, unknown>)['SWARMS'] = { get: () => w.swarm, idFromName: (name: string) => name }
+    await w.seed('0')
+    for (const rider of riders) {
+      const lent = await Operations.hostAi(w.env, { on: true, swarm: Run.id }, rider)
+      if (signed.has(rider) && !lent.ok) fail(named.lent, rider + ' could not lend: ' + JSON.stringify(lent).slice(0, 200))
+    }
+    const lenders = new Set(riders.filter((rider) => signed.has(rider)).map((rider) => 'rider:' + rider))
+    await w.swarm.wake('money')
+    const rings = random.int(limits.ringsLeast, limits.ringsMost)
+    for (let k = 0; k < rings; k++) {
+      steps++
+      w.pass(random.int(1, limits.ringMostMinutes) * 60_000)
+      await w.ring()
+    }
+    for (const one of sent)
+      if (one.credentials === undefined || !lenders.has(one.credentials)) fail(named.lent, 'a turn went out with ' + String(one.credentials))
+    if (!lenders.size && sent.length) fail(named.free, sent.length + ' turns ran with no lent subscription and no money')
+    if (lenders.size && !sent.length) fail(named.free, lenders.size + ' lent subscriptions and no turn ran')
+    for (let k = 1; k < sent.length; k++) {
+      const before = sent[k - 1]!
+      const one = sent[k]!
+      const free = [...lenders].filter((lender) => (limited.get(lender.replace('rider:', '')) ?? 0) <= one.at)
+      if (one.credentials === before.credentials && free.some((lender) => lender !== one.credentials))
+        fail(named.rotate, one.credentials + ' ran twice in a row while ' + free.join(',') + ' could run')
+    }
+    for (let k = 0; k < sent.length; k++) {
+      const one = sent[k]!
+      const rested = sent.slice(0, k).some((other) => other.credentials === one.credentials && !other.ok && (other.until ?? 0) > one.at)
+      if (rested) fail(named.rest, String(one.credentials) + ' ran before its reset')
+    }
+  } catch (error) {
+    fail(named.free, String((error as Error)?.stack ?? error).slice(0, 400))
+  } finally {
+    w.restore()
+  }
+  return { steps, violations }
+}
+
+export const scenarios: Record<string, (seed: string) => Promise<Outcome>> = { pool_picks: picks, pool_world: world }
+
+const seeds = ['1', '2', '3', '4']
+
+export const canaries: Canary[] = [
+  {
+    flip: mutant('pool.pick', 'src/worker/Pool.ts', 'return at < 0 ? [...list] : [...list.slice(at + 1), ...list.slice(0, at + 1)]', 'return [...list]'),
+    invariant: named.pick,
+    name: 'pool.pick',
+    scenario: 'pool_picks',
+    seeds,
+  },
+  {
+    flip: mutant('pool.rest', 'src/worker/Pool.ts', 'return until !== undefined && until > now ? until : null', 'return null'),
+    invariant: named.pick,
+    name: 'pool.rest',
+    scenario: 'pool_picks',
+    seeds,
+  },
+  {
+    flip: mutant('pool.rotate', 'src/worker/Turns.ts', '  if (rider && sent.ok) Pool.used(self.kv, rider)\n', ''),
+    invariant: named.rotate,
+    name: 'pool.rotate',
+    scenario: 'pool_world',
+    seeds,
+  },
+  {
+    flip: mutant(
+      'pool.resting',
+      'src/worker/Turns.ts',
+      "Pool.rest(self.kv, rider, turned.why === 'limited' ? turned.until :",
+      "Pool.rest(self.kv, rider, turned.why === 'limited' ? Date.now() :",
+    ),
+    invariant: named.rest,
+    name: 'pool.resting',
+    scenario: 'pool_world',
+    seeds,
+  },
+  {
+    flip: mutant(
+      'pool.lent',
+      'src/worker/Turns.ts',
+      '  const credentials = rider\n    ? Gateway.subject(rider)\n',
+      '  const credentials = rider\n    ? Gateway.subject(rider.slice(0, -1) + "0")\n',
+    ),
+    invariant: named.lent,
+    name: 'pool.lent',
+    scenario: 'pool_world',
+    seeds,
+  },
+]

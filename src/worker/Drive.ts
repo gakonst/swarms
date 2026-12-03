@@ -309,6 +309,12 @@ export function planned(self: Swarm) {
   return found.state !== 'unboarded' && found.board.source === 'plan'
 }
 
+export function refusal(input: { detail: string; now: number; plan: Plan; status: number }): Halt | null {
+  if (input.status === Limits.Http.tooMany || Machine.limited(input.detail)) return Machine.limit(input.detail, input.now, 1, input.plan)
+  const signedOut = input.status === Limits.Http.unauthorized || input.status === Limits.Http.forbidden || Machine.revoked(input.detail)
+  return signedOut ? { plan: input.plan, why: 'revoked' } : null
+}
+
 export function refused(self: Swarm, input: { detail: string; now: number; status: number }): Halt | null {
   const found = lifecycle(self)
   if (found.state === 'unboarded' || found.board.source !== 'plan' || !found.board.plan) return null
@@ -321,6 +327,13 @@ export function refused(self: Swarm, input: { detail: string; now: number; statu
   }
   const signedOut = input.status === Limits.Http.unauthorized || input.status === Limits.Http.forbidden || Machine.revoked(input.detail)
   return signedOut ? { plan, why: 'revoked' } : null
+}
+
+export function unhalt(self: Swarm) {
+  const found = lifecycle(self)
+  if (found.state === 'unboarded' || found.board.halt === null) return
+  const now = live(self)
+  Machine.write(store(self), now, { ...Machine.fields(found.board), halt: null }, now, Machine.rev(found))
 }
 
 export function halted(self: Swarm, halt: Halt) {

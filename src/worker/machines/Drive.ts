@@ -263,7 +263,7 @@ export function credited(plan: Plan) {
 
 export type Plans = { known: boolean; signed: ReadonlySet<Plan> }
 
-export type Choice = { plan: Plan; source: 'plan' } | { lost: Plan | null; source: 'credit' } | { halt: Halt }
+export type Choice = { plan: Plan; rider?: `0x${string}`; source: 'plan' } | { lost: Plan | null; source: 'credit' } | { halt: Halt }
 
 export function choose(input: { funded: boolean; harness: Setup.Harness; hosted: boolean; last: Source | null; plans: Plans | undefined }): Choice {
   const plan = Setup.planOf(input.harness)

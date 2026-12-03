@@ -11,6 +11,8 @@ import * as Prose from '../shared/Prose.ts'
 import { Code, useWarmCode } from './Repo.tsx'
 import { asked } from './Contribute.tsx'
 import { ConnectRow } from './Connect.tsx'
+import { Hump } from './Hump.tsx'
+import { SignIn } from './SignIn.tsx'
 import { usePoll, useWallet } from './hooks.ts'
 import { Lost } from './Lost.tsx'
 import { Machines } from './Machines.tsx'
@@ -61,6 +63,7 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
   const [focus, setFocus] = useState(0)
   const [riding, setRiding] = useState<{ anchor?: HTMLElement | undefined } | undefined>(() => (prefill.note || here().searchParams.has('fund') ? {} : undefined))
   const [stir, setStir] = useState(0)
+  const [gate, setGate] = useState(false)
   const [traced, setTraced] = useState(false)
   const [agent, setAgent] = useState<number>()
   const [item, setItem] = useState<Drive.Item>()
@@ -163,7 +166,12 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
             onMessages={heard}
             onResults={() => show('results')}
             onThread={setReplying}
-            out={out ? <div className="swarm-out"><ConnectRow /></div> : undefined}
+            out={
+              <>
+                <Hump config={props.config} onChange={() => void reload()} onFund={(anchor) => steer('', anchor)} onSignIn={() => setGate(true)} swarm={swarm} />
+                {out && <div className="swarm-out"><ConnectRow /></div>}
+              </>
+            }
             swarm={swarm}
             thread={replying}
             visible
@@ -213,6 +221,7 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
           <ItemThread config={props.config} item={board.items.find((each) => each.id === item.id) ?? item} key={item.id} onBack={archived ? undefined : () => steer('')} onClose={() => setItem(undefined)} root={board.root} swarm={id} />
         </div>
       )}
+      {gate && <SignIn config={props.config} onClose={() => setGate(false)} />}
       {riding && !archived && (
         <Overlay className="ride ride-box" label="Back it" onClose={() => setRiding(undefined)} sheet>
           <Box

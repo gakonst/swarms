@@ -34,6 +34,7 @@ import * as Handoff from './Handoff.ts'
 import * as Session from './machines/Session.ts'
 import type { Lead, Swarm, Turning } from './Swarm.ts'
 import * as Limits from '../shared/Limits.ts'
+import * as Pool from './Pool.ts'
 
 const repoCost = Limits.Turns.repoCost
 
@@ -417,13 +418,35 @@ export async function advance(self: Swarm, found: Store.Row) {
         }
   const prompt = start.prompt ?? text
   const begun = await self.move(money.row, start, Run.rev(run))
-  const credentials = money.row.ai ? Gateway.subject(money.row.ai) : planned && money.row.creator ? Gateway.subject(money.row.creator) : undefined
+  const lender = choice.source === 'plan' && choice.rider ? { plan: choice.plan, rider: choice.rider } : undefined
+  const rider = lender?.rider
+  const credentials = rider
+    ? Gateway.subject(rider)
+    : money.row.ai
+      ? Gateway.subject(money.row.ai)
+      : planned && money.row.creator
+        ? Gateway.subject(money.row.creator)
+        : undefined
   const sent = await Gateway.prompt(self.env, row.id, agent.id, { ...(credentials ? { credentials } : {}), id: claim, prompt, steer: false })
+  if (rider && sent.ok) Pool.used(self.kv, rider)
+  const turned = lender && !sent.ok ? Drive.refusal({ detail: sent.detail, now: Date.now(), plan: lender.plan, status: sent.status }) : null
+  if (rider && turned) {
+    Pool.rest(self.kv, rider, turned.why === 'limited' ? turned.until : Date.now() + Limits.Drive.revokedReadMs)
+    self.log('status', Pool.rested(rider, turned), redact(sent.ok ? '' : sent.detail))
+    await self.move(money.row, { sent: { id: claim, prompt, told: start.told }, since, state: 'waiting', until: Date.now() }, Run.rev(begun))
+    return Date.now()
+  }
   const stopped = !sent.ok && planned ? Drive.refused(self, { detail: sent.detail, now: Date.now(), status: sent.status }) : null
   if (stopped) {
     const parked = await self.move(money.row, { sent: { id: claim, prompt, told: start.told }, since, state: 'waiting', until: Date.now() }, Run.rev(begun))
     await hold(self, money.row, { drive: stopped, why: 'idle' }, Run.rev(parked))
     return null
+  }
+  if (!sent.ok && rider && sent.status === Limits.Http.invalid) {
+    Pool.lend(self.kv, rider, false, Date.now())
+    self.log('error', Pool.dropped(rider), redact(sent.detail))
+    await self.move(money.row, { sent: { id: claim, prompt, told: start.told }, since, state: 'waiting', until: Date.now() }, Run.rev(begun))
+    return Date.now()
   }
   if (!sent.ok && money.row.ai && sent.status === Limits.Http.invalid) {
     await unhost(self, money.row, sent.detail)
@@ -726,7 +749,14 @@ async function ending(self: Swarm, row: Store.Row, n: number): Promise<number | 
     status,
     text: status === 'completed' ? (message ?? '') : '',
   })
-  if (drive && !provider) {
+  const runner = self.kv.get<string>('pool:last')
+  const shifted =
+    drive && runner && (drive.why === 'limited' || drive.why === 'revoked') && Pool.riders(self.kv, fresh).includes(runner as `0x${string}`) ? runner : null
+  if (drive && shifted) {
+    Pool.rest(self.kv, shifted, drive.why === 'limited' ? drive.until : Date.now() + Limits.Drive.revokedReadMs)
+    self.log('status', Pool.rested(shifted, drive), null)
+    Drive.unhalt(self)
+  } else if (drive && !provider) {
     await hold(self, fresh, { drive, why: 'idle' }, Run.rev(closing))
     return null
   }
@@ -1005,6 +1035,11 @@ export async function settle(self: Swarm, row: Store.Row, run: Run.At<'paused'>)
 async function choose(self: Swarm, row: Store.Row, left: bigint): Promise<Machine.Choice> {
   const board = Drive.ensure(self)
   if (!board) return { lost: null, source: 'credit' }
+  const harness = Store.setup(row)?.harness ?? 'claude'
+  const now = Date.now()
+  const lent = await Pool.pick(self.kv, self.env, row, harness, now)
+  if (lent && 'rider' in lent) return { plan: lent.plan, rider: lent.rider, source: 'plan' }
+  if (lent && left < Store.reserveOf(row)) return { halt: { from: 'reset', plan: lent.plan, tries: 1, until: lent.resting, why: 'limited' } }
   const plans = row.ai ? undefined : await Drive.plans(self, row)
   return Machine.choose({ funded: left >= Store.reserveOf(row), harness: Store.setup(row)?.harness ?? 'claude', hosted: !!row.ai, last: board.source, plans })
 }

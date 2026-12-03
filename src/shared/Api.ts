@@ -211,6 +211,7 @@ export type Live =
 
 export type Detail = Summary & {
   about: string | null
+  lenders?: `0x${string}`[]
   board?: Board | null
   cause?: Cause | null | undefined
   code: Code | null

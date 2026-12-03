@@ -22,6 +22,8 @@ const templates = { antigravity: 'antigravity', claude: 'frontier-anthropic', co
 
 const order: readonly Plan[] = ['claude', 'codex', 'antigravity']
 
+const planNames: Record<Plan, string> = { antigravity: 'Antigravity plan', claude: 'Claude plan', codex: 'ChatGPT plan' }
+
 function starter(name: string | undefined, ask: string | undefined) {
   if (ask !== undefined) return problems.find((problem) => problem.title === ask)
   const asked = name ?? here().searchParams.get('q')
@@ -76,6 +78,19 @@ export function StartSheet(props: { ask?: string | undefined; config: Config | u
   const [note, setNote] = useState('')
   const drafted = picked && picked.title === question ? { goal: picked.goal, title: picked.title } : brief(question)
   const busy = Pay.busy(Pay.useFlow('start'))
+  const [plan, setPlan] = useState<Plan>()
+  const [freeing, setFreeing] = useState(false)
+  const [freeError, setFreeError] = useState<string>()
+  useEffect(() => {
+    let alive = true
+    void Api.ownAi().then(
+      (read) => alive && setPlan(runner(read)),
+      () => undefined,
+    )
+    return () => {
+      alive = false
+    }
+  }, [])
   const ideas = (list.data ? open(list.data.swarms) : problems).slice(0, Limits.WebNew.free)
   const input: Input = {
     goal: drafted.goal.trim(),
@@ -129,6 +144,32 @@ export function StartSheet(props: { ask?: string | undefined; config: Config | u
                 {idea.label}
               </button>
             ))}
+          </div>
+        )}
+        {plan && (
+          <div className="start-free">
+            <button
+              className="btn btn-high start-free-btn"
+              disabled={busy || locked || freeing}
+              onClick={() => {
+                setFreeing(true)
+                void target().then(landing(props.name), (error: unknown) => {
+                  setFreeing(false)
+                  setFreeError(error instanceof Error ? error.message : 'Not started.')
+                })
+              }}
+              type="button"
+            >
+              {freeing ? 'Starting…' : `Start free on my ${planNames[plan]}`}
+            </button>
+            <p className="start-free-note">
+              Its model calls run on your subscription and anyone can lend theirs. Repos and machines need money: fund it later from the room.
+            </p>
+            {freeError && (
+              <p className="start-free-error" role="alert">
+                {freeError}
+              </p>
+            )}
           </div>
         )}
         <ConnectRow />

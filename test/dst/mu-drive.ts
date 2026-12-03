@@ -965,8 +965,8 @@ export const canaries: Canary[] = [
     flip: mutant(
       'drive.antigravity.credentials',
       'src/worker/Turns.ts',
-      'planned && money.row.creator ? Gateway.subject(money.row.creator)',
-      'planned && !money.row.creator ? Gateway.subject(money.row.creator)',
+      '  const credentials = rider\n    ? Gateway.subject(rider)\n',
+      '  const credentials = rider\n    ? undefined\n',
     ),
     invariant: ag.credit,
     name: 'drive.antigravity.credentials',
@@ -1036,7 +1036,7 @@ export const canaries: Canary[] = [
     seeds,
   },
   {
-    flip: mutant('drive.served', 'src/worker/Operations.ts', 'return view.board === undefined ? {} : { board: view.board }', 'return { board: null }'),
+    flip: mutant('drive.served', 'src/worker/Operations.ts', 'view.board === undefined ? {} : { board: view.board }', '{ board: null }'),
     invariant: reopened.served,
     name: 'drive.served',
     scenario: 'drive_backfill',

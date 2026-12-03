@@ -102,6 +102,7 @@
     "viewed": "view",
     "counted": "funded",
     "textLimit": "say",
-    "sayIn": "say"
+    "sayIn": "say",
+    "pooled": "hosted"
   }
 }

@@ -19,7 +19,7 @@ type Line = readonly [Kind, string, (string | null)?, string?]
 
 type Backing = { amount: string; contributor: `0x${string}`; note: string }
 
-type Live = Omit<Detail, 'about' | 'answer' | 'reason' | 'updates' | 'why' | 'working'> & { updates: Update[]; chat: Said[]; cursor: number; flicker: readonly string[]; next: number; resting: boolean; owner: `0x${string}`; script: readonly Line[]; since: number | null; steered: Set<string>; steers: Backing[] }
+type Live = { lent?: `0x${string}`[] } & Omit<Detail, 'about' | 'answer' | 'reason' | 'updates' | 'why' | 'working'> & { updates: Update[]; chat: Said[]; cursor: number; flicker: readonly string[]; next: number; resting: boolean; owner: `0x${string}`; script: readonly Line[]; since: number | null; steered: Set<string>; steers: Backing[] }
 
 const minute = Limits.Clock.minuteMs
 
@@ -525,6 +525,7 @@ function detail(swarm: Live): Detail {
     ...summary(swarm),
     about: swarm.id === treeId ? treeAbout : null,
     board: boardOf(swarm),
+    lenders: lentTo(swarm),
     code: swarm.code,
     contributions: swarm.contributions,
     failure: swarm.failure,
@@ -1081,6 +1082,10 @@ export function ownSignOut(plan: Plan, who: `0x${string}` | undefined) {
   return owned(who)
 }
 
+function lentTo(swarm: Live): `0x${string}`[] {
+  return swarm.lent ?? (boardItems[swarm.id] ? ['0x1d9c000000000000000000000000000000000a41', '0x4f6000000000000000000000000000000000c4b3'] : [])
+}
+
 export async function hostAi(id: string, on: boolean, who: `0x${string}` | undefined): Promise<Summary> {
   const swarm = await find(id)
   const harness = swarm.setup?.harness ?? 'claude'
@@ -1088,7 +1093,8 @@ export async function hostAi(id: string, on: boolean, who: `0x${string}` | undef
   const [plan, provider] = harness === 'claude' ? (['claude', 'anthropic'] as const) : (['codex', 'openai'] as const)
   const runs = own.plans[plan]?.state === 'authenticated' || own.keys.some((kept) => kept.provider === provider)
   if (who && on && !runs) throw fail(Limits.Http.conflict, 'conflict', `This swarm's agent runs on ${harness === 'claude' ? 'Claude: connect your Claude plan or an Anthropic key' : 'Codex: connect your ChatGPT plan or an OpenAI key'} under Use your own AI first.`)
-  if (who) swarm.ai = on ? { address: who, handle: called(who) } : null
+  if (who) swarm.lent = on ? [...new Set([...lentTo(swarm), who.toLowerCase() as `0x${string}`])] : lentTo(swarm).filter((one) => one !== who.toLowerCase())
+  changed(id, ['detail'])
   return owned(who, () => summary(swarm))
 }
 

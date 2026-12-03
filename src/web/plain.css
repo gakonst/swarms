@@ -26,3 +26,7 @@
 .start-idea { min-height:32px; padding:0 12px; border:1px solid var(--line); border-radius:999px; background:none; color:var(--fg); font:400 12px/1.4 var(--mono); cursor:pointer; }
 .start-idea:not(:disabled):hover { border-color:var(--edge); background:var(--wash); }
 @media (min-width:900px) { .overlay-card.start { width:480px; padding:20px; } }
+.start-free { display:grid; gap:6px; margin:4px 0 12px; }
+.start-free-btn { width:100%; min-height:44px; }
+.start-free-note { margin:0; font:var(--meta); color:var(--muted); }
+.start-free-error { margin:0; font:var(--meta); color:var(--red); }

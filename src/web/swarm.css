@@ -202,3 +202,11 @@ button.bud-fold[aria-expanded='true'] i { transform:rotate(90deg); }
   .general-chat .welcome-text { font-size:16px; }
 }
 
+.hump { display:grid; gap:8px; margin:0 0 8px; padding:10px 12px; border:1px solid var(--line); border-radius:14px; background:var(--wash); }
+.hump-row { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+.hump-text { display:grid; gap:2px; flex:1 1 200px; min-width:0; margin:0; }
+.hump-text b { font:var(--body); font-weight:400; color:var(--fg); }
+.hump-text span { font:var(--meta); color:var(--muted); }
+.hump-btn { flex:none; white-space:nowrap; }
+.hump-btn:not(.btn-high) { min-height:36px; padding:6px 14px; border:1px solid var(--edge); border-radius:999px; background:var(--bg); color:var(--fg); }
+.hump-error { margin:0; font:var(--meta); color:var(--red); }

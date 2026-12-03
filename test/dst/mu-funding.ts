@@ -181,7 +181,12 @@ async function funding(seed: string): Promise<Outcome> {
       'a rider takes a swarm only from the swarm itself, and hands back only the swarm their own AI runs',
       async (_t) => {
         const other = '0x00000000000000000000000000000000000000b2'
-        const { db, env } = world()
+        const { db, env } = world((path) =>
+          path.startsWith('/v1/credentials/') ? { keys: [], plans: { claude: { state: 'authenticated' } }, subject: 'rider:' + rider } : {},
+        )
+        ;(env.SWARMS.get(env.SWARMS.idFromName(id)) as unknown as { pooled: unknown }).pooled = async () => {
+          throw new Error('The RPC receiver does not implement the method "pooled".')
+        }
         db.sqlite.prepare('update swarms set ai = ? where id = ?').run(other, id)
         const taken = await Operations.hostAi(env, { on: true, swarm: id }, rider)
         a.deepEqual([taken.ok, taken.ok ? null : taken.status], [false, 409])

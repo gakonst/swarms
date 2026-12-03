@@ -52,6 +52,7 @@ import * as Follow from './Follow.ts'
 import * as Repo from './Repo.ts'
 import * as Branching from './Branching.ts'
 import * as Chat from './Chat.ts'
+import * as Pool from './Pool.ts'
 import * as Turns from './Turns.ts'
 import * as Work from './Work.ts'
 import * as Run from './machines/Run.ts'
@@ -81,6 +82,7 @@ export type Contributed = {
 export type View = {
   about: string | null
   board?: Board | null
+  lenders?: `0x${string}`[]
   cause: Cause | null
   code: Code | null
   failure: Failure | null
@@ -345,6 +347,18 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
 
   touch() {
     this.touches += 1
+  }
+
+  async pooled(swarm: string, rider: `0x${string}`, on: boolean) {
+    this.kv.put('id', swarm)
+    const changed = Pool.lend(this.kv, rider, on, Date.now())
+    if (changed) {
+      this.marked += 1
+      this.changed('detail')
+      Chat.announce(this, on ? Pool.joined(rider, Pool.count(this.kv)) : Pool.left(rider, Pool.count(this.kv)))
+    }
+    if (on) await this.wake('money')
+    return { changed, lenders: Pool.lenders(this.kv).map((one) => one.rider) }
   }
 
   async hosted(swarm: string, on = false) {
@@ -671,6 +685,7 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
       about: About.read(this),
       board: Drive.view(this),
       cause: this.cause(),
+      lenders: Pool.lenders(this.kv).map((one) => one.rider),
       code:
         id && repo && owner
           ? { app: Gateway.app(id), clone: `${this.env.GATEWAY_URL}/p/${owner}/${Gateway.app(id)}/git/${repo}.git`, name: repo, owner }

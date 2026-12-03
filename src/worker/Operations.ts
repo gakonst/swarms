@@ -88,7 +88,7 @@ import * as Ideas from './Ideas.ts'
 import * as Ask from '../shared/Ask.ts'
 import * as Key from './machines/Key.ts'
 import * as Payment from './machines/Payment.ts'
-import { assert, never } from '../shared/Assert.ts'
+import { never } from '../shared/Assert.ts'
 import * as Persona from './Persona.ts'
 import * as Progress from '../shared/Progress.ts'
 import * as Phase from './Phase.ts'
@@ -488,7 +488,14 @@ export const schema = {
     to: free.describe('Where it goes: a node id, or "" for your free money.'),
   }),
   nodeEnd: z.object({ node: nid, swarm: id, why: z.string().trim().min(1).max(Limits.Operations.whyChars) }),
-  ownAi: z.object({ on: z.boolean().describe("true runs the swarm's agent on your own AI from now on, false hands it back to the swarm's money."), swarm: id }),
+  ownAi: z.object({
+    on: z
+      .boolean()
+      .describe(
+        "true lends your own AI (a signed-in plan or key under /me/ai) to the swarm: its turns take turns across every lent subscription, skipping one at its limit until it resets, so the swarm runs with no money. false takes it back.",
+      ),
+    swarm: id,
+  }),
   ownCode: z.object({
     code: z.string().trim().max(Limits.Operations.ownCodeChars).default('').describe("The code the plan's sign-in page shows: for claude its code, for antigravity the whole address Google lands on (or its code), empty for codex, whose page took the code the sign-in answered."),
     plan,
@@ -520,8 +527,8 @@ function stub(env: Cloudflare.Env, id: string): DurableObjectStub<Swarm> {
   return Timing.object(env.SWARMS.get(env.SWARMS.idFromName(id)))
 }
 
-function boarded(view: Pick<View, 'board'>) {
-  return view.board === undefined ? {} : { board: view.board }
+function boarded(view: Pick<View, 'board' | 'lenders'>) {
+  return { ...(view.board === undefined ? {} : { board: view.board }), ...(view.lenders === undefined ? {} : { lenders: view.lenders }) }
 }
 
 function missing() {
@@ -1124,19 +1131,15 @@ export async function hostAi(env: Cloudflare.Env, input: Input<'ownAi'>, address
   const rider = address.toLowerCase() as Address
   const current = Key.host(row.ai)
   if (!parsed.value.on) {
+    const pooled = await stub(env, row.id)
+      .pooled(row.id, rider, false)
+      .catch(updating)
     const next = Key.handBack(current, rider)
-    if (!next) return Problem.fail(Limits.Http.forbidden, 'access_denied', "Only the rider whose AI runs this swarm hands it back.")
-    assert(next.at === 'swarm', 'a handed back swarm runs on its own money', next)
-    if (!(await Store.rehost(env, row.id, Key.ai(current), null))) return rehosted()
-    await stub(env, row.id).hosted(row.id)
-    return Problem.ok(Store.summary({ ...row, ai: null }))
+    if (!next && !pooled?.changed) return Problem.fail(Limits.Http.forbidden, 'access_denied', 'You do not lend your AI to this swarm.')
+    if (next && !(await Store.rehost(env, row.id, Key.ai(current), null))) return rehosted()
+    if (next) await stub(env, row.id).hosted(row.id)
+    return Problem.ok(Store.summary(next ? { ...row, ai: null } : row))
   }
-  const next = Key.take(current, rider)
-  if (!next) return Problem.fail(Limits.Http.conflict, 'conflict', "Another rider's own AI runs this swarm: only they hand it back.")
-  assert(next.at === 'rider' && next.rider.toLowerCase() === rider, 'a taken swarm runs on the AI of the rider who took it', next)
-  const members = await Store.members(env, row.id)
-  if (row.creator?.toLowerCase() !== rider && !members.some((member) => member.address.toLowerCase() === rider))
-    return Problem.fail(Limits.Http.forbidden, 'not_member', 'Ride this swarm first: your own AI runs only swarms you ride or started.')
   if (!(await Gateway.credentialed(env))) return offline()
   const own = await Gateway.ai(env, rider)
   if (!own.ok) return relayed(own)
@@ -1144,6 +1147,12 @@ export async function hostAi(env: Cloudflare.Env, input: Input<'ownAi'>, address
   if (!Setup.credited(harness)) return Problem.fail(Limits.Http.conflict, 'conflict', hostless)
   if (!runsOn(own.value, harness))
     return Problem.fail(Limits.Http.conflict, 'conflict', needs(harness))
+  const pooled = await stub(env, row.id)
+    .pooled(row.id, rider, true)
+    .catch(updating)
+  if (pooled) return Problem.ok(Store.summary(row))
+  const next = Key.take(current, rider)
+  if (!next) return Problem.fail(Limits.Http.conflict, 'conflict', "Another rider's own AI runs this swarm: only they hand it back.")
   if (!(await Store.rehost(env, row.id, Key.ai(current), rider))) return rehosted()
   await stub(env, row.id).hosted(row.id, true)
   return Problem.ok(Store.summary({ ...row, ai: rider, ai_name: (await Store.account(env, rider)).name }))
