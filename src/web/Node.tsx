@@ -6,7 +6,7 @@ import * as Api from './api.ts'
 import { here } from './boot.ts'
 import { Add, lines, Talk } from './Channel.tsx'
 import { Pendings } from './Compose.tsx'
-import { asked, Fuel, valid } from './Contribute.tsx'
+import { asked, Fuel, usePrime, valid } from './Contribute.tsx'
 import { duration, short, spent, stamp, usd } from './format.ts'
 import * as Grove from './grove.ts'
 import { useAttempt, useWallet } from './hooks.ts'
@@ -54,14 +54,20 @@ export function verb(node: Tree.Node) {
   return node.form === 'goal' ? 'Back the whole swarm' : node.form === 'lemma' ? 'Back this lemma' : `Back ${noun(node)}`
 }
 
+const prefilled = asked
+
+const rideTarget = (swarm: string, node: Tree.Node) => ({ id: swarm, node: node.id, ...(node.form === 'goal' ? {} : { title: node.title }) })
+
 export function RideFuel(props: { compact?: boolean; config: Config | undefined; focus?: number | undefined; node: Tree.Node; onClose?: () => void; onDone: () => void; swarm: string }) {
   const [prefill] = useState(() => asked())
+  const target = rideTarget(props.swarm, props.node)
   return (
     <Fuel
       compact={props.compact}
       config={props.config}
       ended={Grove.closed(props.node) ? 'This item has ended. Back the whole swarm instead.' : undefined}
       focus={props.focus}
+      known={target}
       note=""
       onClose={props.onClose}
       onDone={props.onDone}
@@ -69,7 +75,7 @@ export function RideFuel(props: { compact?: boolean; config: Config | undefined;
       prefill={prefill}
       slot={Pay.slot(props.swarm, props.node.id)}
       steers={false}
-      target={() => Promise.resolve({ id: props.swarm, node: props.node.id, ...(props.node.form === 'goal' ? {} : { title: props.node.title }) })}
+      target={() => Promise.resolve(target)}
     />
   )
 }
@@ -131,6 +137,8 @@ export function NodePanel(props: {
   const view = props.view
   const node: Tree.Node | undefined = view ?? known
   const base = useBase(props.swarm)
+  const [prefill] = useState(prefilled)
+  const watch = usePrime(props.config, node && !Grove.closed(node) && node.form !== 'triage' ? rideTarget(props.swarm, node) : undefined, { ...prefill, note: '' })
   const path = (nid: string) => `${base}/t/${nid}`
   if (!node)
     return (
@@ -159,7 +167,7 @@ export function NodePanel(props: {
       </p>
       {open && node.form !== 'triage' && (
         <div className="node-acts">
-          <button className="btn btn-high node-ride-btn" onClick={(event) => props.onRide(event.currentTarget)} type="button">Back it</button>
+          <button className="btn btn-high node-ride-btn" onClick={(event) => props.onRide(event.currentTarget)} ref={watch} type="button">Back it</button>
           <Add asked={asked} config={props.config} key={`${node.id}:${asked}`} nodes={props.nodes} parent={node} swarm={props.swarm} />
         </div>
       )}

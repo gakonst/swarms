@@ -447,6 +447,7 @@ export async function rename(name: string | null) {
 
 export function signOut() {
   const token = state.session?.token
+  prepared = undefined
   apply({ type: 'signedOut' })
   if (token && !fixture) void fetch(Site.at('/v1/auth/logout'), { headers: { authorization: `Bearer ${token}` }, method: 'POST' }).catch(() => {})
 }
@@ -457,7 +458,30 @@ export function disconnect() {
   void guestInstance?.then((accounts) => accounts.signOut()).catch(() => {})
 }
 
-export async function send(config: Config, input: { amount: bigint; memo: Hex; to: Address; token: Currency }) {
+export type Payment = { amount: bigint; memo: Hex; to: Address; token: Currency }
+
+type Primed = { account: Address; payment: Payment; pay: () => Promise<{ transaction: Hex }> }
+
+let prepared: Primed | undefined
+
+export async function primePay(config: Config, payment: Payment) {
+  const session = state.session
+  const token = config.tokens.find((item) => item.id === payment.token)
+  if (fixture || server || !session || !token || (prepared && same(prepared, session.address, payment))) return
+  try {
+    const accounts = await wallet(config)
+    if (lower(await accounts.guest.get()) === session.address) return
+    const preloaded = await accounts.pay.preload({ account: session.address, amount: decimal(payment.amount), memo: payment.memo, to: payment.to, token: token.address })
+    if (state.session?.address === session.address) prepared = { account: session.address, pay: () => preloaded.pay(), payment }
+  } catch {
+    return
+  }
+}
+
+const same = (held: Primed, account: Address, payment: Payment) =>
+  held.account === account && held.payment.amount === payment.amount && held.payment.memo === payment.memo && held.payment.to === payment.to && held.payment.token === payment.token
+
+export async function send(config: Config, input: Payment) {
   if (fixture) {
     const [fixtures] = await Promise.all([import('./fixtures.ts'), asked()])
     if (Object.values(fixtures.balances).reduce((sum, value) => sum + value, 0n) < input.amount) throw Object.assign(new Error(`Your wallet holds less than this.`), { code: 'insufficient_balance' })
@@ -478,7 +502,10 @@ export async function send(config: Config, input: { amount: bigint; memo: Hex; t
   const payment = { amount: decimal(input.amount), memo: input.memo, to: input.to, token: token.address }
   const accounts = await wallet(config)
   if (state.session && lower(await accounts.guest.get()) !== state.session.address) {
-    const { transaction } = await accounts.pay({ ...payment, account: state.session.address }).catch(declined)
+    const account = state.session.address
+    const held = prepared && same(prepared, account, input) ? prepared : undefined
+    prepared = undefined
+    const { transaction } = await (held ? held.pay() : accounts.pay({ ...payment, account })).catch(declined)
     void refresh(config).catch(() => {})
     return transaction
   }

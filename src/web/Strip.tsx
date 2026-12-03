@@ -70,7 +70,7 @@ function asked(halt: Drive.Halt) {
   return Drive.plain(Drive.reason(halt)).replace(/^Stuck, here's why:\s*/, '')
 }
 
-export function Head(props: { children?: ReactNode; onBack: ((anchor: HTMLElement) => void) | undefined; onReply?: (() => void) | undefined; swarm: Detail }) {
+export function Head(props: { backRef?: ((node: HTMLElement | null) => void) | undefined; children?: ReactNode; onBack: ((anchor: HTMLElement) => void) | undefined; onReply?: (() => void) | undefined; swarm: Detail }) {
   const [open, setOpen] = useState(false)
   const [why, setWhy] = useState(false)
   const more = useRef<HTMLDivElement>(null)
@@ -106,7 +106,7 @@ export function Head(props: { children?: ReactNode; onBack: ((anchor: HTMLElemen
           )}
         </div>
         {props.onBack && (
-          <button className="btn btn-high head-back" onClick={(event) => props.onBack?.(event.currentTarget)} type="button">
+          <button className="btn btn-high head-back" onClick={(event) => props.onBack?.(event.currentTarget)} ref={props.backRef} type="button">
             {out ? 'Add $1' : 'Back it'}
           </button>
         )}

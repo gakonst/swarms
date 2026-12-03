@@ -1,5 +1,6 @@
-import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import type { Config, Currency } from '../shared/Api.ts'
+import * as Limits from '../shared/Limits.ts'
 import { decimal, units } from '../shared/Memo.ts'
 import { here } from './boot.ts'
 import { short, usd } from './format.ts'
@@ -49,15 +50,44 @@ const working = {
   signing: 'Signing in…',
 } as const
 
-async function transfer(config: Config, target: Target, amount: bigint, note: string, token: Currency, started: boolean): Promise<Pay.Owed> {
+async function payment(config: Config, target: Target, amount: bigint, note: string, token: Currency) {
   if (!config.credit) throw new Error('Paying is not available right now.')
   const { memo } = await import('../shared/Credit.ts')
-  const hash = await Wallet.send(config, {
-    amount,
-    memo: memo(config.credit.owner, target.id, target.node ? `n:${target.node}` : note),
-    to: config.credit.recipient,
-    token,
-  })
+  return { amount, memo: memo(config.credit.owner, target.id, target.node ? `n:${target.node}` : note), to: config.credit.recipient, token }
+}
+
+function prime(config: Config, target: Target, amount: bigint, note: string, token: Currency) {
+  void payment(config, target, amount, note, token).then(
+    (input) => Wallet.primePay(config, input),
+    () => {},
+  )
+}
+
+export function usePrime(config: Config | undefined, target: Target | undefined, prefill: Prefill) {
+  const wallet = useWallet()
+  const [seen, setSeen] = useState(false)
+  const watcher = useRef<IntersectionObserver | undefined>(undefined)
+  const watch = useCallback((node: HTMLElement | null) => {
+    watcher.current?.disconnect()
+    if (!node || typeof IntersectionObserver === 'undefined') return
+    watcher.current = new IntersectionObserver(([entry]) => entry?.isIntersecting && setSeen(true))
+    watcher.current.observe(node)
+  }, [])
+  const token = prefill.token ?? choose(prefill.amount, wallet.balances)
+  const held = wallet.balances[token]
+  const need = needed(prefill.amount)
+  const key =
+    seen && config?.credit && target && wallet.session && need > 0n && held !== undefined && held >= need
+      ? JSON.stringify([prefill.amount, prefill.note.trim(), target, token, wallet.session.address])
+      : undefined
+  useEffect(() => {
+    if (key && config && target) prime(config, target, need, prefill.note.trim(), token)
+  }, [key])
+  return watch
+}
+
+async function transfer(config: Config, target: Target, amount: bigint, note: string, token: Currency, started: boolean): Promise<Pay.Owed> {
+  const hash = await Wallet.send(config, await payment(config, target, amount, note, token))
   return {
     amount: decimal(amount),
     hash,
@@ -121,6 +151,7 @@ export function Fuel(props: {
   slot: string
   steers?: boolean | undefined
   target: () => Promise<Target>
+  known?: Target | undefined
   verb?: string | undefined
   wants?: string | undefined
 }) {
@@ -157,6 +188,14 @@ export function Fuel(props: {
   const low = signed && ok && held !== undefined && held < units(amount)
   const ready = ok && !!props.config && !busy && !props.locked && !props.ended && act.at !== 'owed' && funding.at !== 'adding'
   const verb = props.first ? 'Start' : (props.verb ?? 'Back')
+  const known = props.known
+  const preload = props.config?.credit && known && ready && signed && !low ? JSON.stringify([amount, known, props.note.trim(), token]) : undefined
+  useEffect(() => {
+    const config = props.config
+    if (!preload || !config || !known) return
+    const timer = setTimeout(() => prime(config, known, units(amount), props.note.trim(), token), Limits.WebWallet.preloadMs)
+    return () => clearTimeout(timer)
+  }, [preload])
 
   if (act.at === 'counted')
     return (
