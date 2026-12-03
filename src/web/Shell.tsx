@@ -139,7 +139,7 @@ export function Account(props: { config: Config | undefined }) {
         <button className="dock-row dock-signin" onClick={() => setSigning(true)} onFocus={prime} onPointerDown={prime} onPointerEnter={prime} type="button">
           Sign in
         </button>
-        {signing && <SignIn config={props.config} onClose={() => setSigning(false)} />}
+        {signing && <SignIn config={props.config} onClose={() => setSigning(false)} why="Post in swarms, back them and lend your AI." />}
       </div>
     )
   const name = signed(wallet.account, wallet.address, wallet.email)

@@ -1497,7 +1497,6 @@ export const WebLocal = {
 
 export const WebNew = {
   free: 3,
-  planPollMs: 3000,
   rows: 3,
   startedMs: 700,
 } as const

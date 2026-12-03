@@ -51,3 +51,4 @@
 .join-said[data-copy='copied'] { color:var(--fg); }
 .join-said[data-copy='failed'] { color:var(--red); }
 .join-fine { margin:0; font:400 13px/1.45 var(--serif); color:var(--muted); }
+.sign-why { margin:0; font:400 14px/1.45 var(--serif); color:var(--muted); }

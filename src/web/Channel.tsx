@@ -137,7 +137,7 @@ export function Composer(props: { autoFocus?: boolean; config: Config | undefine
       ) : !wallet.session ? (
         <>
           <button className="chat-gate chat-gate-quiet field" disabled={wallet.pending} onClick={() => setSigning(true)} type="button">{props.placeholder}</button>
-          {signing && <SignIn config={props.config} onClose={() => setSigning(false)} />}
+          {signing && <SignIn config={props.config} onClose={() => setSigning(false)} why="Sign in to post in the chat." />}
         </>
       ) : (
         <>

@@ -12,26 +12,9 @@ const tiles = [
   ['antigravity', 'Gemini', 'Google AI'],
 ] as const
 
-const features = `popup,width=${Limits.OwnAiFlow.popupWidth},height=${Limits.OwnAiFlow.popupHeight}`
+const named: Record<Plan, string> = { antigravity: 'Gemini', claude: 'Claude', codex: 'OpenAI' }
 
-function pasted(plan: Plan, text: string) {
-  const value = text.trim()
-  if (plan === 'claude') return /^[^\s#]+#[^\s#]+$/.test(value)
-  if (/^4\/\S+$/.test(value)) return true
-  try {
-    return !!new URL(value).searchParams.get('code')
-  } catch {
-    return false
-  }
-}
-
-function coded(url: string, code: string) {
-  const next = new URL(url)
-  next.searchParams.set('user_code', code)
-  return next.href
-}
-
-export function ConnectRow() {
+export function ConnectRow(props: { onLinked?: ((read: OwnAi) => void) | undefined }) {
   const config = useConfig()
   const wallet = useWallet()
   const [read, setRead] = useState<OwnAi>()
@@ -39,6 +22,8 @@ export function ConnectRow() {
   const [code, setCode] = useState('')
   const live = useRef(now)
   const opened = useRef<Window | null>(null)
+  const linked = useRef(props.onLinked)
+  linked.current = props.onLinked
   const address = wallet.address
   const offered = config?.ownAi !== false
   const move = (event: Linking.Event) => {
@@ -47,6 +32,12 @@ export function ConnectRow() {
     live.current = next
     setNow(next)
     return true
+  }
+  const done = (next: OwnAi) => {
+    opened.current?.close()
+    setRead(next)
+    setCode('')
+    if (move({ type: 'linked' })) linked.current?.(next)
   }
   useEffect(() => {
     if (!address || !offered) return
@@ -72,12 +63,7 @@ export function ConnectRow() {
     const tick = async () => {
       const next = await Api.ownAi().catch(() => undefined)
       if (!alive) return
-      if (signing(next?.plans.codex, Date.now()).at === 'signed-in') {
-        opened.current?.close()
-        setRead(next)
-        move({ type: 'linked' })
-        return
-      }
+      if (next && signing(next.plans.codex, Date.now()).at === 'signed-in') return done(next)
       gap = Math.min(gap * Limits.OwnAiFlow.pollBackoff, Limits.OwnAiFlow.pollCeilingMs)
       timer = setTimeout(() => void tick(), Math.min(gap, Limits.OwnAiFlow.pollCeilingMs))
     }
@@ -89,19 +75,13 @@ export function ConnectRow() {
   }, [now])
   if (!offered) return null
 
-  const start = async (plan: Plan) => {
-    if (!config) return
-    if (!address) {
-      await Wallet.signIn(config).catch(() => undefined)
-      return
-    }
-    if (!move({ plan, type: 'start' })) return
-    const popup = window.open('', 'plan-' + plan, features)
+  const open = async (plan: Plan) => {
+    const popup = window.open('', 'plan-' + plan, Linking.features)
     opened.current = popup
     setCode('')
     try {
       const started = await Api.ownSignIn(plan)
-      const url = started.code ? coded(started.url, started.code) : started.url
+      const url = started.code ? Linking.coded(started.url, started.code) : started.url
       if (popup && !popup.closed) popup.location.href = url
       const until = started.expires_at ?? Date.now() + Limits.OwnAiFlow.signInMs
       if (plan === 'codex' && started.code) {
@@ -114,15 +94,25 @@ export function ConnectRow() {
     }
   }
 
+  const start = async (plan: Plan) => {
+    if (!config || !move({ plan, signed: !!address, type: 'start' })) return
+    if (live.current.at === 'signing-in') {
+      try {
+        await Wallet.signIn(config)
+      } catch (reason) {
+        move({ error: message(reason), type: 'fail' })
+        return
+      }
+      if (!move({ type: 'signed-in' })) return
+    }
+    await open(plan)
+  }
+
   const finish = async (text: string) => {
-    const open = live.current
-    if (open.at !== 'pasting' || !pasted(open.plan, text) || !move({ type: 'finish' })) return
+    const at = live.current
+    if (at.at !== 'pasting' || !Linking.pasted(at.plan, text) || !move({ type: 'finish' })) return
     try {
-      const next = await Api.ownSignedIn(open.plan, text.trim())
-      opened.current?.close()
-      setRead(next)
-      setCode('')
-      move({ type: 'linked' })
+      done(await Api.ownSignedIn(at.plan, text.trim()))
     } catch (reason) {
       move({ error: message(reason), type: 'fail' })
     }
@@ -133,6 +123,7 @@ export function ConnectRow() {
     if (sign.at === 'signed-in') return 'Connected'
     if (read && sign.at === 'unavailable') return 'Soon'
     if (Linking.plan(now) !== plan) return meta
+    if (now.at === 'signing-in') return 'Signing in…'
     if (now.at === 'device') return `Enter ${now.code}`
     if (now.at === 'pasting') return 'Paste the code'
     if (now.at === 'expired') return 'Timed out. Try again'
@@ -150,9 +141,10 @@ export function ConnectRow() {
           const soon = !!read && sign.at === 'unavailable'
           return (
             <button
+              aria-busy={(Linking.busy(now) && Linking.plan(now) === plan) || undefined}
               className="connect-tile"
               data-on={on || undefined}
-              disabled={on || soon || !config || now.at === 'starting' || now.at === 'finishing'}
+              disabled={on || soon || !config || Linking.busy(now)}
               key={plan}
               onClick={() => void start(plan)}
               type="button"
@@ -163,6 +155,11 @@ export function ConnectRow() {
           )
         })}
       </div>
+      {(now.at === 'pasting' || now.at === 'device') && (
+        <a className="connect-open" href={now.url} rel="noreferrer" target="_blank">
+          Open the {named[now.plan]} sign-in <span aria-hidden="true">↗</span>
+        </a>
+      )}
       {now.at === 'pasting' && (
         <input
           aria-label="Paste the code"

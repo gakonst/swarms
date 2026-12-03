@@ -615,7 +615,7 @@ export function Home(props: { config: Config | undefined }) {
             <StartSheet ask={opening.ask} config={props.config} onClose={() => setOpening({ at: 'closed' })} />
           </Suspense>
         )}
-        {opening.at === 'sign-in' && <SignIn config={props.config} onClose={() => setOpening({ at: 'closed' })} />}
+        {opening.at === 'sign-in' && <SignIn config={props.config} onClose={() => setOpening({ at: 'closed' })} why="Start swarms, back them and post." />}
       </div>
     )
 
@@ -673,7 +673,7 @@ export function Home(props: { config: Config | undefined }) {
           <StartSheet ask={opening.ask} config={props.config} onClose={() => setOpening({ at: 'closed' })} />
         </Suspense>
       )}
-      {opening.at === 'sign-in' && <SignIn config={props.config} onClose={() => setOpening({ at: 'closed' })} />}
+      {opening.at === 'sign-in' && <SignIn config={props.config} onClose={() => setOpening({ at: 'closed' })} why="Start swarms, back them and post." />}
     </div>
   )
 }

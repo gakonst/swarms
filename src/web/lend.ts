@@ -127,15 +127,7 @@ export const names: Record<Lendable, { plan: string; site: string; tiers: string
   codex: { plan: 'ChatGPT', site: 'OpenAI', tiers: 'Plus or Pro' },
 }
 
-export function pasted(plan: Lendable, text: string) {
-  const value = text.trim()
-  if (plan === 'claude') return /^[^\s#]+#[^\s#]+$/.test(value)
-  try {
-    return !!new URL(value).searchParams.get('code')
-  } catch {
-    return false
-  }
-}
+export { pasted } from './linking.ts'
 
 export type Act =
   { event: 'close' | 'connect' | 'retry' | 'sign-in' | 'take-back'; label: string } | { label: string; url: string } | { label: string; paste: true }

@@ -1,30 +1,37 @@
+import { useEffect, useRef } from 'react'
 import type { Config } from '../shared/Api.ts'
 import * as Attempt from './attempt.ts'
 import { Alert, explain } from './Alert.tsx'
-import { ConnectRow } from './Connect.tsx'
 import { useAttempt, useWallet } from './hooks.ts'
 import { Overlay } from './Overlay.tsx'
 import * as Wallet from './wallet.ts'
 
-export function SignIn(props: { config: Config | undefined; onClose: () => void; onDone?: (() => void) | undefined }) {
+export function SignIn(props: { config: Config | undefined; onClose: () => void; onDone?: (() => void) | undefined; why?: string | undefined }) {
   const wallet = useWallet()
   const [attempt, run] = useAttempt()
   const busy = Attempt.busy(attempt)
   const error = Attempt.error(attempt)
   const config = props.config
+  const was = useRef(!!wallet.session)
+  const done = useRef(props.onDone ?? props.onClose)
+  done.current = props.onDone ?? props.onClose
+  const signed = !!wallet.session
+  useEffect(() => {
+    if (signed && !was.current) done.current()
+  }, [signed])
   return (
     <Overlay className="money-sheet" label="Sign in" onClose={props.onClose} sheet>
-      {wallet.session ? (
+      {signed ? (
         <>
-          <h3>Signed in</h3>
-          <ConnectRow />
-          <button className="btn btn-high fuel-go" onClick={props.onDone ?? props.onClose} type="button">
+          <h3>You're signed in</h3>
+          <button className="btn btn-high fuel-go" onClick={props.onClose} type="button">
             Continue
           </button>
         </>
       ) : (
         <>
           <h3>Sign in with Tempo ID</h3>
+          {props.why && <p className="sign-why">{props.why}</p>}
           <button
             aria-busy={busy || undefined}
             className="btn btn-high fuel-go"

@@ -1004,7 +1004,7 @@ export const Room = memo(function Room(props: {
           {foot}
         </div>
       </footer>
-      {door.at === 'signing-in' && <SignIn config={props.config} onClose={() => go({ type: 'dismiss' })} />}
+      {door.at === 'signing-in' && <SignIn config={props.config} onClose={() => go({ type: 'dismiss' })} onDone={() => undefined} why={Door.wanted(door) === 'send' ? "Your message goes out as soon as you're in." : 'Sign in to post in this room.'} />}
       {picking && picked && mine && <Picker anchor={picking.anchor} onClose={() => setPicking(undefined)} onPick={(emoji) => toggle(picked, emoji, !(picked.reactions ?? []).some((each) => each.emoji === emoji && each.who.some((address) => address.toLowerCase() === mine.address.toLowerCase())))} />}
     </section>
   )

@@ -3,17 +3,10 @@ import { signing, type Config, type Detail } from '../shared/Api.ts'
 import * as Api from './api.ts'
 import { message, useWallet } from './hooks.ts'
 import * as Lend from './lend.ts'
+import * as Linking from './linking.ts'
 import { Overlay } from './Overlay.tsx'
 import * as Wallet from './wallet.ts'
 import * as Limits from '../shared/Limits.ts'
-
-const features = `popup,width=${Limits.OwnAiFlow.popupWidth},height=${Limits.OwnAiFlow.popupHeight}`
-
-function coded(url: string, code: string) {
-  const next = new URL(url)
-  next.searchParams.set('user_code', code)
-  return next.href
-}
 
 function failure(reason: unknown) {
   const known = typeof reason === 'object' && reason !== null ? (reason as { code?: unknown; status?: unknown }) : {}
@@ -56,12 +49,12 @@ function Sheet(props: { config: Config | undefined; intent: Lend.Intent; onChang
   }
 
   const open = async () => {
-    const opened = window.open('', 'plan-' + plan, features)
+    const opened = window.open('', 'plan-' + plan, Linking.features)
     popup.current = opened
     setCode('')
     try {
       const started = await Api.ownSignIn(plan)
-      const url = started.code ? coded(started.url, started.code) : started.url
+      const url = started.code ? Linking.coded(started.url, started.code) : started.url
       if (opened && !opened.closed) opened.location.href = url
       const until = started.expires_at ?? Date.now() + Limits.OwnAiFlow.signInMs
       if (plan === 'codex' && started.code) {

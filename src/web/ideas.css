@@ -114,12 +114,8 @@ button.swarm-home { border:0; background:none; cursor:pointer; }
 
 .box { position:sticky; top:calc(var(--header-height) + 16px); grid-row:1; grid-column:2; display:grid; gap:12px; padding:20px; background:var(--wash); }
 .box .fuel { display:grid; gap:10px; margin:0; }
-.fuel-told { container-type:inline-size; }
-@container (max-width:360px) { .fuel-told .alert { grid-template-columns:28px minmax(0,1fr); } .fuel-told .alert-go { grid-column:2; justify-self:start; } }
 .fuel-go { width:100%; min-height:46px; border-radius:12px; background:var(--high); font-size:14px; }
 @media (hover: hover) and (pointer: fine) { .fuel-go:not(:disabled):hover { background:var(--high-hover); } }
-.fuel-told { display:grid; gap:10px; scroll-margin:90px; }
-.fuel-told:empty { display:none; }
 .fuel-source { margin:0; font:12px var(--mono); color:var(--muted); text-align:center; }
 .fuel-buys { margin:0; font:400 14px/1.45 var(--serif); color:var(--muted); }
 .box-head { display:flex; align-items:center; justify-content:space-between; gap:12px; padding-right:40px; }
@@ -154,6 +150,7 @@ button.swarm-home { border:0; background:none; cursor:pointer; }
 .connect-tile[data-on] span { color:var(--fg); }
 .connect-tile:disabled:not([data-on]) { opacity:.6; cursor:default; }
 .connect-paste { box-sizing:border-box; width:100%; }
+.connect-open { justify-self:start; font:12px var(--mono); color:var(--fg); }
 
 .repo { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; }
 .repo-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px 20px; }

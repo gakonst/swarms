@@ -200,22 +200,6 @@ export function StartSheet(props: { ask?: string | undefined; config: Config | u
     [],
   )
   useEffect(() => {
-    if (now.at !== 'connecting') return
-    let alive = true
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const tick = async () => {
-      const plan = runner(await Api.ownAi().catch(() => undefined))
-      if (!alive) return
-      if (plan) send({ plan, type: 'plan' })
-      else timer = setTimeout(() => void tick(), Limits.WebNew.planPollMs)
-    }
-    timer = setTimeout(() => void tick(), Limits.WebNew.planPollMs)
-    return () => {
-      alive = false
-      clearTimeout(timer)
-    }
-  }, [now.at])
-  useEffect(() => {
     if (now.at !== 'started') return
     const made = swarm.current ?? { id: now.swarm }
     const own = now.form.way === 'own'
@@ -304,7 +288,7 @@ export function StartSheet(props: { ask?: string | undefined; config: Config | u
               value={form.amount}
             />
           )}
-          {now.at === 'connecting' && <ConnectRow />}
+          {now.at === 'connecting' && <ConnectRow onLinked={(read) => send({ plan: runner(read), type: 'plan' })} />}
           {form.way !== 'own' && now.at !== 'connecting' && (
             <label className="start-open">
               <input checked={form.open} onChange={(event) => send({ open: event.target.checked, type: 'open' })} type="checkbox" />
