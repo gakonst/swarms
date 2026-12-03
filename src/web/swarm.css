@@ -188,19 +188,10 @@ button.bud-fold[aria-expanded='true'] i { transform:rotate(90deg); }
 .join-line { display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:8px; align-items:start; padding:10px; border:1px solid var(--line); border-radius:10px; background:var(--wash); }
 .join-line code { min-width:0; font:400 12px/1.5 var(--mono); color:var(--fg); overflow-wrap:anywhere; user-select:all; }
 .join-line .btn { white-space:nowrap; }
-.join-notes { display:grid; gap:6px; margin:0; padding-left:18px; font:400 13px/1.45 var(--serif); color:var(--muted); }
 .join-more { margin:0; font:400 12px/1.5 var(--mono); color:var(--muted); overflow-wrap:anywhere; }
 .join-more a { color:var(--fg); }
 .avatar-add { display:grid; place-items:center; border:1px dashed var(--edge); border-radius:50%; background:none; color:var(--muted); font:400 16px/1 var(--mono); }
 .msg-peer-add .msg-agent-open { border-style:dashed; }
-.start-crew { display:grid; gap:6px; font:400 12px/1.4 var(--mono); color:var(--muted); }
-.start-crew-chips { display:flex; flex-wrap:wrap; gap:6px; }
-.start-crew .chip { color:var(--fg); }
-.start-crew .chip[aria-pressed='true'] { border-color:var(--fg); background:var(--wash); }
-.start-crew small { font:400 12px/1.45 var(--serif); color:var(--muted); }
-.start-own { display:grid; gap:8px; }
-.start-own-go { justify-self:stretch; min-height:44px; }
-.start-own-error { margin:0; font:400 12px/1.4 var(--mono); color:var(--red); }
 
 @media (max-width: 560px) {
 }
@@ -223,10 +214,8 @@ button.bud-fold[aria-expanded='true'] i { transform:rotate(90deg); }
 .tray-item b { font:var(--body); font-weight:400; }
 .tray-item span { font:var(--meta); color:var(--muted); }
 .tray-item:focus-visible { background:var(--wash); outline:none; }
-.tray-item:disabled { cursor:default; opacity:.5; }
 @media (hover: hover) and (pointer: fine) { .tray-item:not(:disabled):hover { background:var(--wash); } }
-.tray-error, .tray-left { margin:4px 12px 6px; font:var(--meta); }
-.tray-error { color:var(--red); }
+.tray-left { margin:4px 12px 6px; font:var(--meta); }
 .tray-left { color:var(--faint); }
 .msg-todo:is([data-state='flying'], [data-state='held'], [data-state='working']) { border-left-color:var(--green); }
 .msg-todo[data-state='dead'] { border-left-color:var(--red-line); }
