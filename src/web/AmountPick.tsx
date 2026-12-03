@@ -26,7 +26,7 @@ export function AmountPick(props: { disabled?: boolean | undefined; onChange(v: 
           type="range"
           value={at}
         />
-        <label className="pick-sum">
+        <label className="pick-sum field">
           <span aria-hidden="true">$</span>
           <input
             aria-label="Amount in dollars"

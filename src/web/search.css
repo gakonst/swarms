@@ -66,12 +66,10 @@
 @media (hover: hover) and (pointer: fine) { .edit-link:hover { color:var(--fg); } }
 .edit-field { display:grid; gap:5px; }
 .edit-field > span:first-child { font:11px var(--mono); letter-spacing:.02em; text-transform:uppercase; color:var(--muted); }
-.edit-field input { width:100%; min-width:0; height:40px; padding:0 12px; border:1px solid var(--edge); border-radius:10px; background:var(--bg); font:inherit; font-size:16px; color:var(--fg); }
-.edit-address { display:flex; align-items:center; border:1px solid var(--edge); border-radius:10px; }
-.edit-address i { flex:none; padding-left:12px; font:13px var(--mono); font-style:normal; color:var(--faint); }
-.edit-address input { border:0; padding-left:2px; font-family:var(--mono); font-size:15px; }
-.edit-field input:focus, .edit-address:focus-within { outline:none; border-color:var(--fg); }
-.edit-address input:focus { border:0; }
+.edit-field > .field { box-sizing:border-box; width:100%; }
+.edit-address { gap:0; }
+.edit-address i { flex:none; font:13px var(--mono); font-style:normal; color:var(--faint); }
+.edit-address input { padding-left:2px; font-family:var(--mono); }
 .edit-why { font-size:13px; color:var(--red); }
 .edit-go { display:flex; gap:8px; }
 @media (max-width:719px) {

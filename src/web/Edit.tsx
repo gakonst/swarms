@@ -160,11 +160,11 @@ function Sheet(props: { draft: Draft; error: unknown; onClose: () => void; onSav
         </div>
         <label className="edit-field">
           <span>Title</span>
-          <input maxLength={Limits.Operations.titleChars} onChange={(event) => setDraft((current) => ({ ...current, title: event.target.value }))} ref={first} value={draft.title} />
+          <input className="field" maxLength={Limits.Operations.titleChars} onChange={(event) => setDraft((current) => ({ ...current, title: event.target.value }))} ref={first} value={draft.title} />
         </label>
         <label className="edit-field">
           <span>Address</span>
-          <span className="edit-address">
+          <span className="edit-address field">
             <i aria-hidden="true">swarms.new/</i>
             <input autoCapitalize="none" autoComplete="off" maxLength={Nickname.most} onChange={(event) => setDraft((current) => ({ ...current, nickname: event.target.value }))} placeholder={'s/' + swarm.id} spellCheck={false} value={draft.nickname} />
           </span>

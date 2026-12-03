@@ -138,9 +138,8 @@ button.swarm-home { border:0; background:none; cursor:pointer; }
 .pick-slide::-moz-range-track { background:none; }
 .pick-slide:focus-visible { outline:2px solid var(--edge); outline-offset:2px; }
 .pick-slide:disabled { opacity:.5; }
-.pick-sum { display:flex; align-items:center; gap:2px; width:88px; height:44px; padding:0 12px; box-sizing:border-box; border:1px solid var(--edge); border-radius:10px; font-size:var(--size-body); cursor:text; }
-.pick-sum:focus-within { border-color:var(--fg); }
-.pick-sum input { width:100%; min-width:0; padding:0; border:0; background:none; color:inherit; font:inherit; outline:none; }
+.pick-sum { gap:2px; flex:none; width:96px; box-sizing:border-box; cursor:text; }
+.pick-sum span { color:var(--muted); }
 .pick-least { margin:0; font:12px var(--mono); color:var(--red); }
 .connect { display:grid; gap:8px; }
 .connect-head { margin:0; font:12px var(--mono); color:var(--muted); }
@@ -153,8 +152,7 @@ button.swarm-home { border:0; background:none; cursor:pointer; }
 .connect-tile[data-on] { border-color:var(--green-line); cursor:default; }
 .connect-tile[data-on] span { color:var(--fg); }
 .connect-tile:disabled:not([data-on]) { opacity:.6; cursor:default; }
-.connect-paste { height:44px; padding:0 12px; border:1px solid var(--edge); border-radius:10px; background:none; color:var(--fg); font:var(--size-body) var(--serif); outline:none; }
-.connect-paste:focus { border-color:var(--fg); }
+.connect-paste { box-sizing:border-box; width:100%; }
 
 .repo { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; }
 .repo-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px 20px; }

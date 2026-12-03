@@ -80,16 +80,12 @@ main {
   gap: 12px;
   cursor: text;
 }
-.cli-login input {
+.cli-login input.field {
   flex: 1;
-  min-width: 0;
-  border: 0;
-  background: none;
-  color: var(--fg);
-  font: 16px var(--mono);
-  text-align: right;
+  box-sizing: border-box;
+  max-width: 220px;
+  font-family: var(--mono);
   text-transform: uppercase;
-  outline: none;
 }
 .cli-login-note {
   margin: 0;
@@ -243,28 +239,12 @@ main {
   background: var(--surface);
 }
 .rename-field {
-  display: flex;
-  align-items: center;
   gap: 2px;
-  padding: 0 10px;
-  border: 1px solid var(--rule);
-  border-radius: 8px;
-  background: var(--bg);
-  font: 13px var(--mono);
+  font-family: var(--mono);
+  cursor: text;
+}
+.rename-field > span {
   color: var(--muted);
-}
-.rename-field:focus-within {
-  border-color: var(--muted);
-}
-.rename-field input {
-  flex: 1;
-  min-width: 0;
-  height: 34px;
-  border: 0;
-  outline: none;
-  background: none;
-  font: 13px var(--mono);
-  color: var(--fg);
 }
 .rename .fine,
 .rename .error {
@@ -376,7 +356,6 @@ main {
   .room {
     border-radius: 12px;
   }
-  .rename-field input,
   input,
   textarea,
   select {
@@ -1130,8 +1109,8 @@ html {
 }
 .username-row .btn-high {
   flex-shrink: 0;
-  height: 36px;
-  border-radius: 8px;
+  height: var(--field-height);
+  border-radius: var(--field-radius);
 }
 .username .error {
   margin-top: 0;

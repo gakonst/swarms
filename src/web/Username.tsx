@@ -21,7 +21,7 @@ export function Username(props: { why: string }) {
     <form className="rename username" onSubmit={(event) => { event.preventDefault(); void save() }}>
       <p className="username-why">{props.why}</p>
       <div className="username-row">
-        <label className="rename-field">
+        <label className="rename-field field">
           <span aria-hidden="true">@</span>
           <input aria-label="Username" autoCapitalize="none" autoComplete="username" disabled={busy} maxLength={Mention.maxName} onChange={(event) => setName(event.target.value.replace(/^@/, '').toLowerCase().trim())} placeholder="pick a username" spellCheck={false} value={name} />
         </label>

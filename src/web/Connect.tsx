@@ -168,7 +168,7 @@ export function ConnectRow() {
           aria-label="Paste the code"
           autoComplete="off"
           autoFocus
-          className="connect-paste"
+          className="connect-paste field"
           onChange={(event) => {
             setCode(event.target.value)
             void finish(event.target.value)

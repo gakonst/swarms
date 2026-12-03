@@ -38,7 +38,7 @@ export function CliLogin(props: { config: Config | undefined }) {
       <form className="cli-login" onSubmit={approve}>
         <label className="lost-row">
           Code
-          <input autoCapitalize="characters" autoComplete="off" name="code" onChange={(event) => setCode(event.target.value)} placeholder="BCDF-GHJK" spellCheck={false} value={code} />
+          <input autoCapitalize="characters" className="field" autoComplete="off" name="code" onChange={(event) => setCode(event.target.value)} placeholder="BCDF-GHJK" spellCheck={false} value={code} />
         </label>
         <button className="lost-row" disabled={attempt.at === 'busy' || !props.config || !code.trim()} type="submit">
           {attempt.at === 'busy' ? 'Signing in…' : 'Sign in with Tempo ID'} <span aria-hidden="true">→</span>
