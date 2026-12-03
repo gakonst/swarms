@@ -1,7 +1,7 @@
 import { plans as named, type Plan, type Said } from '../shared/Api.ts'
 import * as Assert from '../shared/Assert.ts'
 import * as Shared from '../shared/Drive.ts'
-import type { Board, Halt, Item, ItemState, Origin } from '../shared/Drive.ts'
+import type { Board, Crew, Halt, Item, ItemState, Origin, Peer } from '../shared/Drive.ts'
 import { redact } from '../shared/Trail.ts'
 import * as Chat from './Chat.ts'
 import * as Gateway from './Gateway.ts'
@@ -12,13 +12,25 @@ import type { Swarm } from './Swarm.ts'
 import * as Limits from '../shared/Limits.ts'
 
 export const schema = [
-  'CREATE TABLE IF NOT EXISTS board_items (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, key TEXT NOT NULL, title TEXT NOT NULL, source TEXT NOT NULL, state TEXT NOT NULL, message INTEGER, turn INTEGER, why TEXT, attempts INTEGER NOT NULL DEFAULT 0, ended_at INTEGER)',
+  'CREATE TABLE IF NOT EXISTS board_items (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, key TEXT NOT NULL, title TEXT NOT NULL, source TEXT NOT NULL, state TEXT NOT NULL, message INTEGER, turn INTEGER, why TEXT, attempts INTEGER NOT NULL DEFAULT 0, ended_at INTEGER, holder INTEGER, lease TEXT, until INTEGER, taken_at INTEGER, left_by INTEGER, left_at INTEGER)',
+  'CREATE TABLE IF NOT EXISTS peers (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, owner TEXT NOT NULL, name TEXT NOT NULL, model TEXT NOT NULL, seen INTEGER NOT NULL, read INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0)',
 ]
+
+export const columns = [
+  ['board_items', 'holder', 'ALTER TABLE board_items ADD COLUMN holder INTEGER'],
+  ['board_items', 'lease', 'ALTER TABLE board_items ADD COLUMN lease TEXT'],
+  ['board_items', 'until', 'ALTER TABLE board_items ADD COLUMN until INTEGER'],
+  ['board_items', 'taken_at', 'ALTER TABLE board_items ADD COLUMN taken_at INTEGER'],
+  ['board_items', 'left_by', 'ALTER TABLE board_items ADD COLUMN left_by INTEGER'],
+  ['board_items', 'left_at', 'ALTER TABLE board_items ADD COLUMN left_at INTEGER'],
+] as const
 
 export const indexes = [
   'CREATE INDEX IF NOT EXISTS board_items_state ON board_items (state, id)',
   'CREATE INDEX IF NOT EXISTS board_items_key ON board_items (key)',
   "CREATE UNIQUE INDEX IF NOT EXISTS chat_board ON chat (node) WHERE node = 'board' AND parent IS NULL",
+  'CREATE INDEX IF NOT EXISTS board_items_holder ON board_items (holder) WHERE holder IS NOT NULL',
+  'CREATE UNIQUE INDEX IF NOT EXISTS peers_named ON peers (owner, name)',
 ]
 
 export const opening =
@@ -26,30 +38,38 @@ export const opening =
 
 export type Order = { halt: Halt } | { items: Item[]; text: string }
 
-const columns = 'SELECT id, at, title, source, state, message, turn, why, attempts FROM board_items'
+const selected =
+  'SELECT id, at, title, source, state, message, turn, why, attempts, holder, until, (SELECT name FROM peers WHERE peers.id = board_items.holder) AS holder_name FROM board_items'
 
 type Row = {
   at: number
   attempts: number
+  holder: number | null
+  holder_name: string | null
   id: number
   message: number | null
   source: string
   state: string
   title: string
   turn: number | null
+  until: number | null
   why: string | null
 }
 
-const origins: readonly Origin[] = ['human', 'lead']
+const origins: readonly Origin[] = ['human', 'lead', 'agent']
 
 function item(row: Row): Item & { attempts: number } {
   const state = Shared.itemStates.find((known) => known === row.state)
   const source = origins.find((known) => known === row.source)
   Assert.assert(state && source, 'A Board item has a known state and source.', row)
   Assert.assert(row.turn === null || state === 'flying' || state === 'done' || state === 'dead', 'An open Board item has no turn.', row)
+  Assert.assert((state === 'held') === (row.holder !== null && row.until !== null && row.holder_name !== null), Shared.heldOnce, row)
   return {
     at: Number(row.at),
     attempts: Number(row.attempts),
+    ...(state === 'held' && row.holder !== null && row.until !== null
+      ? { holder: { agent: Number(row.holder), name: String(row.holder_name), until: Number(row.until) } }
+      : {}),
     id: Number(row.id),
     message: row.message === null ? null : Number(row.message),
     source,
@@ -65,7 +85,7 @@ function store(self: Swarm): Machine.Store {
 }
 
 export function counts(self: Swarm): Record<ItemState, number> {
-  const out: Record<ItemState, number> = { dead: 0, done: 0, flying: 0, open: 0 }
+  const out: Record<ItemState, number> = { dead: 0, done: 0, flying: 0, held: 0, open: 0 }
   for (const row of self.ctx.storage.sql.exec<{ n: number; state: string }>('SELECT state, COUNT(*) AS n FROM board_items GROUP BY state')) {
     const state = Shared.itemStates.find((one) => one === row.state)
     if (state) out[state] = Number(row.n)
@@ -85,7 +105,7 @@ export function lifecycle(self: Swarm): Machine.Lifecycle {
 export function items(self: Swarm, limit: number = Limits.Drive.shownItems) {
   return self.ctx.storage.sql
     .exec<Row>(
-      `${columns} ORDER BY CASE state WHEN 'flying' THEN 0 WHEN 'open' THEN 1 ELSE 2 END, CASE WHEN state IN ('open', 'flying') AND source = 'lead' THEN 1 ELSE 0 END, CASE WHEN state IN ('open', 'flying') THEN id ELSE -id END LIMIT ?`,
+      `${selected} ORDER BY CASE state WHEN 'flying' THEN 0 WHEN 'held' THEN 0 WHEN 'open' THEN 1 ELSE 2 END, CASE WHEN state IN ('open', 'flying', 'held') AND source != 'human' THEN 1 ELSE 0 END, CASE WHEN state IN ('open', 'flying', 'held') THEN id ELSE -id END LIMIT ?`,
       limit,
     )
     .toArray()
@@ -121,7 +141,7 @@ function notes(self: Swarm, root: number, taken: readonly Item[]): Map<number, s
   return out
 }
 
-export function commented(self: Swarm, id: number): 'open' | 'flying' | 'ended' | null {
+export function commented(self: Swarm, id: number): 'open' | 'flying' | 'held' | 'ended' | null {
   const found = lifecycle(self)
   if (found.state === 'unboarded') return null
   const one = where(self, 'id = ?', id)[0]
@@ -135,9 +155,9 @@ export function commented(self: Swarm, id: number): 'open' | 'flying' | 'ended' 
   return one.state
 }
 
-function where(self: Swarm, clause: string, ...values: SqlStorageValue[]) {
+export function where(self: Swarm, clause: string, ...values: SqlStorageValue[]) {
   return self.ctx.storage.sql
-    .exec<Row>(`${columns} WHERE ${clause}`, ...values)
+    .exec<Row>(`${selected} WHERE ${clause}`, ...values)
     .toArray()
     .map(item)
 }
@@ -160,7 +180,7 @@ export function post(self: Swarm, text: string) {
   return Chat.speak(self, null, redact(text), [], null, null, { parent: found.board.root }).id
 }
 
-function insert(self: Swarm, input: { message: number | null; source: Origin; title: string }) {
+export function insert(self: Swarm, input: { message: number | null; source: Origin; title: string }) {
   return self.ctx.storage.sql
     .exec<{ id: number }>(
       "INSERT INTO board_items (at, key, title, source, state, message) VALUES (?, ?, ?, ?, 'open', ?) RETURNING id",
@@ -198,6 +218,7 @@ function made(self: Swarm) {
 
 export function order(self: Swarm, input: { choice: Machine.Choice; n: number; now: number }): Order {
   if (!ensure(self)) return { items: [], text: '' }
+  lapse(self, input.now)
   const found = lifecycle(self)
   if (found.state === 'unboarded') return { items: [], text: '' }
   if ('halt' in input.choice) return { halt: input.choice.halt }
@@ -392,6 +413,7 @@ export function capped(self: Swarm, cap: number | null) {
 }
 
 export function view(self: Swarm): Board | null {
+  lapse(self, Date.now())
   const found = lifecycle(self)
   if (found.state === 'unboarded') return null
   const board = found.board
@@ -399,6 +421,8 @@ export function view(self: Swarm): Board | null {
   return {
     cap: board.cap,
     counts: counts(self),
+    crew: crew(self),
+    peers: peers(self, Date.now()),
     ...(found.state === 'paused' ? { halt: found.halt, state: found.state } : { halt: null, state: found.state }),
     items: items(self).map(({ attempts: _attempts, ...shown }) => (talk.has(shown.id) ? { ...shown, replies: talk.get(shown.id) ?? 0 } : shown)),
     plan: board.plan,
@@ -420,4 +444,61 @@ export async function plans(self: Swarm, row: Pick<Store.Row, 'creator'>, fresh 
   const signed = named.filter((plan) => access.plans.get(plan)?.at === 'signed-in')
   self.kv.put('board:plans', { at: Date.now(), signed } satisfies Kept)
   return { known: true, signed: new Set(signed) }
+}
+
+export function crew(self: Swarm): Crew {
+  const kept = self.kv.get<string>('crew')
+  return Shared.crews.find((one) => one === kept) ?? 'both'
+}
+
+type PeerRow = { at: number; done: number; id: number; item: number | null; model: string; name: string; owner: string; seen: number }
+
+export function peer(row: PeerRow, now: number): Peer {
+  const item = row.item === null ? null : Number(row.item)
+  const seen = Number(row.seen)
+  return {
+    at: Number(row.at),
+    done: Number(row.done),
+    id: Number(row.id),
+    item,
+    model: String(row.model),
+    name: String(row.name),
+    owner: String(row.owner),
+    seen,
+    state: item !== null ? 'working' : now - seen < Limits.Peers.awayMs ? 'idle' : 'away',
+  }
+}
+
+export const peerColumns =
+  "SELECT id, at, owner, name, model, seen, done, (SELECT id FROM board_items WHERE holder = peers.id AND state = 'held' LIMIT 1) AS item FROM peers"
+
+export function peers(self: Swarm, now: number): Peer[] {
+  return self.ctx.storage.sql
+    .exec<PeerRow>(`${peerColumns} ORDER BY seen DESC LIMIT ?`, Limits.Peers.shownMost)
+    .toArray()
+    .map((row) => peer(row, now))
+}
+
+export function voice(self: Swarm, id: number) {
+  const row = self.ctx.storage.sql.exec<{ name: string }>('SELECT name FROM peers WHERE id = ?', id).toArray()[0]
+  return row ? { id, name: String(row.name) } : null
+}
+
+export function lapse(self: Swarm, now: number) {
+  const found = lifecycle(self)
+  if (found.state === 'unboarded') return 0
+  const gone = where(self, "state = 'held' AND until <= ?", now)
+  for (const one of gone) {
+    self.ctx.storage.sql.exec(
+      "UPDATE board_items SET state = 'open', holder = NULL, lease = NULL, until = NULL, taken_at = NULL WHERE id = ? AND state = 'held' AND until <= ?",
+      one.id,
+      now,
+    )
+    const by = one.holder
+    if (!by) continue
+    const text = `${by.name}'s lease on #${one.id} ran out without a beat, so it is back on the Board.`
+    Chat.speak(self, null, text, [], null, null, { node: Shared.topicOf('item', one.id), parent: found.board.root })
+    Chat.speak(self, null, text, [], null, null, { node: Shared.topicOf('peer', by.agent), parent: found.board.root })
+  }
+  return gone.length
 }

@@ -1,6 +1,7 @@
 import type { Account, Artifact, Branch, Branches, Chatter, Config, Contributed, Detail, Entry, Hall, Heard, Issued, Lent, Listing, Live, Lobby, Named, NodeUpdates, NodeView, OwnAi, Plan, Posted, Problem, Profile, ProgressView, ProofsView, Proposed, Reacted, Replied, Room, Roster, Shouted, SignIn, Snapshot, Steering, Suggested, Summary, Thought, TreeView, Update } from '../shared/Api.ts'
 import type * as Tree from '../shared/Tree.ts'
 import type { Chosen } from '../shared/Setup.ts'
+import type { Crew } from '../shared/Drive.ts'
 import type * as Btw from '../shared/Btw.ts'
 import type { Progress } from '../shared/Progress.ts'
 import type { Job, Listed, Logged, Machine, Shown } from '../shared/Fleet.ts'
@@ -198,7 +199,7 @@ export function paint(id: string, image: Blob) {
   })
 }
 
-export function create(input: { goal: string; nickname?: string; problem?: string; steering?: Steering; template?: Chosen; title: string }) {
+export function create(input: { crew?: Crew; goal: string; nickname?: string; problem?: string; steering?: Steering; template?: Chosen; title: string }) {
   return signed(() => (fixture ? staged((fixtures) => fixtures.create(input, who())) : request<Summary>('/api/swarms', input)))
 }
 

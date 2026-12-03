@@ -103,6 +103,15 @@
     "counted": "funded",
     "textLimit": "say",
     "sayIn": "say",
-    "pooled": "hosted"
+    "pooled": "hosted",
+    "peerCrew": "chat",
+    "peerList": "chat",
+    "peerConnect": "chat",
+    "peerNext": "chat",
+    "peerBeat": "chat",
+    "peerSay": "chat",
+    "peerSubmit": "chat",
+    "peerRelease": "chat",
+    "peerPropose": "chat"
   }
 }

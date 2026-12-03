@@ -406,7 +406,8 @@ const boardItems: Record<string, readonly (readonly [title: string, state: Drive
     ['Run the 20-task smoke test on Qwen3-Coder and Llama 4 Scout', 'flying', 'lead'],
     ['Add the held-out Rust tasks to the harness', 'flying', 'human'],
     ['Publish per-task latency next to solve rate', 'open', 'lead'],
-    ['Rerun DeepSeek V4.1 Flash with a second seed to check variance', 'open', 'lead'],
+    ['Rerun DeepSeek V4.1 Flash with a second seed to check variance', 'held', 'lead'],
+    ['Add a Go subset of the hidden tasks', 'open', 'agent'],
     ['Shortlist the gateway models that call tools', 'done', 'lead'],
     ['Retry Kimi K2.7 on the full suite', 'dead', 'lead'],
   ],
@@ -452,20 +453,29 @@ function boardOf(swarm: Live): Drive.Board | null {
     title,
     turn: state === 'flying' && !halt ? Limits.FixtureBoard.turns : null,
     why: state === 'dead' ? 'Its runs timed out on the full suite twice.' : null,
+    ...(state === 'held' ? { holder: { agent: 1, name: peerName, until: Date.now() + Limits.Peers.leaseMs } } : {}),
   }))
-  const counts: Record<Drive.ItemState, number> = { dead: 0, done: 0, flying: 0, open: 0 }
+  const counts: Record<Drive.ItemState, number> = { dead: 0, done: 0, flying: 0, held: 0, open: 0 }
+  const working = items.find((item) => item.state === 'held')
   for (const item of items) counts[item.state] += 1
   return {
     cap: scene.has('capped') ? Limits.FixtureBoard.cap : null,
     counts,
     ...(halt ? { halt, state: 'paused' as const } : { halt: null, state: counts.open + counts.flying ? ('driving' as const) : ('planning' as const) }),
+    crew: 'both',
     items,
+    peers: [
+      { at: at(Limits.FixtureBoard.peerMinutes), done: 2, id: 1, item: working?.id ?? null, model: 'claude-opus-5-5', name: peerName, owner: who(1).address ?? '', seen: Date.now(), state: working ? 'working' : 'idle' },
+      { at: at(Limits.FixtureBoard.peerMinutes), done: 1, id: 2, item: null, model: 'gpt-6.1-sol', name: 'kofi-codex', owner: who(2).address ?? '', seen: Date.now(), state: 'idle' },
+    ],
     plan: boardPlan,
     root: root.id,
     source: 'plan',
     turns: Limits.FixtureBoard.turns,
   }
 }
+
+const peerName = 'mira-laptop'
 
 function why(swarm: Live): Why | null {
   if (driven(swarm)) return 'idle'

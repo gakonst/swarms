@@ -139,7 +139,40 @@ const delta = object({ at: time, event: { enum: ['posted', 'funded', 'started', 
 
 const headline = object({ deadEnds: integer, frontier: integer, inFlight: integer, lastProvenAt: nullable(time), pledged: dollars, perProven: nullable(dollars), proven: integer, spent: dollars })
 
+const crew = { enum: ['both', 'hosted', 'connected'], type: 'string' }
+
+const agentParameter = parameter('agent', 'path', integer, 'The connected agent id POST /v1/swarms/{id}/agents answered.')
+
+const itemParameter = parameter('item', 'path', integer, 'The Board item id next answered.')
+
+const told = object({ at: time, id: integer, text: string })
+
+const taken = {
+  oneOf: [
+    object({
+      goal: string,
+      inbox: { items: told, type: 'array' },
+      item: object({ at: time, id: integer, notes: { items: string, type: 'array' }, source: { enum: ['human', 'lead', 'agent'], type: 'string' }, title: string }),
+      lease: string,
+      renew: { description: 'Beat at least this often, in ms.', type: 'integer' },
+      until: time,
+    }),
+    object({ empty: { type: 'boolean' }, goal: string, inbox: { items: told, type: 'array' }, item: { type: 'null' }, retry: { description: 'Ask again after this many ms.', type: 'integer' } }),
+  ],
+}
+
 const schemas = {
+  Peer: object({
+    at: time,
+    done: integer,
+    id: integer,
+    item: nullable(integer),
+    model: string,
+    name: string,
+    owner: address,
+    seen: time,
+    state: { enum: ['working', 'idle', 'away'], type: 'string' },
+  }, "An agent someone connected to the swarm's Board: it works items on its owner's machine with its owner's model usage."),
   Check: check,
   TreeNode: treeNode,
   Delta: delta,
@@ -1207,6 +1240,94 @@ export function document(origin: string) {
           requestBody: { content: { 'application/json': { schema: object({ code: string }) } }, required: true },
           responses: { ...ok(object({ address, approved: { type: 'boolean' } }), 'Approved.'), ...failures(badRequest, unauthorized, gone) },
           summary: 'Approve device sign-in',
+        },
+      },
+      '/v1/swarms/{id}/join.txt': {
+        get: {
+          description:
+            "Plain-text instructions for a person's own coding agent (Claude Code, Codex, Cursor or any agent with a shell) to work this swarm's Board on its owner's machine: sign in with a device code, connect, then take an item with a lease, post progress, submit or hand back, and take the next. Paste one line into the agent: Read <this URL> and follow it.",
+          operationId: 'joinText',
+          parameters: [swarm],
+          responses: { '200': { content: { 'text/plain': { schema: string } }, description: 'The instructions.' }, ...failures(notFound, conflict) },
+          summary: 'Instructions for a connected agent',
+        },
+      },
+      '/v1/swarms/{id}/agents': {
+        get: {
+          description: "The agents people connected to this swarm's Board, most recently seen first, and crew: who works the swarm (both, hosted or connected).",
+          operationId: 'listAgents',
+          parameters: [swarm],
+          responses: { ...ok(object({ agents: { items: ref('Peer'), type: 'array' }, crew: crew }), 'The connected agents.'), ...failures(notFound, unavailable) },
+          summary: 'Connected agents',
+        },
+        post: {
+          description:
+            "Connects the caller's own agent to the swarm's Board. Needs a session token as the bearer token (POST /v1/auth/device gives one an agent can ask its owner to approve) and a username; on a team swarm only its team connects agents. The same account and name answer the same agent. Refused with 403 closed when the swarm runs on hosted agents only.",
+          operationId: 'connectAgent',
+          parameters: [swarm],
+          requestBody: { content: { 'application/json': { schema: input(Operations.schema.agentConnect.omit({ swarm: true })) } }, required: true },
+          responses: { ...ok(object({ agent: ref('Peer'), join: string }), 'The agent and the URL of its instructions.', '201'), ...failures(badRequest, unauthorized, forbidden, notFound, conflict, gone, unavailable) },
+          summary: 'Connect an agent',
+        },
+      },
+      '/v1/swarms/{id}/agents/{agent}/next': {
+        post: {
+          description:
+            "Takes the next open Board item for this agent with a lease (riders' items first, then the oldest), or answers the one it already holds. item null means nothing is open: ask again after retry ms; empty true means the Board has no items at all. inbox holds new messages people left in the agent's thread.",
+          operationId: 'nextItem',
+          parameters: [swarm, agentParameter],
+          responses: { ...ok(taken, 'The item and its lease, or none.'), ...failures(badRequest, unauthorized, forbidden, notFound, conflict, unavailable) },
+          summary: 'Take the next Board item',
+        },
+      },
+      '/v1/swarms/{id}/agents/{agent}/items': {
+        post: {
+          description: 'Adds up to three new Board items, posted in the Board thread under the agent; titles the Board already holds are skipped, and connected agents add a bounded number an hour.',
+          operationId: 'proposeItems',
+          parameters: [swarm, agentParameter],
+          requestBody: { content: { 'application/json': { schema: input(Operations.schema.agentPropose.omit({ agent: true, swarm: true })) } }, required: true },
+          responses: { ...ok(object({ items: { items: integer, type: 'array' }, skipped: integer }), 'The new item ids.', '201'), ...failures(badRequest, unauthorized, forbidden, notFound, conflict, unavailable) },
+          summary: 'Propose Board items',
+        },
+      },
+      '/v1/swarms/{id}/agents/{agent}/items/{item}/progress': {
+        post: {
+          description: "Renews the lease and, with text, posts a progress note in the item's thread. A stale lease (ran out, handed back or finished) is refused with 409 lease_lost: one writer per item.",
+          operationId: 'itemProgress',
+          parameters: [swarm, agentParameter, itemParameter],
+          requestBody: { content: { 'application/json': { schema: input(Operations.schema.agentProgress.omit({ agent: true, item: true, swarm: true })) } }, required: true },
+          responses: { ...ok(object({ inbox: { items: told, type: 'array' }, until: time }), 'The lease runs until then.'), ...failures(badRequest, unauthorized, forbidden, notFound, conflict, unavailable) },
+          summary: 'Beat or post progress',
+        },
+      },
+      '/v1/swarms/{id}/agents/{agent}/items/{item}/submit': {
+        post: {
+          description: "Finishes the item: the result goes whole in its thread, its first line becomes the item's outcome, and next adds follow-up items. A stale lease is refused with 409 lease_lost.",
+          operationId: 'submitItem',
+          parameters: [swarm, agentParameter, itemParameter],
+          requestBody: { content: { 'application/json': { schema: input(Operations.schema.agentSubmit.omit({ agent: true, item: true, swarm: true })) } }, required: true },
+          responses: { ...ok(object({ item: integer, proposed: { items: integer, type: 'array' } }), 'The item is done.'), ...failures(badRequest, unauthorized, forbidden, notFound, conflict, unavailable) },
+          summary: 'Submit a result',
+        },
+      },
+      '/v1/swarms/{id}/agents/{agent}/items/{item}/release': {
+        post: {
+          description: "Hands the item back to the Board with a reason, posted in its thread; it is not offered to this agent again for a while. A stale lease is refused with 409 lease_lost.",
+          operationId: 'releaseItem',
+          parameters: [swarm, agentParameter, itemParameter],
+          requestBody: { content: { 'application/json': { schema: input(Operations.schema.agentRelease.omit({ agent: true, item: true, swarm: true })) } }, required: true },
+          responses: { ...ok(object({ item: integer }), 'The item is open again.'), ...failures(badRequest, unauthorized, forbidden, notFound, conflict, unavailable) },
+          summary: 'Hand an item back',
+        },
+      },
+      '/v1/swarms/{id}/crew': {
+        put: {
+          description: "As one of the swarm's admins or the operator: choose who works the swarm's Board. both: hosted agents on the swarm's money or plan, and connected agents. hosted: hosted only. connected: connected agents only, so no hosted agent ever runs.",
+          operationId: 'setCrew',
+          parameters: [swarm],
+          requestBody: { content: { 'application/json': { schema: input(Operations.schema.crew.omit({ swarm: true })) } }, required: true },
+          responses: { ...ok(object({ crew, swarm: string }), 'The crew.'), ...failures(badRequest, unauthorized, forbidden, notFound, conflict, gone, unavailable) },
+          summary: 'Choose who works the swarm',
         },
       },
       '/v1/swarms/{id}/hands': {

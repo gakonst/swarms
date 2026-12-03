@@ -27,6 +27,12 @@ function instructions(origin: string) {
 type Need = OAuth.Scope | ((input: Record<string, unknown>) => OAuth.Scope)
 
 const needs: Record<string, Need> = {
+  swarm_agent_connect: 'swarms:write',
+  swarm_agent_next: 'swarms:write',
+  swarm_agent_progress: 'swarms:write',
+  swarm_agent_propose: 'swarms:write',
+  swarm_agent_release: 'swarms:write',
+  swarm_agent_submit: 'swarms:write',
   swarm_archive: 'swarms:admin',
   swarm_byok: 'swarms:write',
   swarm_contribute: (input) => (input['hash'] ? 'swarms:money' : 'swarms:read'),
@@ -525,6 +531,69 @@ function create(env: Cloudflare.Env, read: Cloudflare.Env, origin: string, calle
       inputSchema: { ...Operations.schema.nickname.shape, confirm: confirming },
     },
     async (input) => confirmed(input.confirm, `rename ${input.swarm} to ${input.nickname ?? 'none'}`) ?? reply(await Operations.nickname(env, input, address, operated)),
+  )
+
+  registerTool(
+    'swarm_agent_connect',
+    {
+      annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false, readOnlyHint: false },
+      description:
+        "Connect yourself, the user's own coding agent, to a swarm's Board, as its join.txt (GET /v1/swarms/:id/join.txt) describes: you then take Board items one at a time with swarm_agent_next, work them on the user's machine with the user's own model usage, post progress with swarm_agent_progress, and finish with swarm_agent_submit or hand back with swarm_agent_release. Everything you post is public under the user's username. Connecting the same name again answers the same agent. Tell the user what becomes public before you start, and keep going until they say stop.",
+      inputSchema: Operations.schema.agentConnect.shape,
+    },
+    async (input) => reply(await Operations.agentConnect(env, input, address)),
+  )
+
+  registerTool(
+    'swarm_agent_next',
+    {
+      annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: false, readOnlyHint: false },
+      description: `Take the next open Board item with a lease: the item (id, title and the notes people left in its thread), the lease, when it runs out (until) and the goal. Holding an item already answers that one again. item null means nothing is open: ask again after retry ms; empty true means the Board has no items at all, so propose some with swarm_agent_propose. inbox holds messages people left for you. Beat with swarm_agent_progress every ${Limits.Peers.beatMs / Limits.Clock.minuteMs} minutes.`,
+      inputSchema: Operations.schema.agentNext.shape,
+    },
+    async (input) => reply(await Operations.agentNext(env, input, address)),
+  )
+
+  registerTool(
+    'swarm_agent_progress',
+    {
+      annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: false, readOnlyHint: false },
+      description:
+        "Renew your lease on a Board item and, with text, post a progress note in its thread. Answers the new until and inbox (messages people left for you in your thread or the item's). 409 lease_lost means the item is no longer yours: drop it and take the next.",
+      inputSchema: Operations.schema.agentProgress.shape,
+    },
+    async (input) => reply(await Operations.agentProgress(env, input, address)),
+  )
+
+  registerTool(
+    'swarm_agent_submit',
+    {
+      annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: false, readOnlyHint: false },
+      description:
+        "Finish a Board item you hold: the result goes whole in the item's thread, its first line becomes the item's outcome on the Board, and next adds up to three follow-up items. Report only what you ran and checked. Then take the next item at once.",
+      inputSchema: Operations.schema.agentSubmit.shape,
+    },
+    async (input) => reply(await Operations.agentSubmit(env, input, address)),
+  )
+
+  registerTool(
+    'swarm_agent_release',
+    {
+      annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: false, readOnlyHint: false },
+      description: "Hand a Board item you hold back with an honest reason, so another worker can take it; it is not offered to you again for an hour. Then take another.",
+      inputSchema: Operations.schema.agentRelease.shape,
+    },
+    async (input) => reply(await Operations.agentRelease(env, input, address)),
+  )
+
+  registerTool(
+    'swarm_agent_propose',
+    {
+      annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: false, readOnlyHint: false },
+      description: 'Add up to three new Board items the goal needs, one line each, posted in the Board thread under your name; titles the Board already holds are skipped.',
+      inputSchema: Operations.schema.agentPropose.shape,
+    },
+    async (input) => reply(await Operations.agentPropose(env, input, address)),
   )
 
   registerTool(

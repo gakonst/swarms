@@ -7,7 +7,7 @@ import { here } from './boot.ts'
 import { ConnectRow } from './Connect.tsx'
 import type { Target } from './Contribute.tsx'
 import { Fuel } from './Contribute.tsx'
-import { remember } from './hooks.ts'
+import { message, remember } from './hooks.ts'
 import { launcher } from './launch.ts'
 import * as Names from './names.ts'
 import * as Pay from './pay.ts'
@@ -15,6 +15,7 @@ import { brief, open, problems } from './research.ts'
 import { back, navigate } from './router.tsx'
 import * as Wire from './wire.ts'
 import * as Limits from '../shared/Limits.ts'
+import type { Crew } from '../shared/Drive.ts'
 
 const prefill = { amount: '1', note: '', token: undefined } as const
 
@@ -46,7 +47,13 @@ function runner(read: OwnAi | undefined) {
   return order.find((plan) => signing(read?.plans[plan], Date.now()).at === 'signed-in')
 }
 
-type Input = { goal: string; nickname?: string; problem?: string; steering: 'team'; title: string }
+type Input = { crew: Crew; goal: string; nickname?: string; problem?: string; steering: 'team'; title: string }
+
+const crews: readonly (readonly [Crew, string])[] = [
+  ['both', 'Hosted and your agents'],
+  ['hosted', 'Hosted agents'],
+  ['connected', 'Only your own agents'],
+]
 
 async function made(input: Input & { template?: (typeof templates)[Plan] }): Promise<Target> {
   const swarm = await named(input)
@@ -76,6 +83,9 @@ export function StartSheet(props: { ask?: string | undefined; config: Config | u
   const [picked, setPicked] = useState<Problem | undefined>(() => starter(props.name, props.ask))
   const [question, setQuestion] = useState(() => picked?.title ?? props.ask ?? (props.name ? Nickname.topic(props.name) : (here().searchParams.get('q') ?? '')))
   const [note, setNote] = useState('')
+  const [crew, setCrew] = useState<Crew>('both')
+  const [starting, setStarting] = useState(false)
+  const [failed, setFailed] = useState<string>()
   const drafted = picked && picked.title === question ? { goal: picked.goal, title: picked.title } : brief(question)
   const busy = Pay.busy(Pay.useFlow('start'))
   const [plan, setPlan] = useState<Plan>()
@@ -93,6 +103,7 @@ export function StartSheet(props: { ask?: string | undefined; config: Config | u
   }, [])
   const ideas = (list.data ? open(list.data.swarms) : problems).slice(0, Limits.WebNew.free)
   const input: Input = {
+    crew,
     goal: drafted.goal.trim(),
     steering: 'team',
     title: drafted.title.trim(),
@@ -146,49 +157,96 @@ export function StartSheet(props: { ask?: string | undefined; config: Config | u
             ))}
           </div>
         )}
-        {plan && (
-          <div className="start-free">
+        <div aria-label="Who works it" className="start-crew" role="group">
+          <span>Who works it</span>
+          <div className="start-crew-chips">
+            {crews.map(([value, label]) => (
+              <button aria-pressed={crew === value} className="chip" disabled={busy || starting} key={value} onClick={() => setCrew(value)} type="button">
+                {label}
+              </button>
+            ))}
+          </div>
+          <small>
+            {crew === 'connected'
+              ? 'No money and no plan: people connect their own coding agents, which take Board items and work them on their own machines.'
+              : crew === 'hosted'
+                ? "Hosted agents run on the swarm's money or your plan."
+                : "Hosted agents run on the swarm's money or your plan, and anyone on the team can also connect their own coding agent."}
+          </small>
+        </div>
+        {crew === 'connected' ? (
+          <div className="start-own">
             <button
-              className="btn btn-high start-free-btn"
-              disabled={busy || locked || freeing}
+              className="btn btn-high start-own-go"
+              disabled={locked || starting}
               onClick={() => {
-                setFreeing(true)
-                void target().then(landing(props.name), (error: unknown) => {
-                  setFreeing(false)
-                  setFreeError(error instanceof Error ? error.message : 'Not started.')
-                })
+                setStarting(true)
+                setFailed(undefined)
+                named(input).then(
+                  (swarm) => navigate(`${swarm.nickname ? `/${swarm.nickname}` : `/s/${encodeURIComponent(swarm.id)}`}?connect`, { replace: true }),
+                  (error: unknown) => {
+                    setStarting(false)
+                    setFailed(message(error))
+                  },
+                )
               }}
               type="button"
             >
-              {freeing ? 'Starting…' : `Start free on my ${planNames[plan]}`}
+              {starting ? 'Starting…' : 'Start it'}
             </button>
-            <p className="start-free-note">
-              Its model calls run on your subscription and anyone can lend theirs. Repos and machines need money: fund it later from the room.
-            </p>
-            {freeError && (
-              <p className="start-free-error" role="alert">
-                {freeError}
+            {failed && (
+              <p className="start-own-error" role="alert">
+                {failed}
               </p>
             )}
           </div>
+        ) : (
+          <>
+            {plan && (
+              <div className="start-free">
+                <button
+                  className="btn btn-high start-free-btn"
+                  disabled={busy || locked || freeing}
+                  onClick={() => {
+                    setFreeing(true)
+                    void target().then(landing(props.name), (error: unknown) => {
+                      setFreeing(false)
+                      setFreeError(error instanceof Error ? error.message : 'Not started.')
+                    })
+                  }}
+                  type="button"
+                >
+                  {freeing ? 'Starting…' : `Start free on my ${planNames[plan]}`}
+                </button>
+                <p className="start-free-note">
+                  Its model calls run on your subscription and anyone can lend theirs. Repos and machines need money: fund it later from the room.
+                </p>
+                {freeError && (
+                  <p className="start-free-error" role="alert">
+                    {freeError}
+                  </p>
+                )}
+              </div>
+            )}
+            <ConnectRow />
+            <Fuel
+              config={props.config}
+              creates
+              first
+              least="1"
+              locked={locked}
+              note={note}
+              onDone={() => undefined}
+              onNote={setNote}
+              onSent={landing(props.name)}
+              prefill={prefill}
+              slot="start"
+              steers={false}
+              target={target}
+              wants={question.trim() ? 'Say a little more' : 'Say what you want solved'}
+            />
+          </>
         )}
-        <ConnectRow />
-        <Fuel
-          config={props.config}
-          creates
-          first
-          least="1"
-          locked={locked}
-          note={note}
-          onDone={() => undefined}
-          onNote={setNote}
-          onSent={landing(props.name)}
-          prefill={prefill}
-          slot="start"
-          steers={false}
-          target={target}
-          wants={question.trim() ? 'Say a little more' : 'Say what you want solved'}
-        />
       </div>
     </div>
   )

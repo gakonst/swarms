@@ -48,3 +48,11 @@ export function place(asked: URL) {
   const legacy = at === '' && under(asked.pathname, base)
   return { path: strip(asked.pathname, legacy ? base : at), stray: legacy || !under(asked.pathname, at) }
 }
+
+export function join(swarm: string) {
+  return '/v1/swarms/' + encodeURIComponent(swarm) + '/join.txt'
+}
+
+export function paste(origin: string, swarm: string) {
+  return 'Read ' + origin + join(swarm) + " and follow it to work this swarm's Board with your own agent."
+}

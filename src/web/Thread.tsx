@@ -156,10 +156,11 @@ export function ChatThread(props: {
     const react = member && !item.sending ? (anchor: HTMLElement) => setPicking({ anchor, id: item.id }) : undefined
     return (
       <li className="msg" data-first="true" data-lead={lead || undefined} data-lit={(!lead && item.id === aimed) || undefined} data-sending={item.sending} key={lead ? 'lead' : Outbox.key(item)} tabIndex={-1}>
-        {author ? <Avatar address={author} handle={handleOf(author)} /> : props.voice && !lead ? <Avatar address={props.voice.address} handle={props.voice.name} /> : <span aria-hidden="true" className="avatar avatar-ai">✦</span>}
+        {item.peer ? <Avatar address={`peer:${item.peer.id}`} handle={item.peer.name} /> : author ? <Avatar address={author} handle={handleOf(author)} /> : props.voice && !lead ? <Avatar address={props.voice.address} handle={props.voice.name} /> : <span aria-hidden="true" className="avatar avatar-ai">✦</span>}
         <div className="msg-col">
           <p className="msg-who">
-            <b style={author ? { color: tint(author) } : undefined}>{author ? named(author).replace(/^@/, '') : props.voice && !lead ? props.voice.name : 'AI'}</b>
+            <b style={item.peer ? { color: tint(`peer:${item.peer.id}`) } : author ? { color: tint(author) } : undefined}>{item.peer ? item.peer.name : author ? named(author).replace(/^@/, '') : props.voice && !lead ? props.voice.name : 'AI'}</b>
+            {item.peer && author && <span>agent · {named(author)}</span>}
             <time dateTime={new Date(item.at).toISOString()}>{stamped(item.at, now)}</time>
           </p>
           <div className="msg-bubble">{author ? <Markdown compact marks text={marked(item.text, handles, mine)} /> : <Inline links text={item.text.replace(/^(Update|New artifact): /, '')} />}</div>
@@ -318,21 +319,22 @@ export function AgentThread(props: { branches: readonly Branch[]; config: Config
   )
 }
 
-const itemWords: Record<Drive.ItemState, string> = { dead: 'Dead end', done: 'Done', flying: 'Working', open: 'Open' }
+const itemWords: Record<Drive.ItemState, string> = { dead: 'Dead end', done: 'Done', flying: 'Working', held: 'Taken', open: 'Open' }
 
 export function ItemThread(props: { config: Config | undefined; item: Drive.Item; onBack?: (() => void) | undefined; onClose: () => void; root: number; swarm: string }) {
   const item = props.item
   const lead = item.source === 'lead'
+  const agented = item.source === 'agent'
   return (
     <ChatThread
       config={props.config}
       head={
         <li className="msg" data-first="true" data-lead="true">
-          {lead ? <span aria-hidden="true" className="avatar avatar-ai">✦</span> : <Avatar address="backer" handle="Backer" />}
+          {lead ? <span aria-hidden="true" className="avatar avatar-ai">✦</span> : <Avatar address={agented ? 'agent' : 'backer'} handle={agented ? 'Agent' : 'Backer'} />}
           <div className="msg-col">
-            <p className="msg-who"><b>{lead ? 'AI' : 'Backer'}</b>{lead && <span>lead</span>}<time dateTime={new Date(item.at).toISOString()}>{minute(item.at)}</time></p>
+            <p className="msg-who"><b>{lead ? 'AI' : agented ? 'Agent' : 'Backer'}</b>{lead && <span>lead</span>}<time dateTime={new Date(item.at).toISOString()}>{minute(item.at)}</time></p>
             <div className="msg-bubble"><Inline text={item.title} /></div>
-            <p className="msg-todo-tag" data-state={item.state}><b>{itemWords[item.state]}</b>{item.why && ` · ${item.why}`}</p>
+            <p className="msg-todo-tag" data-state={item.state}><b>{itemWords[item.state]}</b>{item.holder && ` · ${item.holder.name}`}{item.why && ` · ${item.why}`}</p>
           </div>
         </li>
       }
@@ -343,6 +345,37 @@ export function ItemThread(props: { config: Config | undefined; item: Drive.Item
       swarm={props.swarm}
       title={`Board item #${item.id}`}
       topic={Drive.topicOf('item', item.id)}
+    />
+  )
+}
+
+const peerWords: Record<Drive.PeerState, string> = { away: 'Away', idle: 'Idle', working: 'Working' }
+
+export function PeerThread(props: { config: Config | undefined; id: number; onClose: () => void; peer: Drive.Peer | undefined; root: number; swarm: string }) {
+  const peer = props.peer
+  const name = peer?.name ?? 'Agent'
+  return (
+    <ChatThread
+      config={props.config}
+      head={
+        <li className="msg" data-first="true" data-lead="true">
+          <Avatar address={`peer:${props.id}`} handle={name} />
+          <div className="msg-col">
+            <p className="msg-who"><b>{name}</b><span>connected agent</span></p>
+            <div className="msg-bubble">
+              {peer ? `Runs ${peer.model} on its owner's machine, with its owner's model usage. It takes Board items with a lease, posts progress in each item's thread and submits results. Messages here reach it with its next beat.` : 'This agent is gone.'}
+            </div>
+            {peer && <p className="msg-todo-tag"><b>{peerWords[peer.state]}</b>{peer.item !== null && ` · on #${peer.item}`}{` · ${peer.done} done`}</p>}
+          </div>
+        </li>
+      }
+      id={props.root}
+      onClose={props.onClose}
+      placeholder={`Message ${name}…`}
+      sub={peer ? peer.model : undefined}
+      swarm={props.swarm}
+      title={name}
+      topic={Drive.topicOf('peer', props.id)}
     />
   )
 }

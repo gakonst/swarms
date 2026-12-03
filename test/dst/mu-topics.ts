@@ -39,7 +39,7 @@ type Cursor = { one: () => Record<string, unknown>; toArray: () => Record<string
 function host(Drive: typeof DriveModule, Chat: typeof ChatModule) {
   const db = new DatabaseSync(':memory:')
   db.exec(
-    "CREATE TABLE chat (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, author TEXT, text TEXT NOT NULL, mentions TEXT NOT NULL DEFAULT '[]', steer TEXT, artifact TEXT, parent INTEGER, node TEXT)",
+    "CREATE TABLE chat (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, author TEXT, text TEXT NOT NULL, mentions TEXT NOT NULL DEFAULT '[]', steer TEXT, artifact TEXT, parent INTEGER, node TEXT, peer TEXT)",
   )
   for (const statement of [...Chat.schema, ...Chat.indexes, ...Drive.schema, ...Drive.indexes]) db.exec(statement)
   const kept = new Map<string, unknown>()

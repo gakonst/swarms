@@ -33,6 +33,7 @@ import * as About from './About.ts'
 import * as Artifacts from './Artifacts.ts'
 import * as Chain from './Chain.ts'
 import * as Drive from './Drive.ts'
+import * as Peers from './Peers.ts'
 import * as Gateway from './Gateway.ts'
 import * as Hands from './Hands.ts'
 import * as Archive from './machines/Archive.ts'
@@ -226,6 +227,7 @@ const columns = [
   ['chat', 'artifact', 'ALTER TABLE chat ADD COLUMN artifact TEXT'],
   ['steered', 'weight', 'ALTER TABLE steered ADD COLUMN weight TEXT'],
   ...Chat.columns,
+  ...Drive.columns,
 ] as const
 
 const indexes = [
@@ -1038,6 +1040,7 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     if (!topic || found.state === 'unboarded') return null
     const root = found.board.root
     if (topic.kind === 'item') return this.ctx.storage.sql.exec('SELECT 1 FROM board_items WHERE id = ?', topic.id).toArray().length ? { root, topic } : null
+    if (topic.kind === 'peer') return Drive.voice(this, topic.id) ? { root, topic } : null
     const agent = this.agent()?.id
     if (!agent) return null
     const listed = await this.subagents(swarm)
@@ -1079,6 +1082,10 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     this.kv.put('id', input.swarm)
     const node = Topics.topicOf(found.topic.kind, found.topic.id)
     const said = Chat.speak(this, input.author, redact(input.text), input.mentions, null, null, { node, parent: found.root })
+    if (found.topic.kind === 'peer') {
+      this.changed('detail')
+      return said
+    }
     if (found.topic.kind === 'agent') {
       this.ctx.waitUntil(this.converse(input, said, found.topic.id, found.root))
       return said
@@ -1093,6 +1100,50 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
         steer: true,
       })
     return said
+  }
+
+  crewed<T>(swarm: string, work: () => T): T {
+    this.marked += 1
+    this.kv.put('id', swarm)
+    const done = work()
+    this.changed('detail')
+    return done
+  }
+
+  peerCrew(swarm: string, crew: Topics.Crew) {
+    return this.crewed(swarm, () => Peers.crew(this, crew))
+  }
+
+  peerList(swarm: string) {
+    return this.crewed(swarm, () => ({ crew: Drive.crew(this), peers: Peers.list(this, Date.now()) }))
+  }
+
+  peerConnect(swarm: string, input: { model: string; name: string; owner: string }) {
+    return this.crewed(swarm, () => Peers.connect(this, input, Date.now()))
+  }
+
+  peerNext(swarm: string, input: { agent: number; owner: string }) {
+    return this.crewed(swarm, () => Peers.next(this, input, Date.now()))
+  }
+
+  peerBeat(swarm: string, input: Peers.Lease) {
+    return this.crewed(swarm, () => Peers.beat(this, input, Date.now()))
+  }
+
+  peerSay(swarm: string, input: Peers.Lease & { text: string }) {
+    return this.crewed(swarm, () => Peers.speak(this, input, Date.now()))
+  }
+
+  peerSubmit(swarm: string, input: Peers.Lease & { next: string[]; result: string }) {
+    return this.crewed(swarm, () => Peers.submit(this, input, Date.now()))
+  }
+
+  peerRelease(swarm: string, input: Peers.Lease & { note: string; reason: Peers.Reason }) {
+    return this.crewed(swarm, () => Peers.release(this, input, Date.now()))
+  }
+
+  peerPropose(swarm: string, input: { agent: number; owner: string; titles: string[] }) {
+    return this.crewed(swarm, () => Peers.propose(this, input, Date.now()))
   }
 
   async converse(input: Spoken, said: Said, branch: number, root: number) {

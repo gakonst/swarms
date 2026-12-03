@@ -99,6 +99,9 @@ import * as Sessions from './Sessions.ts'
 import * as Timing from './Timing.ts'
 import * as Store from './Store.ts'
 import * as Team from './Team.ts'
+import * as Join from './Join.ts'
+import * as Site from '../shared/Site.ts'
+import * as Peers from './Peers.ts'
 import type { Contributed as Told, Stamp, Swarm, View } from './Swarm.ts'
 import * as Words from './Words.ts'
 import * as Fleet from '../shared/Fleet.ts'
@@ -209,7 +212,55 @@ function seconds(fallback: number, description: string) {
   return z.coerce.number().int().min(0).max(maxWait).default(fallback).describe(description)
 }
 
+const peerId = z.coerce.number().int().min(1).max(Number.MAX_SAFE_INTEGER).describe('The connected agent id that POST /v1/swarms/:id/agents answered.')
+
+const itemId = z.coerce.number().int().min(1).max(Number.MAX_SAFE_INTEGER).describe('The Board item id.')
+
+const lease = z
+  .string()
+  .regex(new RegExp('^[0-9a-f]{' + Limits.Peers.leaseBytes * 2 + '}$'), 'The lease is the one next answered.')
+  .describe('The lease next answered with the item. A lease that ran out, was handed back or was finished is refused with 409 lease_lost.')
+
+const crewWords =
+  "Who works the swarm's Board. both (the default): hosted agents run on the swarm's money or its creator's plan, and people may also connect their own agents (Claude Code, Codex, Cursor or any agent with a shell) that take Board items and work them on their own machines. hosted: hosted agents only. connected: connected agents only, so the swarm never needs money or a plan."
+
 export const schema = {
+  agents: z.object({ swarm: id }),
+  agentConnect: z.object({
+    model: z.string().trim().min(1).max(Limits.Peers.modelChars).default('unknown').describe('The model the agent runs, with its version, such as claude-opus-5-5; unknown when it cannot tell. Shown in the room, never checked.'),
+    name: z
+      .string()
+      .trim()
+      .min(1)
+      .max(Limits.Peers.nameChars)
+      .regex(/^[\p{L}\p{N}][\p{L}\p{N} ._-]*$/u, 'A name is letters, digits, spaces, dots, dashes and underscores.')
+      .describe("A short name for the agent, such as ada-laptop. The same account connecting the same name again gets the same agent back."),
+    swarm: id,
+  }),
+  agentNext: z.object({ agent: peerId, swarm: id }),
+  agentProgress: z.object({ agent: peerId, item: itemId, lease, swarm: id, text: z.string().trim().min(1).max(Limits.Peers.textChars).optional().describe("A progress note for the item's thread; leave it out for a plain beat that only renews the lease.") }),
+  agentSubmit: z.object({
+    agent: peerId,
+    item: itemId,
+    lease,
+    next: z.array(z.string().trim().min(1).max(Limits.Drive.titleChars)).max(Limits.Peers.proposalsMost).default([]).describe('Follow-up items the result calls for, one line each; titles the Board already holds are skipped.'),
+    result: z.string().trim().min(1).max(Limits.Peers.resultChars).describe("The result: what was done and found, with numbers and links. Its first line becomes the item's outcome on the Board, and the whole of it goes in the item's thread."),
+    swarm: id,
+  }),
+  agentRelease: z.object({
+    agent: peerId,
+    item: itemId,
+    lease,
+    note: z.string().trim().max(Limits.Peers.textChars).default('').describe('Why, in a line or two, for whoever takes it next.'),
+    reason: z.enum(Peers.reasons).describe('Why the item goes back: stuck, out_of_time, too_big (it needs splitting), seems_wrong (the item looks mistaken) or other.'),
+    swarm: id,
+  }),
+  agentPropose: z.object({
+    agent: peerId,
+    swarm: id,
+    titles: z.array(z.string().trim().min(1).max(Limits.Drive.titleChars)).min(1).max(Limits.Peers.proposalsMost).describe('New Board items, one line each; titles the Board already holds are skipped.'),
+  }),
+  crew: z.object({ crew: z.enum(Topics.crews).describe(crewWords), swarm: id }),
   contribution: z.object({
     hash: z
       .string()
@@ -279,6 +330,7 @@ export const schema = {
       .default([])
       .describe('tree only: nodes to post under the root at creation; parent and needs name other seed keys, or root.'),
     reviewed: z.boolean().default(false).describe("tree only: whether a person has read the seed's Lean statements; false shows each as under review until an admin signs it off."),
+    crew: z.enum(Topics.crews).default('both').describe('Agent swarms only. ' + crewWords),
   }),
   seat: z.object({
     budget: allowance.optional(),
@@ -697,6 +749,7 @@ export async function create(env: Cloudflare.Env, input: Input<'create'>, creato
     const planted = await plant(env, row, parsed.value, setup)
     if (!planted.ok) return planted
   }
+  if (!tree && parsed.value.crew !== 'both') await stub(env, row.id).peerCrew(row.id, parsed.value.crew).catch(updating)
   await logged(Search.swarm(env, swarm))
   return Problem.ok(Store.summary(row))
 }
@@ -2411,3 +2464,124 @@ async function plant(env: Cloudflare.Env, row: Store.Row, request: z.output<type
   return Problem.ok(null)
 }
 
+const refusals: Record<Peers.Refusal, { code: Problem.Code; status: Problem.Status }> = {
+  closed: { code: 'closed', status: Limits.Http.forbidden },
+  forbidden: { code: 'access_denied', status: Limits.Http.forbidden },
+  full: { code: 'conflict', status: Limits.Http.conflict },
+  lost: { code: 'lease_lost', status: Limits.Http.conflict },
+  missing: { code: 'not_found', status: Limits.Http.missing },
+  unboarded: { code: 'conflict', status: Limits.Http.conflict },
+}
+
+function leased<T>(answer: Peers.Answer<T> | undefined): Problem.Result<T> {
+  if (answer === undefined) return Problem.fail(Limits.Http.unavailable, 'unavailable', 'This swarm is updating; try again in a minute.')
+  if (answer.ok) return Problem.ok(answer.value)
+  const { code, status } = refusals[answer.refusal]
+  return Problem.fail(status, code, answer.detail)
+}
+
+async function crewed(env: Cloudflare.Env, swarm: string, address?: Address): Promise<Problem.Result<Store.Row>> {
+  if (!address) return Problem.fail(Limits.Http.unauthorized, 'unauthorized', 'Sign in with Tempo ID: POST /v1/auth/device, have your owner approve the code on the page it names, then send the token as the bearer token.')
+  const [row, account] = await Promise.all([Store.find(env, swarm), Store.account(env, address)])
+  if (!row) return missing()
+  if (row.archived_at) return Problem.fail(Limits.Http.gone, 'gone', 'This swarm is archived and read-only.')
+  if (row.form === 'tree') return Problem.fail(Limits.Http.conflict, 'conflict', 'Tree swarms have no Board, so they take no connected agents.')
+  if (!account.name) return unnamed()
+  if (row.steering !== 'team') return Problem.ok(row)
+  const seat = await Team.steerer(env, row, address)
+  if (!seat.ok) return seat
+  if (!seat.value) return Problem.fail(Limits.Http.forbidden, 'not_member', "Only this swarm's team connects agents to it. Its admins add who may: ask one of them in the room.")
+  return Problem.ok(row)
+}
+
+export async function join(env: Cloudflare.Env, input: Input<'agents'>, origin: string): Promise<Problem.Result<string>> {
+  const parsed = parse(schema.agents, input)
+  if (!parsed.ok) return parsed
+  const row = await Store.find(env, parsed.value.swarm)
+  if (!row) return missing()
+  if (row.form === 'tree') return Problem.fail(Limits.Http.conflict, 'conflict', 'Tree swarms have no Board, so they take no connected agents.')
+  return Problem.ok(Join.text({ origin, row }))
+}
+
+export async function agents(env: Cloudflare.Env, input: Input<'agents'>): Promise<Problem.Result<{ agents: Topics.Peer[]; crew: Topics.Crew }>> {
+  const parsed = parse(schema.agents, input)
+  if (!parsed.ok) return parsed
+  const row = await Store.find(env, parsed.value.swarm)
+  if (!row) return missing()
+  const listed = await stub(env, row.id).peerList(row.id).catch(updating)
+  if (!listed) return Problem.fail(Limits.Http.unavailable, 'unavailable', 'This swarm is updating; try again in a minute.')
+  return Problem.ok({ agents: listed.peers, crew: listed.crew })
+}
+
+export async function agentConnect(env: Cloudflare.Env, input: Input<'agentConnect'>, address?: Address): Promise<Problem.Result<{ agent: Topics.Peer; join: string }>> {
+  const parsed = parse(schema.agentConnect, input)
+  if (!parsed.ok) return parsed
+  const row = await crewed(env, parsed.value.swarm, address)
+  if (!row.ok) return row
+  const owner = address as Address
+  const made = leased(await stub(env, row.value.id).peerConnect(row.value.id, { model: parsed.value.model, name: parsed.value.name, owner }).catch(updating))
+  return made.ok ? Problem.ok({ agent: made.value, join: Site.home(env) + Site.join(row.value.id) }) : made
+}
+
+export async function agentNext(env: Cloudflare.Env, input: Input<'agentNext'>, address?: Address): Promise<Problem.Result<Peers.Taken & { goal: string }>> {
+  const parsed = parse(schema.agentNext, input)
+  if (!parsed.ok) return parsed
+  const row = await crewed(env, parsed.value.swarm, address)
+  if (!row.ok) return row
+  const taken = leased(await stub(env, row.value.id).peerNext(row.value.id, { agent: parsed.value.agent, owner: address as Address }).catch(updating))
+  return taken.ok ? Problem.ok({ ...taken.value, goal: row.value.goal }) : taken
+}
+
+export async function agentProgress(env: Cloudflare.Env, input: Input<'agentProgress'>, address?: Address): Promise<Problem.Result<Peers.Beat>> {
+  const parsed = parse(schema.agentProgress, input)
+  if (!parsed.ok) return parsed
+  const row = await crewed(env, parsed.value.swarm, address)
+  if (!row.ok) return row
+  const { agent, item, lease, text } = parsed.value
+  const held = { agent, item, lease, owner: address as Address }
+  const room = stub(env, row.value.id)
+  if (text === undefined) return leased(await room.peerBeat(row.value.id, held).catch(updating))
+  const spoke = leased(await room.peerSay(row.value.id, { ...held, text }).catch(updating))
+  return spoke.ok ? Problem.ok({ inbox: spoke.value.inbox, until: spoke.value.until }) : spoke
+}
+
+export async function agentSubmit(env: Cloudflare.Env, input: Input<'agentSubmit'>, address?: Address): Promise<Problem.Result<Peers.Submitted>> {
+  const parsed = parse(schema.agentSubmit, input)
+  if (!parsed.ok) return parsed
+  const row = await crewed(env, parsed.value.swarm, address)
+  if (!row.ok) return row
+  const { agent, item, lease, next, result } = parsed.value
+  return leased(await stub(env, row.value.id).peerSubmit(row.value.id, { agent, item, lease, next, owner: address as Address, result }).catch(updating))
+}
+
+export async function agentRelease(env: Cloudflare.Env, input: Input<'agentRelease'>, address?: Address): Promise<Problem.Result<{ item: number }>> {
+  const parsed = parse(schema.agentRelease, input)
+  if (!parsed.ok) return parsed
+  const row = await crewed(env, parsed.value.swarm, address)
+  if (!row.ok) return row
+  const { agent, item, lease, note, reason } = parsed.value
+  return leased(await stub(env, row.value.id).peerRelease(row.value.id, { agent, item, lease, note, owner: address as Address, reason }).catch(updating))
+}
+
+export async function agentPropose(env: Cloudflare.Env, input: Input<'agentPropose'>, address?: Address): Promise<Problem.Result<Peers.Proposed>> {
+  const parsed = parse(schema.agentPropose, input)
+  if (!parsed.ok) return parsed
+  const row = await crewed(env, parsed.value.swarm, address)
+  if (!row.ok) return row
+  return leased(await stub(env, row.value.id).peerPropose(row.value.id, { agent: parsed.value.agent, owner: address as Address, titles: parsed.value.titles }).catch(updating))
+}
+
+export async function crew(env: Cloudflare.Env, input: Input<'crew'>, address?: Address, operated = false): Promise<Problem.Result<{ crew: Topics.Crew; swarm: string }>> {
+  const parsed = parse(schema.crew, input)
+  if (!parsed.ok) return parsed
+  const row = await Store.find(env, parsed.value.swarm)
+  if (!row) return missing()
+  if (row.archived_at) return Problem.fail(Limits.Http.gone, 'gone', 'This swarm is archived and read-only.')
+  if (row.form === 'tree') return Problem.fail(Limits.Http.conflict, 'conflict', 'Tree swarms have no Board, so they take no connected agents.')
+  const allowed = await owned(env, row, address, operated, "Only the swarm's admins and the operator choose who works it.")
+  if (!allowed.ok) return allowed
+  const set = await stub(env, row.id).peerCrew(row.id, parsed.value.crew).catch(updating)
+  if (set === undefined) return Problem.fail(Limits.Http.unavailable, 'unavailable', 'This swarm is updating; try again in a minute.')
+  if (Topics.hosts(set)) await stub(env, row.id).hosted(row.id, true)
+  return Problem.ok({ crew: set, swarm: row.id })
+}

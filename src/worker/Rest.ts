@@ -360,4 +360,47 @@ app.get('/v1/me/swarms/:id', async (c) => Problem.respond(await Operations.stand
 
 app.post('/v1/hooks/github', async (c) => Problem.respond(await Operations.verified(c.env, c.req.raw)))
 
+app.get('/v1/swarms/:id/join.txt', async (c) => {
+  const found = await Operations.join(c.env, { swarm: c.req.param('id') }, Site.url(c.env, c.req.url))
+  return found.ok ? new Response(found.value, { headers: { 'cache-control': 'public, max-age=60', 'content-type': 'text/plain; charset=utf-8' } }) : Problem.json(found)
+})
+
+app.get('/v1/swarms/:id/agents', async (c) => Problem.respond(await Operations.agents(c.env, { swarm: c.req.param('id') })))
+
+app.post('/v1/swarms/:id/agents', async (c) =>
+  Problem.respond(await Operations.agentConnect(c.env, { ...(await body(c.req.raw)), swarm: c.req.param('id') }, await Sessions.who(c.env, c.req.raw)), Limits.Http.created),
+)
+
+app.post('/v1/swarms/:id/agents/:agent/next', async (c) =>
+  Problem.respond(await Operations.agentNext(c.env, { agent: c.req.param('agent'), swarm: c.req.param('id') }, await Sessions.who(c.env, c.req.raw))),
+)
+
+app.post('/v1/swarms/:id/agents/:agent/items', async (c) =>
+  Problem.respond(await Operations.agentPropose(c.env, { ...(await body(c.req.raw)), agent: c.req.param('agent'), swarm: c.req.param('id') }, await Sessions.who(c.env, c.req.raw)), Limits.Http.created),
+)
+
+app.post('/v1/swarms/:id/agents/:agent/items/:item/progress', async (c) =>
+  Problem.respond(
+    await Operations.agentProgress(c.env, { ...(await body(c.req.raw)), agent: c.req.param('agent'), item: c.req.param('item'), swarm: c.req.param('id') }, await Sessions.who(c.env, c.req.raw)),
+  ),
+)
+
+app.post('/v1/swarms/:id/agents/:agent/items/:item/submit', async (c) =>
+  Problem.respond(
+    await Operations.agentSubmit(c.env, { ...(await body(c.req.raw)), agent: c.req.param('agent'), item: c.req.param('item'), swarm: c.req.param('id') }, await Sessions.who(c.env, c.req.raw)),
+  ),
+)
+
+app.post('/v1/swarms/:id/agents/:agent/items/:item/release', async (c) =>
+  Problem.respond(
+    await Operations.agentRelease(c.env, { ...(await body(c.req.raw)), agent: c.req.param('agent'), item: c.req.param('item'), swarm: c.req.param('id') }, await Sessions.who(c.env, c.req.raw)),
+  ),
+)
+
+app.put('/v1/swarms/:id/crew', async (c) =>
+  Problem.respond(
+    await Operations.crew(c.env, { ...(await body(c.req.raw)), swarm: c.req.param('id') }, await Sessions.who(c.env, c.req.raw), await Operations.keyed(c.env, c.req.header('authorization')?.replace(/^Bearer\s+/i, ''))),
+  ),
+)
+
 app.all('/v1/*', () => Problem.json({ code: 'not_found', detail: 'No such route. See /openapi.json.', status: Limits.Http.missing }))

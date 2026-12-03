@@ -349,6 +349,7 @@ export type Said = {
   mentions: `0x${string}`[]
   node?: string
   parent?: number
+  peer?: { id: number; name: string }
   reactions?: Reaction[]
   replies?: Replies
   steer: Steer | null

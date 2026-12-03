@@ -9,13 +9,14 @@ export const schema = ['CREATE TABLE IF NOT EXISTS chat_reactions (message INTEG
 export const columns = [
   ['chat', 'parent', 'ALTER TABLE chat ADD COLUMN parent INTEGER'],
   ['chat', 'node', 'ALTER TABLE chat ADD COLUMN node TEXT'],
+  ['chat', 'peer', 'ALTER TABLE chat ADD COLUMN peer TEXT'],
 ] as const
 
 export const indexes = ['CREATE INDEX IF NOT EXISTS chat_top ON chat (id) WHERE parent IS NULL', 'CREATE INDEX IF NOT EXISTS chat_thread ON chat (parent, id) WHERE parent IS NOT NULL', 'CREATE INDEX IF NOT EXISTS chat_node ON chat (node) WHERE node IS NOT NULL']
 
-const selected = 'SELECT id, at, author, text, mentions, steer, artifact, parent, node FROM chat'
+const selected = 'SELECT id, at, author, text, mentions, steer, artifact, parent, node, peer FROM chat'
 
-export type Place = { node?: string; parent?: number }
+export type Place = { node?: string; parent?: number; peer?: { id: number; name: string } }
 
 function said(row: Record<string, SqlStorageValue>): Said {
   const message: Said = {
@@ -29,6 +30,7 @@ function said(row: Record<string, SqlStorageValue>): Said {
   }
   if (row['node'] !== null && row['node'] !== undefined) message.node = String(row['node'])
   if (row['parent'] !== null && row['parent'] !== undefined) message.parent = Number(row['parent'])
+  if (row['peer'] !== null && row['peer'] !== undefined) message.peer = JSON.parse(String(row['peer'])) as { id: number; name: string }
   return message
 }
 
@@ -59,7 +61,7 @@ export function speak(self: Swarm, author: Address | null, text: string, mention
   const at = Date.now()
   const row = self.ctx.storage.sql
     .exec<{ id: number }>(
-      'INSERT INTO chat (at, author, text, mentions, steer, artifact, parent, node) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id',
+      'INSERT INTO chat (at, author, text, mentions, steer, artifact, parent, node, peer) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id',
       at,
       author,
       text,
@@ -68,9 +70,10 @@ export function speak(self: Swarm, author: Address | null, text: string, mention
       artifact ? JSON.stringify(artifact) : null,
       place.parent ?? null,
       place.node ?? null,
+      place.peer ? JSON.stringify(place.peer) : null,
     )
     .one()
-  const message: Said = { artifact, at, author, id: Number(row.id), mentions, steer, text, ...(place.node !== undefined ? { node: place.node } : {}), ...(place.parent !== undefined ? { parent: place.parent } : {}) }
+  const message: Said = { artifact, at, author, id: Number(row.id), mentions, steer, text, ...(place.node !== undefined ? { node: place.node } : {}), ...(place.parent !== undefined ? { parent: place.parent } : {}), ...(place.peer ? { peer: place.peer } : {}) }
   self.touch()
   broadcast(self, { message, type: 'said' })
   if (place.parent !== undefined) {

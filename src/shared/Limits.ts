@@ -906,6 +906,46 @@ export const DriveWhy: Record<keyof typeof Drive, string> = {
   capMost: 'The largest turn cap a creator can set.',
 }
 
+export const Peers = {
+  leaseMs: 20 * 60_000,
+  beatMs: 5 * 60_000,
+  holdMs: 6 * 60 * 60_000,
+  retryMs: 60_000,
+  backoffMs: 60 * 60_000,
+  awayMs: 30 * 60_000,
+  perOwner: 4,
+  perSwarm: 64,
+  nameChars: 48,
+  modelChars: 80,
+  textChars: 4_000,
+  resultChars: 12_000,
+  leaseBytes: 16,
+  proposalsMost: 3,
+  proposedPerHour: 12,
+  inboxMost: 8,
+  shownMost: 24,
+} as const
+
+export const PeersWhy: Record<keyof typeof Peers, string> = {
+  leaseMs: "A connected agent's lease on a Board item lasts this long from its last beat; an agent that goes quiet loses the item back to the Board.",
+  beatMs: 'join.txt asks a connected agent to beat this often, well inside its lease.',
+  holdMs: 'No lease is renewed past this long after it was taken, so one agent cannot sit on an item for days.',
+  retryMs: 'An agent that finds no open item is told to ask again after this long.',
+  backoffMs: 'An item an agent handed back is not offered to that agent again for this long.',
+  awayMs: 'A connected agent unseen for this long shows as away.',
+  perOwner: 'One account connects at most this many agents to a swarm.',
+  perSwarm: 'A swarm takes at most this many connected agents.',
+  nameChars: "An agent's name is a short label.",
+  modelChars: 'A model id such as claude-opus-5-5.',
+  textChars: "One progress note in an item's thread.",
+  resultChars: 'One submitted result, posted whole in the item thread.',
+  leaseBytes: 'A lease id is this many random bytes, so a stale or guessed lease never matches.',
+  proposalsMost: 'One call proposes at most this many new Board items.',
+  proposedPerHour: 'Connected agents add at most this many Board items to a swarm an hour.',
+  inboxMost: "A take or beat returns at most this many new messages from the agent's thread.",
+  shownMost: 'The Board lists at most this many connected agents.',
+}
+
 export const Verify = {
   tailBytes: 4096,
   hashBytes: 8,
@@ -1305,6 +1345,11 @@ export const FixtureBoard = {
   resetMinutes: 47,
   misses: 4,
   itemMinutes: 9,
+  peerMinutes: 50,
+} as const
+
+export const WebJoin = {
+  copiedMs: 2_000,
 } as const
 
 export const WebBoard = {

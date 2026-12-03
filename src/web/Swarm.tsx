@@ -24,8 +24,9 @@ import * as Pay from './pay.ts'
 import { Reins, steerer, useRoster } from './Steering.tsx'
 import { at, Explainer, Head, type Tab } from './Strip.tsx'
 import { back, Link, navigate, useBase, useQuery, useThread } from './router.tsx'
-import { AgentThread, ChatThread, ItemThread } from './Thread.tsx'
-import type * as Drive from '../shared/Drive.ts'
+import { AgentThread, ChatThread, ItemThread, PeerThread } from './Thread.tsx'
+import * as Drive from '../shared/Drive.ts'
+import { JoinSheet } from './Join.tsx'
 import { state, Traces } from './Traces.tsx'
 import * as Wire from './wire.ts'
 import { Edit } from './Edit.tsx'
@@ -67,6 +68,8 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
   const [traced, setTraced] = useState(false)
   const [agent, setAgent] = useState<number>()
   const [item, setItem] = useState<Drive.Item>()
+  const [peer, setPeer] = useState<number>()
+  const [joining, setJoining] = useState(() => here().searchParams.has('connect'))
   const [members, setMembers] = useState<readonly Member[]>(() => seeded<RoomState>(`room:${id}`)?.members ?? [])
   const wallet = useWallet()
   const [replying, setReplying, unthread] = useThread()
@@ -117,6 +120,8 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
   const swarm: Detail = detail.data
   const archived = !!swarm.archivedAt
   const board = swarm.board
+  const welcomes = !!board && !archived && Drive.welcomes(board.crew ?? 'both')
+  const hosted = Drive.hosts(board?.crew ?? 'both')
   const stood = Status.standing(swarm)
   const running = stood.word === 'Working' || stood.word === 'Stuck'
   const out = !archived && Status.broke(swarm)
@@ -139,8 +144,9 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
 
   return (
     <article className="swarm" data-view={view}>
-      <Head onBack={archived ? undefined : (anchor) => steer('', anchor)} onReply={board ? () => setReplying(board.root) : undefined} swarm={swarm}>
+      <Head onBack={archived || !hosted ? undefined : (anchor) => steer('', anchor)} onReply={board ? () => setReplying(board.root) : undefined} swarm={swarm}>
         <button className="head-item" onClick={() => show('about')} role="menuitem" type="button">About</button>
+        {welcomes && <button className="head-item" onClick={() => setJoining(true)} role="menuitem" type="button">Connect your agent</button>}
         <button className="head-item" onClick={share} role="menuitem" type="button">Share</button>
         <Edit swarm={swarm} />
         <button className="head-item" onClick={() => show('results')} role="menuitem" type="button">Results</button>
@@ -156,12 +162,21 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
             onArtifact={(slug) => navigate(`${base}/results?r=${encodeURIComponent(slug)}`)}
             onAgent={(next) => {
               setItem(undefined)
+              setPeer(undefined)
               setAgent(next)
             }}
+            onConnect={welcomes ? () => setJoining(true) : undefined}
             onItem={(next) => {
               setAgent(undefined)
+              setPeer(undefined)
               setItem(next)
             }}
+            onPeer={(next) => {
+              setAgent(undefined)
+              setItem(undefined)
+              setPeer(next)
+            }}
+            peer={peer}
             onBack={steer}
             onMessages={heard}
             onResults={() => show('results')}
@@ -222,6 +237,13 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
         </div>
       )}
       {gate && <SignIn config={props.config} onClose={() => setGate(false)} />}
+      {peer !== undefined && board && (
+        <div className="swarm-thread">
+          <button aria-label="Close the agent" className="swarm-scrim" onClick={() => setPeer(undefined)} type="button" />
+          <PeerThread config={props.config} id={peer} key={`p${peer}`} onClose={() => setPeer(undefined)} peer={board.peers?.find((each) => each.id === peer)} root={board.root} swarm={id} />
+        </div>
+      )}
+      {joining && welcomes && <JoinSheet onClose={() => setJoining(false)} swarm={swarm} />}
       {riding && !archived && (
         <Overlay className="ride ride-box" label="Back it" onClose={() => setRiding(undefined)} sheet>
           <Box

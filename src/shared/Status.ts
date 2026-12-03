@@ -1,7 +1,7 @@
 import { cash } from './Answer.ts'
 import type { Cause, Failure, Provider, Summary, Waiting, Why } from './Api.ts'
 import { assert } from './Assert.ts'
-import type { Source } from './Drive.ts'
+import type { Crew, Peer, Source } from './Drive.ts'
 import { decimal } from './Memo.ts'
 import * as Setup from './Setup.ts'
 import * as Limits from './Limits.ts'
@@ -16,7 +16,7 @@ export type Standing = { action: string | null; mood: Mood; word: Word }
 
 export type Stood = Pick<Summary, 'balance' | 'remaining' | 'status'> & {
   archivedAt?: number | null | undefined
-  board?: { source: Source | null } | null | undefined
+  board?: { crew?: Crew | undefined; peers?: readonly Pick<Peer, 'state'>[] | undefined; source: Source | null } | null | undefined
   cause?: Cause | null | undefined
   inFlight?: number | undefined
   setup?: Summary['setup'] | undefined
@@ -205,6 +205,14 @@ const rests: readonly (Why | null)[] = ['idle', 'rest', 'costly']
 export function standing(swarm: Stood): Standing {
   const now = life(swarm)
   if (now.state === 'archived') return { action: null, mood: 'new', word: 'Stopped' }
+  const peers = swarm.board?.peers ?? []
+  if (peers.some((peer) => peer.state === 'working')) return { action: null, mood: 'live', word: 'Working' }
+  if (swarm.board?.crew === 'connected')
+    return {
+      action: peers.length ? 'Connect your agent to keep it going' : 'Connect your agent to start it',
+      mood: 'new',
+      word: peers.length ? 'Paused' : 'Not started',
+    }
   if (now.state === 'flying') return { action: null, mood: 'live', word: 'Working' }
   if (now.state === 'running' && !now.stuck && Number(swarm.remaining) > 0) return { action: null, mood: 'live', word: 'Working' }
   if (now.state === 'funding' && Number(swarm.balance) <= 0) return { action: 'Ride it to start it', mood: 'new', word: 'Not started' }

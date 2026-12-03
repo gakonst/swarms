@@ -3,7 +3,7 @@ import type { Branch, Config, Detail, Me, Member, Reaction, Replies, Room as Roo
 import * as Answer from '../shared/Answer.ts'
 import * as Chatter from '../shared/Chatter.ts'
 import * as Crew from '../shared/Crew.ts'
-import type * as Drive from '../shared/Drive.ts'
+import * as Drive from '../shared/Drive.ts'
 import { units } from '../shared/Memo.ts'
 import * as Mention from '../shared/Mention.ts'
 import type * as Tree from '../shared/Tree.ts'
@@ -160,7 +160,9 @@ type Row =
 
 type Entry = { at: number; said: Outbox.Shown } | { at: number; todo: Drive.Item }
 
-const todoWords: Record<Drive.ItemState, string> = { dead: 'Dead end', done: 'Done', flying: 'Working', open: 'Open' }
+const todoWords: Record<Drive.ItemState, string> = { dead: 'Dead end', done: 'Done', flying: 'Working', held: 'Taken', open: 'Open' }
+
+const peerWords: Record<Drive.PeerState, string> = { away: 'away', idle: 'idle', working: 'working' }
 
 const agentWords: Record<Crew.State, string> = { done: 'done', failed: 'failed', starved: 'out of money', stopped: 'stopped', working: 'working' }
 
@@ -332,6 +334,9 @@ export const Room = memo(function Room(props: {
   onArtifact: (slug: string) => void
   onAgent?: ((id: number) => void) | undefined
   onItem?: ((item: Drive.Item) => void) | undefined
+  onPeer?: ((id: number) => void) | undefined
+  onConnect?: (() => void) | undefined
+  peer?: number | undefined
   board?: ReactNode
   onBack: (note: string) => void
   onSwarm?: ((text: string, anchor: HTMLElement | null, sent: () => void) => void) | undefined
@@ -690,6 +695,8 @@ export const Room = memo(function Room(props: {
   const hidden = (item: Said) => !!board && (item.id === board.root || (halt?.why === 'stuck' && item.text.trim() === halt.question.trim()) || (item.id === echo?.id && opening(item.text) === summed))
   const listed = rows(outbox.shown, now, board ? shownItems : undefined, hidden)
   const crew = props.agents ? Crew.board(props.agents) : []
+  const peers = board?.peers ?? []
+  const welcomes = !!board && !props.swarm.archivedAt && Drive.welcomes(board.crew ?? 'both')
   const cutAt = listed.map((row) => row.kind !== 'day').lastIndexOf(true)
   const folded = props.board !== undefined && !all && props.thread === undefined && cutAt > 0
   const latest = folded ? listed.slice(cutAt) : listed
@@ -843,14 +850,15 @@ export const Room = memo(function Room(props: {
             )
           if (row.kind === 'todo') {
             const lead = row.item.source === 'lead'
+            const agented = row.item.source === 'agent'
             const count = row.item.replies ?? 0
             return (
               <div className="msg msg-todo-row" data-first={row.first} data-last="true" data-lit={props.item === row.item.id || undefined} key={row.key}>
-                {!row.first ? <span className="avatar-gap" /> : lead ? <span aria-hidden="true" className="avatar avatar-ai">✦</span> : <Avatar address="backer" handle="Backer" />}
+                {!row.first ? <span className="avatar-gap" /> : lead ? <span aria-hidden="true" className="avatar avatar-ai">✦</span> : <Avatar address={agented ? 'agent' : 'backer'} handle={agented ? 'Agent' : 'Backer'} />}
                 <div className="msg-col">
                   {row.first && (
                     <p className="msg-who">
-                      <b>{lead ? 'AI' : 'Backer'}</b>
+                      <b>{lead ? 'AI' : agented ? 'Agent' : 'Backer'}</b>
                       {lead && <span>lead</span>}
                       <time dateTime={new Date(row.at).toISOString()}>{minute(row.at)}</time>
                     </p>
@@ -861,6 +869,7 @@ export const Room = memo(function Room(props: {
                     </span>
                     <small className="msg-todo-tag">
                       <b>{todoWords[row.item.state]}</b>
+                      {row.item.holder && ` · ${row.item.holder.name}`}
                       {row.item.why && ` · ${row.item.why}`}
                     </small>
                   </button>
@@ -939,6 +948,43 @@ export const Room = memo(function Room(props: {
             </div>
           </div>
         ))}
+        {peers.map((one) => (
+          <div className="msg msg-agent msg-peer" data-first="true" data-last="true" data-lit={props.peer === one.id || undefined} key={`p${one.id}`}>
+            <Avatar address={`peer:${one.id}`} handle={one.name} />
+            <div className="msg-col">
+              <button className="msg-todo msg-agent-open" data-state={one.state === 'working' ? 'working' : 'done'} disabled={!props.onPeer} onClick={() => props.onPeer?.(one.id)} type="button">
+                <span className="msg-agent-who">
+                  <span className="msg-who">
+                    <b>{one.name}</b>
+                    <span>connected</span>
+                    <span>{one.model}</span>
+                    <span>{peerWords[one.state]}</span>
+                  </span>
+                </span>
+                <span className="msg-todo-title">
+                  {one.item !== null ? `On #${one.item}` : one.done ? `${one.done} ${one.done === 1 ? 'item' : 'items'} done` : 'Waiting for an open item'}
+                  {' · '}
+                  {named(one.owner)}
+                </span>
+              </button>
+            </div>
+          </div>
+        ))}
+        {welcomes && props.onConnect && (
+          <div className="msg msg-agent msg-peer-add" data-first="true" data-last="true">
+            <span aria-hidden="true" className="avatar avatar-add">+</span>
+            <div className="msg-col">
+              <button className="msg-todo msg-agent-open" onClick={props.onConnect} type="button">
+                <span className="msg-agent-who">
+                  <span className="msg-who">
+                    <b>Connect your own agent</b>
+                  </span>
+                </span>
+                <span className="msg-todo-title">Claude Code, Codex, Cursor or any agent with a shell works the Board on your machine, with your own model usage.</span>
+              </button>
+            </div>
+          </div>
+        )}
       </div>
       {(fresh > 0 || far) && (
         <button

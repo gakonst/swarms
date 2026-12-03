@@ -2,6 +2,7 @@ import * as Feed from './Feed.ts'
 import * as Drive from './Drive.ts'
 import * as Machine from './machines/Drive.ts'
 import type * as Board from '../shared/Drive.ts'
+import * as Shared from '../shared/Drive.ts'
 import type { Hand, Note } from '../shared/Api.ts'
 import { redact } from '../shared/Trail.ts'
 import * as Answer from '../shared/Answer.ts'
@@ -327,6 +328,7 @@ async function stumble(self: Swarm, row: Store.Row, run: Phase.Run, error: strin
 
 export async function advance(self: Swarm, found: Store.Row) {
   const run = self.run()
+  if (run.state !== 'starting' && !Shared.hosts(Drive.crew(self))) return null
   const sessions = Session.kv(self.kv)
   const session = Session.read(sessions)
   if (session.kind === 'Spent' && !session.paused) {

@@ -10,14 +10,25 @@ export type Halt =
 
 export type Source = 'plan' | 'credit'
 
-export const itemStates = ['open', 'flying', 'done', 'dead'] as const
+export const itemStates = ['open', 'flying', 'held', 'done', 'dead'] as const
 
 export type ItemState = (typeof itemStates)[number]
 
-export type Origin = 'human' | 'lead'
+export type Origin = 'human' | 'lead' | 'agent'
+
+export type Holder = { agent: number; name: string; until: number }
+
+export const crews = ['both', 'hosted', 'connected'] as const
+
+export type Crew = (typeof crews)[number]
+
+export type PeerState = 'working' | 'idle' | 'away'
+
+export type Peer = { at: number; done: number; id: number; item: number | null; model: string; name: string; owner: string; seen: number; state: PeerState }
 
 export type Item = {
   at: number
+  holder?: Holder
   id: number
   message: number | null
   replies?: number
@@ -28,13 +39,15 @@ export type Item = {
   why: string | null
 }
 
-export type Topic = { id: number; kind: 'agent' | 'item' }
+export const heldOnce = 'A Board item is held exactly when it names its holder and its lease end.'
 
-export const topicPattern = /^(agent|item):([1-9][0-9]*)$/
+export type Topic = { id: number; kind: 'agent' | 'item' | 'peer' }
+
+export const topicPattern = /^(agent|item|peer):([1-9][0-9]*)$/
 
 export function topic(text: string): Topic | null {
   const found = topicPattern.exec(text)
-  return found?.[1] && found[2] ? { id: Number(found[2]), kind: found[1] === 'agent' ? 'agent' : 'item' } : null
+  return found?.[1] && found[2] ? { id: Number(found[2]), kind: found[1] === 'agent' ? 'agent' : found[1] === 'peer' ? 'peer' : 'item' } : null
 }
 
 export function topicOf(kind: Topic['kind'], id: number) {
@@ -48,6 +61,8 @@ export type State = Phase['state']
 export type Board = Phase & {
   cap: number | null
   counts: Record<ItemState, number>
+  crew?: Crew
+  peers?: Peer[]
   items: Item[]
   plan: Plan | null
   root: number
@@ -127,5 +142,13 @@ export function connects(halt: Halt | null) {
 }
 
 export function open(state: ItemState) {
-  return state === 'open' || state === 'flying'
+  return state === 'open' || state === 'flying' || state === 'held'
+}
+
+export function hosts(crew: Crew) {
+  return crew !== 'connected'
+}
+
+export function welcomes(crew: Crew) {
+  return crew !== 'hosted'
 }
