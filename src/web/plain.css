@@ -40,3 +40,14 @@
 .start-back { justify-self:center; min-height:44px; padding:0 16px; border:0; background:none; color:var(--muted); font:400 12px/1.4 var(--mono); cursor:pointer; }
 @media (hover: hover) and (pointer: fine) { .start-back:hover { color:var(--fg); } }
 .start-source { margin:-8px 0 0; font:400 12px/1.4 var(--mono); color:var(--muted); text-align:center; }
+@media (max-width:899px) {
+  .hub-main > .page.plain:has(> :is(.plain-title, .plain-head):first-child) { padding-top:8px; }
+  .hub-main > .page.plain > :is(.plain-title, .plain-head):first-child { min-height:36px; padding-left:calc(var(--hub-inset) - var(--margin)); }
+  .hub-main > .page.plain > .plain-title:first-child { display:flex; align-items:center; }
+}
+.own-page { gap:16px; }
+.own-lede { max-width:520px; color:var(--soft); }
+.join-said { margin:0; font:400 13px/1.45 var(--serif); color:var(--muted); }
+.join-said[data-copy='copied'] { color:var(--fg); }
+.join-said[data-copy='failed'] { color:var(--red); }
+.join-fine { margin:0; font:400 13px/1.45 var(--serif); color:var(--muted); }

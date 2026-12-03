@@ -21,8 +21,11 @@ export function OwnAi(props: { config: Config | undefined }) {
       </Lost>
     )
   return (
-    <div className="page plain">
+    <div className="page plain own-page">
       <h1 className="plain-title">Your AI</h1>
+      <p className="plain-body own-lede">
+        Connect an AI plan you already pay for. Swarms you run or lend it to make their model calls on your plan, not on backers' money.
+      </p>
       <ConnectRow />
     </div>
   )

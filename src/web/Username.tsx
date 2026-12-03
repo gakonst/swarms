@@ -5,7 +5,7 @@ import { useAttempt } from './hooks.ts'
 import * as Wallet from './wallet.ts'
 import * as Limits from '../shared/Limits.ts'
 
-export function Username(props: { why: string }) {
+export function Username(props: { why?: string }) {
   const [name, setName] = useState('')
   const [attempt, run] = useAttempt()
   const busy = Attempt.busy(attempt)
@@ -19,7 +19,7 @@ export function Username(props: { why: string }) {
 
   return (
     <form className="rename username" onSubmit={(event) => { event.preventDefault(); void save() }}>
-      <p className="username-why">{props.why}</p>
+      {props.why && <p className="username-why">{props.why}</p>}
       <div className="username-row">
         <label className="rename-field field">
           <span aria-hidden="true">@</span>

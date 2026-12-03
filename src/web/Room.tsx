@@ -20,7 +20,8 @@ import { message as reason, useNow, useVisible, useWallet } from './hooks.ts'
 import { Inline, Markdown } from './Markdown.tsx'
 import { Acts, Chips, flip, held, Picker, send } from './Reactions.tsx'
 import { Link } from './router.tsx'
-import { gate as gated, useRoster } from './Steering.tsx'
+import * as Door from './door.ts'
+import { useRoster } from './Steering.tsx'
 import { Mark, word } from './Tree.tsx'
 import { Username } from './Username.tsx'
 import * as Wallet from './wallet.ts'
@@ -345,7 +346,6 @@ export const Room = memo(function Room(props: {
   const [caret, setCaret] = useState(0)
   const [pick, setPick] = useState(0)
   const [closed, setClosed] = useState(false)
-  const [gate, setGate] = useState(false)
   const [all, setAll] = useState(false)
   const [problem, setProblem] = useState<{ text: string }>()
   const [fresh, setFresh] = useState(0)
@@ -513,9 +513,18 @@ export const Room = memo(function Room(props: {
   const handles = new Set(members.flatMap((member) => [member.handle, Mention.handle(member.address)]))
   const myNames = new Set(me ? [me.handle, Mention.handle(me.address)] : [])
   const policy = roster?.steering ?? props.swarm.steering
-  const door = gated(wallet, policy, roster, { me })
-  const mine = typeof door === 'object' && door.at === 'open' ? (me ?? undefined) : undefined
-  const helm = props.steer !== false && typeof door === 'object' && door.at === 'open' && door.from !== null
+  const gate = Door.gate(wallet, policy, roster, { me })
+  const seen = Door.fact(gate, { failed: !!failed, signed: !!wallet.session })
+  const [door, setDoor] = useState(() => Door.start(seen))
+  useLayoutEffect(() => setDoor((now) => Door.next(now, { fact: seen, type: 'saw' }) ?? now), [seen, feed])
+  const go = (event: Door.Event) => {
+    const moved = Door.next(door, event)
+    if (moved) setDoor(moved)
+    return moved
+  }
+  const spoken = Door.said(door)
+  const mine = typeof gate === 'object' && gate.at === 'open' ? (me ?? undefined) : undefined
+  const helm = props.steer !== false && typeof gate === 'object' && gate.at === 'open' && gate.from !== null
   const asks = !!props.onSwarm && !!mine
   const query = mine && !closed ? /(^|\s)@([a-z0-9_-]*)$/i.exec(text.slice(0, caret)) : null
   const options = query
@@ -560,7 +569,7 @@ export const Room = memo(function Room(props: {
   const role = (address: string) => (admins.has(address.toLowerCase()) ? 'starter' : null)
 
   const post = (body: string, steer?: Said['steer']) => {
-    if (!mine) return
+    if (!mine) return false
     setProblem(undefined)
     setAll(true)
     stick.current = true
@@ -569,11 +578,12 @@ export const Room = memo(function Room(props: {
     setCaret(0)
     setAi(false)
     Outbox.send(`room:${id}`, { after: last.current, author: mine.address, steer: steer ?? undefined, text: body })
+    return true
   }
 
   const tell = (note: string, left: string | null) => {
     const amount = left !== null && units(left) >= Mention.smallestSteer && units(left) < units(seatSteer) ? left : seatSteer
-    post(`@swarm ${note}`, steered(amount, note))
+    return post(`@swarm ${note}`, steered(amount, note))
   }
 
   const told = drafts.filter((draft) => draft.steer && draft.state === 'sent').length
@@ -600,19 +610,19 @@ export const Room = memo(function Room(props: {
       setCaret(0)
       setAi(false)
       Outbox.send(`thread:${id}:${board.root}`, { after: board.root, author: mine.address, parent: board.root, text: idea })
-      return
+      return true
     }
     if (steering) {
       if (!helm) return setProblem({ text: 'Back it to steer it.' })
       if (idea.length < Limits.Operations.steerLeastChars) return setProblem({ text: 'Say what the AI should try.' })
-      if (typeof door === 'object' && door.at === 'open' && door.from === 'team') return tell(idea, door.left)
+      if (typeof gate === 'object' && gate.at === 'open' && gate.from === 'team') return tell(idea, gate.left)
       setProblem(undefined)
       setText('')
       setCaret(0)
       setAi(false)
       return props.onBack(idea)
     }
-    post(body)
+    return post(body)
   }
 
   const keys = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -638,9 +648,28 @@ export const Room = memo(function Room(props: {
     }
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && !matchMedia('(pointer: coarse)').matches) {
       event.preventDefault()
-      submit()
+      press()
     }
   }
+
+  const press = () => {
+    if (Door.posts(door)) return submit()
+    if (!text.trim()) return
+    if (go({ type: 'send' })?.at === 'joining') props.onBack('')
+  }
+
+  const act = () => {
+    if (spoken.act === 'retry' && go({ type: 'retry' })) void load(last.current)
+    if (spoken.act === 'sign-in') go({ type: 'sign-in' })
+    if (spoken.act === 'back' && go({ type: 'back' })) props.onBack('')
+  }
+
+  useEffect(() => {
+    if (door.at !== 'ready' || !door.want) return
+    const posted = door.want === 'send' && !!text.trim() && submit() === true
+    if (!posted) focus(text.length)
+    go({ posted, type: 'resumed' })
+  }, [door])
 
   const shownItems = props.board === undefined ? merged(props.swarm.board?.items ?? [], older) : []
   const ended = shownItems.filter((item) => item.state === 'done' || item.state === 'dead')
@@ -716,25 +745,13 @@ export const Room = memo(function Room(props: {
   ) : null
   let foot: ReactNode
   if (archived) foot = null
-  else if (door === 'checking')
+  else if (door.at === 'loading' || door.at === 'offline')
     foot = (
-      <div aria-busy="true" className="chat-bar chat-bar-wait field">
-        <textarea aria-label="Message the swarm" disabled placeholder={failed ? "Can't reach the chat. Trying again…" : 'Message the swarm'} rows={1} />
+      <div aria-busy={spoken.busy || undefined} className="chat-bar chat-bar-wait field">
+        <textarea aria-label="Message the swarm" disabled placeholder={spoken.busy ? spoken.line : 'Message the swarm'} rows={1} />
       </div>
     )
-  else if (door === 'signed-out')
-    foot = (
-      <button className="chat-gate chat-gate-quiet field" onClick={() => setGate(true)} type="button">
-        Message the swarm
-      </button>
-    )
-  else if (door === 'unnamed') foot = <Username why="Pick a name to chat." />
-  else if (door.at === 'not-member')
-    foot = (
-      <button className="chat-gate chat-gate-quiet field" onClick={() => props.onBack('')} type="button">
-        Back it to chat
-      </button>
-    )
+  else if (door.at === 'naming') foot = <Username />
   else
     foot = (
       <div className="chat-bar field">
@@ -763,10 +780,11 @@ export const Room = memo(function Room(props: {
           enterKeyHint="send"
           onChange={(event) => {
             setText(event.target.value)
+            if (door.at === 'sent') go({ type: 'typed' })
             setCaret(event.target.selectionStart)
             setPick(0)
             setClosed(false)
-            if (Date.now() - typed.current > Limits.WebRoom.typedMs) {
+            if (mine && Date.now() - typed.current > Limits.WebRoom.typedMs) {
               typed.current = Date.now()
               Wire.line(id)?.typing()
             }
@@ -778,7 +796,7 @@ export const Room = memo(function Room(props: {
           rows={1}
           value={text}
         />
-        <button aria-label={steering ? (asks ? 'Add it to the board' : 'Steer it') : 'Send'} className="chat-send" disabled={!text.trim()} onClick={submit} ref={sender} type="button">
+        <button aria-busy={spoken.busy || undefined} aria-label={door.at === 'reading' || door.at === 'signing-in' ? 'Sign in and send' : door.at === 'joining' ? 'Back it and send' : steering ? (asks ? 'Add it to the board' : 'Steer it') : 'Send'} className="chat-send" disabled={!text.trim() || spoken.busy} onClick={press} ref={sender} type="button">
           ↑
         </button>
       </div>
@@ -970,13 +988,23 @@ export const Room = memo(function Room(props: {
           </p>
         )}
         {props.out}
+        {!archived && spoken.line && door.at !== 'loading' && (
+          <p className="door-say" data-door={door.at} role="status">
+            <span>{spoken.line}</span>
+            {spoken.act && spoken.act !== 'name' && (
+              <button className="door-act" data-quiet={door.at === 'reading' || undefined} onClick={act} type="button">
+                {spoken.label}
+              </button>
+            )}
+          </p>
+        )}
         {toAi}
         <div className="chat-compose">
           {props.tray?.({ ai: steerable ? () => { setAi(true); focus(text.length) } : undefined, note: text.trim(), stuck: ai ? undefined : stuck })}
           {foot}
         </div>
       </footer>
-      {gate && <SignIn config={props.config} onClose={() => setGate(false)} />}
+      {door.at === 'signing-in' && <SignIn config={props.config} onClose={() => go({ type: 'dismiss' })} />}
       {picking && picked && mine && <Picker anchor={picking.anchor} onClose={() => setPicking(undefined)} onPick={(emoji) => toggle(picked, emoji, !(picked.reactions ?? []).some((each) => each.emoji === emoji && each.who.some((address) => address.toLowerCase() === mine.address.toLowerCase())))} />}
     </section>
   )

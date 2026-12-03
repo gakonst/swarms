@@ -1194,7 +1194,7 @@ function members(swarm: Live): Member[] {
 
 function me(swarm: Live, who: `0x${string}` | undefined): Me | null {
   if (!who) return null
-  const found = members(swarm).find((member) => member.address === who)
+  const found = scene.has('outsider') ? undefined : members(swarm).find((member) => member.address === who)
   if (found && scene.has('spent')) return { ...found, available: '0.000000', member: true, steered: found.backed }
   return found ? { ...found, member: true } : { address: who, available: '0.000000', backed: '0.000000', handle: called(who), member: false, since: 0, steered: '0.000000', ways: [] }
 }
@@ -1251,6 +1251,7 @@ function post(key: string, swarm: Live, message: Said) {
 
 export async function room(key: string, query: { after?: number; before?: number }, who: `0x${string}` | undefined): Promise<Room> {
   const swarm = seed(await find(key))
+  if (scene.has('roomdown')) throw fail(Limits.Http.unavailable, 'unavailable', 'The room is not answering right now.')
   const top = swarm.chat.filter((item) => item.parent === undefined)
   const messages = (query.before ? top.filter((item) => item.id < (query.before ?? 0)).slice(-Limits.Operations.messagesPage) : query.after ? top.filter((item) => item.id > (query.after ?? 0)) : top.slice(-Limits.Operations.messagesPage)).map((item) => decorated(swarm, item))
   return delay(Limits.Fixture.readMs, { me: me(swarm, who), members: members(swarm), messages, next: messages.at(-1)?.id ?? query.after ?? 0 })

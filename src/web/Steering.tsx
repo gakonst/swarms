@@ -1,6 +1,5 @@
 import { type FormEvent, useEffect, useState, useSyncExternalStore } from 'react'
-import type { Detail, Me, Roster, Seat, Steering as Policy, Summary } from '../shared/Api.ts'
-import * as Door from '../shared/Door.ts'
+import type { Detail, Roster, Seat, Steering as Policy, Summary } from '../shared/Api.ts'
 import * as Mention from '../shared/Mention.ts'
 import * as Nickname from '../shared/Nickname.ts'
 import * as Limits from '../shared/Limits.ts'
@@ -8,8 +7,8 @@ import { Alert, explain } from './Alert.tsx'
 import * as Api from './api.ts'
 import * as Attempt from './attempt.ts'
 import { seeded } from './boot.ts'
+import { gate, seated } from './door.ts'
 import { useAttempt, useWallet } from './hooks.ts'
-import type { State } from './wallet.ts'
 import * as Wire from './wire.ts'
 
 const rosters = new Map<string, Roster>()
@@ -77,9 +76,7 @@ export function useRoster(id: string, steering: Policy) {
   return roster
 }
 
-export function seated(roster: Roster | undefined, address: string | undefined) {
-  return address ? roster?.seats.find((seat) => seat.address === address.toLowerCase()) : undefined
-}
+export { gate, seated }
 
 export function steerer(steering: Policy, roster: Roster | undefined, address: string | undefined) {
   return steering !== 'team' || !!seated(roster, address)
@@ -103,23 +100,6 @@ export function Steered(props: { disabled?: boolean; onPick: (steering: Policy) 
       ))}
     </div>
   )
-}
-
-export type Gate = 'checking' | 'signed-out' | 'unnamed' | { at: 'not-member'; team: boolean } | { at: 'open'; from: 'backing' | 'team' | null; left: string | null }
-
-export function gate(wallet: State, steering: Policy, roster: Roster | undefined, room?: { me: Me | null }): Gate {
-  if (!wallet.session) return wallet.pending ? 'checking' : 'signed-out'
-  if (wallet.account && !wallet.account.name) return 'unnamed'
-  const team = steering === 'team'
-  const seat = seated(roster, wallet.session.address)
-  const door = Door.of(steering, { rider: !!room?.me?.member, seat: !!seat })
-  if (seat && door.steers === 'team') return { at: 'open', from: 'team', left: seat.left }
-  if (room) {
-    if (!room.me) return 'checking'
-    return door.posts ? { at: 'open', from: door.steers, left: door.steers ? room.me.available : null } : { at: 'not-member', team }
-  }
-  if (!team) return { at: 'open', from: 'backing', left: null }
-  return roster ? { at: 'not-member', team } : 'checking'
 }
 
 export function useGate(swarm: Pick<Detail, 'id' | 'steering'>) {
