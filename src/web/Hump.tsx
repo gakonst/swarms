@@ -9,7 +9,14 @@ import * as Limits from '../shared/Limits.ts'
 
 const plans: Record<Setup.Harness, string> = { antigravity: 'Antigravity', claude: 'Claude', codex: 'ChatGPT' }
 
-export function Hump(props: { config: Config | undefined; onChange: () => void; onFund: (anchor: HTMLElement) => void; onSignIn: () => void; swarm: Detail }) {
+export function Hump(props: {
+  config: Config | undefined
+  onChange: () => void
+  onConnect?: (() => void) | undefined
+  onFund: (anchor: HTMLElement) => void
+  onSignIn: () => void
+  swarm: Detail
+}) {
   const wallet = useWallet()
   const [attempt, run] = useAttempt()
   const busy = Attempt.busy(attempt)
@@ -36,7 +43,12 @@ export function Hump(props: { config: Config | undefined; onChange: () => void; 
               ? `${lenders.length} ${plan} ${lenders.length === 1 ? 'subscription runs' : 'subscriptions take turns running'} it`
               : `No ${plan} subscription runs it yet`}
           </b>
-          <span>{mine ? 'Yours is one of them.' : `Lend yours: its model calls run on your plan, no money needed.`}</span>
+          <span>{mine ? 'Yours is one of them.' : 'Lend yours: its model calls run on your plan, no money needed.'}</span>
+          {props.onConnect && (
+            <button className="hump-more" onClick={props.onConnect} type="button">
+              Or connect your own agent
+            </button>
+          )}
         </p>
         {!Setup.planned(swarm.setup) && (
           <button className="btn hump-btn" data-on={mine || undefined} disabled={busy} onClick={lend} type="button">

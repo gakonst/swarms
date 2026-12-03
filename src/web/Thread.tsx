@@ -190,7 +190,7 @@ export function ChatThread(props: {
     >
       <header className="thread-head">
         <button aria-label="Close the thread" className="thread-close" onClick={props.onClose} type="button"><span aria-hidden="true" className="thread-x">×</span><span aria-hidden="true" className="thread-back">‹</span></button>
-        <p><b>{props.title ?? 'Thread'}</b><span>{props.sub && `${props.sub} · `}{count} {count === 1 ? 'reply' : 'replies'}</span></p>
+        <p><b>{props.title ?? 'Thread'}</b>{(props.sub || count > 0) && <span>{[props.sub, count > 0 ? `${count} ${count === 1 ? 'reply' : 'replies'}` : ''].filter(Boolean).join(' · ')}</span>}</p>
         {props.onBack && <button className="btn btn-high thread-backit" onClick={props.onBack} type="button">Back it</button>}
       </header>
       <div

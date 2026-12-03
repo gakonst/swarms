@@ -221,7 +221,7 @@ export function Explainer(props: { swarm: Detail; spec?: string | undefined }) {
       <Markdown text={explainer(swarm, props.spec)} />
       <dl className="explainer-facts">
         <dt>Started</dt><dd>{stamp(swarm.createdAt)}</dd>
-        <dt>Raised</dt><dd>{dollars(swarm.balance)} from {swarm.contributors} rider{swarm.contributors === 1 ? '' : 's'}</dd>
+        <dt>Raised</dt><dd>{dollars(swarm.balance)} from {swarm.contributors} backer{swarm.contributors === 1 ? '' : 's'}</dd>
         <dt>Spent</dt><dd>{spent(swarm.spent)}</dd>
         <dt>Left</dt><dd>{dollars(swarm.remaining)}</dd>
       </dl>

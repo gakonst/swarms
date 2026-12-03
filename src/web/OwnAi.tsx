@@ -39,7 +39,7 @@ export function Host(props: {
   const error = Attempt.error(attempt)
   if (!wallet.address || props.config?.ownAi === false) return null
   if (Setup.planned(props.swarm.setup))
-    return <p className="own-host own-plan-only">Runs on its creator's Gemini plan: riders' money pays its tools and machines, never its model calls.</p>
+    return <p className="own-host own-plan-only">Runs on its creator's Gemini plan: backers' money pays its tools and machines, never its model calls.</p>
   const mine = props.swarm.ai?.address.toLowerCase() === wallet.address.toLowerCase()
   const flip = () => {
     void run(() => Api.hostAi(props.swarm.id, !mine)).then((done) => done && props.onChange())

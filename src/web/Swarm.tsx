@@ -184,7 +184,7 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
               setLeading(false)
               setAgent(next)
             }}
-            onConnect={welcomes ? () => setJoining(true) : undefined}
+            onConnect={welcomes && !hosted ? () => setJoining(true) : undefined}
             onItem={(next) => {
               setAgent(undefined)
               setPeer(undefined)
@@ -211,7 +211,7 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
             out={
               hosted ? (
                 <>
-                  <Hump config={props.config} onChange={() => void reload()} onFund={(anchor) => steer('', anchor)} onSignIn={() => setGate(true)} swarm={swarm} />
+                  <Hump config={props.config} onChange={() => void reload()} onConnect={welcomes ? () => setJoining(true) : undefined} onFund={(anchor) => steer('', anchor)} onSignIn={() => setGate(true)} swarm={swarm} />
                   {out && <div className="swarm-out"><ConnectRow /></div>}
                 </>
               ) : undefined

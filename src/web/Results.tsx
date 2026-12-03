@@ -7,9 +7,8 @@ import { Explored } from './Explored.tsx'
 import { ago, short, usd } from './format.ts'
 import { useNow } from './hooks.ts'
 import { Inline, Markdown } from './Markdown.tsx'
+import * as News from './news.ts'
 import * as Limits from '../shared/Limits.ts'
-
-type Item = { at: number; key: string } & ({ kind: 'backed'; amount: string; note: string | null; who: string } | { kind: 'update'; text: string })
 
 function source(artifact: Artifact) {
   return /^https?:/.test(artifact.url) ? `${artifact.url}?v=${artifact.version}` : artifact.url
@@ -49,10 +48,10 @@ export function Results(props: {
   const pictured = made.filter((artifact) => artifact.form === 'page' || artifact.form === 'image')
   const written = made.filter((artifact) => artifact.form !== 'page' && artifact.form !== 'image')
   const asked = [...swarm.notes].sort((a, b) => Number(b.weight) - Number(a.weight)).slice(0, Limits.WebResults.asked)
-  const items: Item[] = [
-    ...swarm.contributions.map((item, index): Item => ({ amount: item.amount, at: item.at, key: `c${index}`, kind: 'backed', note: item.note, who: handle(item.contributor) })),
-    ...(props.updates ?? []).filter((update) => update.text.trim()).map((update, index): Item => ({ at: update.at, key: `u${index}`, kind: 'update', text: update.text })),
-  ].sort((a, b) => b.at - a.at)
+  const items = News.folded([
+    ...swarm.contributions.map((item, index): News.Item => ({ amount: item.amount, at: item.at, key: `c${index}`, kind: 'backed', note: item.note, who: handle(item.contributor) })),
+    ...(props.updates ?? []).filter((update) => update.text.trim()).map((update, index): News.Item => ({ at: update.at, count: 1, key: `u${index}`, kind: 'update', text: update.text })),
+  ])
   const shown = more ? items : items.slice(0, Limits.WebResults.shown)
 
   if (!props.artifacts) return <div aria-busy="true" className="results" />
@@ -96,19 +95,21 @@ export function Results(props: {
         {!made.length && <p className="result-quiet">Results show up here as the AI makes them.</p>}
       </section>
 
-      <section className="result-section" aria-labelledby="explored-title">
-        <h2 id="explored-title">How it got here</h2>
-        <Explored branches={props.branches} progress={props.progress} running={swarm.status === 'running'} />
-      </section>
+      {(props.branches?.length ?? 0) > 0 && (
+        <section className="result-section" aria-labelledby="explored-title">
+          <h2 id="explored-title">How it got here</h2>
+          <Explored branches={props.branches} progress={props.progress} running={swarm.status === 'running'} />
+        </section>
+      )}
 
       {asked.length > 0 && (
         <section className="result-section">
-          <h2>Riders want</h2>
+          <h2>Backers want</h2>
           <ul className="asked">
             {asked.map((note) => (
               <li key={note.id}>
                 <span className="asked-text">“<Inline text={note.note} />”</span>
-                <span className="asked-weight">{usd(note.weight)} · {note.backers} rider{note.backers === 1 ? '' : 's'}</span>
+                <span className="asked-weight">{usd(note.weight)} · {note.backers} backer{note.backers === 1 ? '' : 's'}</span>
                 {props.onSteer && <button onClick={() => props.onSteer?.(note.note)} type="button">+ Steer this</button>}
               </li>
             ))}
@@ -124,10 +125,10 @@ export function Results(props: {
               <li data-kind={item.kind} key={item.key}>
                 <span className="news-when">{ago(item.at, now)}</span>
                 {item.kind === 'backed' ? (
-                  <p><b>{item.who}</b> rode in · {usd(item.amount)}{item.note ? <span className="news-note"> “<Inline text={item.note} />”</span> : null}</p>
+                  <p><b>{item.who}</b> backed it · {usd(item.amount)}{item.note ? <span className="news-note"> “<Inline text={item.note} />”</span> : null}</p>
                 ) : (
                   <details>
-                    <summary><Inline text={Answer.gist(item.text) || 'An update'} /></summary>
+                    <summary><Inline text={Answer.gist(item.text) || 'An update'} />{item.count > 1 && <small className="news-count"> ×{item.count}</small>}</summary>
                     <Markdown text={item.text} />
                   </details>
                 )}

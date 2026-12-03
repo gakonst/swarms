@@ -30,7 +30,7 @@ const filters = [
   ['open', 'All'],
   ['running', 'Working now'],
   ['money', 'Needs money'],
-  ['waiting', 'No riders yet'],
+  ['waiting', 'No backers yet'],
 ] as const
 
 type Filter = (typeof filters)[number][0]

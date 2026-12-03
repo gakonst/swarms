@@ -132,10 +132,6 @@ function noted(text: string) {
   return /"([^"]{3,})"/.exec(text)?.[1]
 }
 
-function opening(text: string) {
-  return text.replace(/^Update: /, '').replace(/\s+/g, ' ').trim().slice(0, Limits.WebRoom.answerChars)
-}
-
 function merged(list: readonly Drive.Item[], more: readonly Drive.Item[]): readonly Drive.Item[] {
   if (!more.length) return list
   const byId = new Map(more.map((item) => [item.id, item]))
@@ -251,30 +247,6 @@ function Fold(props: { children: ReactNode }) {
   )
 }
 
-function gist(text: string) {
-  const prose = text.split(/\n\s*\n/).filter((block) => !/^\s*(\||```|#)/.test(block))
-  return (prose.length ? prose.join('\n') : text).replace(/\s*\n+\s*(?:[-*]\s+)?/g, ' ')
-}
-
-function Pinned(props: { text: string }) {
-  const [open, setOpen] = useState(false)
-  return (
-    <div className="fold" data-open={open || undefined}>
-      {open ? (
-        <Markdown compact text={props.text} />
-      ) : (
-        <p className="fold-body chat-pin-text">
-          <Inline text={gist(props.text)} />
-        </p>
-      )}
-      {props.text.length > Limits.WebRoom.pinChars && (
-        <button aria-expanded={open} className="fold-more" onClick={() => setOpen(!open)} type="button">
-          {open ? 'less' : 'more'}
-        </button>
-      )}
-    </div>
-  )
-}
 
 export function marked(text: string, handles: ReadonlySet<string>, me: ReadonlySet<string>) {
   return text
@@ -690,10 +662,7 @@ export const Room = memo(function Room(props: {
 
   const board = props.board === undefined ? props.swarm.board : undefined
   const halt = board?.halt
-  const answer = props.board === undefined ? props.swarm.answer : null
-  const summed = answer ? opening(answer.text) : null
-  const echo = summed === null ? undefined : messages.findLast((item) => !item.author && item.text.startsWith('Update: '))
-  const hidden = (item: Said) => !!board && (item.id === board.root || (halt?.why === 'stuck' && item.text.trim() === halt.question.trim()) || (item.id === echo?.id && opening(item.text) === summed))
+  const hidden = (item: Said) => !!board && (item.id === board.root || (halt?.why === 'stuck' && item.text.trim() === halt.question.trim()))
   const listed = rows(outbox.shown, now, board ? shownItems : undefined, hidden)
   const crew = props.agents ? Crew.board(props.agents) : []
   const peers = board?.peers ?? []
@@ -801,15 +770,6 @@ export const Room = memo(function Room(props: {
 
   return (
     <section aria-label="Chat" className="chat">
-      {answer && (
-        <div className="chat-pin">
-          <p className="msg-who">
-            <b>Latest answer</b>
-            <time dateTime={new Date(answer.at).toISOString()}>{minute(answer.at)}</time>
-          </p>
-          <Pinned text={answer.text} />
-        </div>
-      )}
       <div
         aria-live="polite"
         className="chat-list"

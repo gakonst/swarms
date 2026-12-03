@@ -56,7 +56,7 @@ export function Card(props: { idea: Idea }) {
             <i />
             {pill(idea.word)}
             {idea.money && <> · {idea.money}</>}
-            {idea.backers > 0 && <> · {idea.backers} rider{idea.backers === 1 ? '' : 's'}</>}
+            {idea.backers > 0 && <> · {idea.backers} backer{idea.backers === 1 ? '' : 's'}</>}
           </span>
         </span>
       </Link>

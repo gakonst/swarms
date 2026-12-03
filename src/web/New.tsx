@@ -7,7 +7,7 @@ import { here } from './boot.ts'
 import { ConnectRow } from './Connect.tsx'
 import type { Target } from './Contribute.tsx'
 import { Fuel } from './Contribute.tsx'
-import { message, remember } from './hooks.ts'
+import { message, remember, useWallet } from './hooks.ts'
 import { launcher } from './launch.ts'
 import * as Names from './names.ts'
 import * as Pay from './pay.ts'
@@ -91,7 +91,9 @@ export function StartSheet(props: { ask?: string | undefined; config: Config | u
   const [plan, setPlan] = useState<Plan>()
   const [freeing, setFreeing] = useState(false)
   const [freeError, setFreeError] = useState<string>()
+  const signedIn = useWallet().session?.address
   useEffect(() => {
+    if (!signedIn) return setPlan(undefined)
     let alive = true
     void Api.ownAi().then(
       (read) => alive && setPlan(runner(read)),
@@ -100,7 +102,7 @@ export function StartSheet(props: { ask?: string | undefined; config: Config | u
     return () => {
       alive = false
     }
-  }, [])
+  }, [signedIn])
   const ideas = (list.data ? open(list.data.swarms) : problems).slice(0, Limits.WebNew.free)
   const input: Input = {
     crew,
