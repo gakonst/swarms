@@ -35,7 +35,7 @@ export const canaries: Canary[] = [
   { flag: 'reappear', invariant: 'lost result', job: 'swarm_frozen', module: 'Runner', name: 'swarm.runner.reappear', seeds: ['93'] },
   { flag: 'covered', invariant: 'negative balance', job: 'swarm', module: 'Flow', name: 'swarm.flow.covered', seeds: ['2', '5', '6'] },
   { flag: 'closed', invariant: 'duplicate payment', job: 'swarm', module: 'machines/Payment', name: 'swarm.payment.closed', seeds: ['1', '3', '6'] },
-  { flag: 'keyed', invariant: 'duplicate payment', job: 'swarm', module: 'machines/Payment', name: 'swarm.payment.keyed', seeds: ['3'] },
+  { flag: 'keyed', invariant: 'duplicate payment', job: 'swarm', module: 'machines/Payment', name: 'swarm.payment.keyed', seeds: ['1', '6', '8'] },
 ]
 
 const here = dirname(fileURLToPath(import.meta.url))

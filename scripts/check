@@ -69,7 +69,7 @@ unit() {
 
 checks=(fmt lint typecheck tidy build unit)
 [ "$dst" = 1 ] && checks+=(sim)
-now() { date +%s%3N; }
+now() { perl -MTime::HiRes=time -e 'printf "%d", time * 1000'; }
 start=$(now)
 declare -A pid
 for c in "${checks[@]}"; do

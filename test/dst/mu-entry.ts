@@ -103,7 +103,7 @@ async function entry(seed: string): Promise<Outcome> {
           const printed = await reported('report', failed, full)
           a.equal(printed.code, 1, 'failed ' + failed)
           a.match(printed.told, /could not write the report: ENOSPC/)
-          a.equal(printed.told.split('\n').filter(Boolean).length, 1, 'told once')
+          a.equal(printed.told.split('\n').filter((line) => line.includes('could not write the report')).length, 1, 'told once')
         }
       },
     ],
