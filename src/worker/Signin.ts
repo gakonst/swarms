@@ -51,12 +51,12 @@ export async function challenge(env: Cloudflare.Env, request: Request): Promise<
   }
 }
 
-export async function verify(env: Cloudflare.Env, input: Record<string, unknown>): Promise<Problem.Result<{ token: string }>> {
+export async function verify(env: Cloudflare.Env, input: Record<string, unknown>, request: Request): Promise<Problem.Result<{ token: string }>> {
   const parsed = verifying.safeParse(input)
   if (!parsed.success) return Problem.invalid(parsed.error)
 
   try {
-    const session = await accounts(env).siwe.complete({ ...parsed.data, address: parsed.data.address as Address, signature: parsed.data.signature as `0x${string}` })
+    const session = await accounts(env, new URL(Site.url(env, request.url)).origin).siwe.complete({ ...parsed.data, address: parsed.data.address as Address, signature: parsed.data.signature as `0x${string}` })
     assert(typeof session.id === 'string' && session.id.length > 0, 'a completed sign-in answers a session token', typeof session.id)
     return Problem.ok({ token: session.id })
   } catch (error) {
@@ -83,5 +83,5 @@ export function routed(method: string, at: string) {
 export async function serve(env: Cloudflare.Env, request: Request, at: string) {
   if (at === path + '/challenge') return Problem.respond(await challenge(env, request))
   if (at === path + '/logout') return Problem.respond(await logout(env, request))
-  return Problem.respond(await verify(env, await body(request)))
+  return Problem.respond(await verify(env, await body(request), request))
 }
