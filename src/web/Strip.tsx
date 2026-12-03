@@ -53,7 +53,8 @@ function counted(count: number, one: string, many: string) {
 
 export function facts(swarm: Detail, now: number) {
   const left = Number(swarm.remaining)
-  const money = Setup.planned(swarm.setup) ? 'Runs on its plan' : left > 0 && Number(swarm.balance) > 0 ? `${Status.money(swarm)} of ${whole(swarm.balance)}` : Status.money(swarm)
+  const connected = swarm.board?.crew === 'connected' ? (swarm.board.peers ?? []).length : null
+  const money = connected !== null ? counted(connected, 'connected agent', 'connected agents') : Setup.planned(swarm.setup) ? 'Runs on its plan' : left > 0 && Number(swarm.balance) > 0 ? `${Status.money(swarm)} of ${whole(swarm.balance)}` : Status.money(swarm)
   const counts = swarm.board?.counts
   const days = Math.max(1, Math.floor((now - swarm.createdAt) / Limits.Clock.dayMs))
   return [

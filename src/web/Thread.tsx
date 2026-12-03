@@ -160,7 +160,7 @@ export function ChatThread(props: {
         <div className="msg-col">
           <p className="msg-who">
             <b style={item.peer ? { color: tint(`peer:${item.peer.id}`) } : author ? { color: tint(author) } : undefined}>{item.peer ? item.peer.name : author ? named(author).replace(/^@/, '') : props.voice && !lead ? props.voice.name : 'AI'}</b>
-            {item.peer && author && <span>agent · {named(author)}</span>}
+            {item.peer && <span>agent</span>}
             <time dateTime={new Date(item.at).toISOString()}>{stamped(item.at, now)}</time>
           </p>
           <div className="msg-bubble">{author ? <Markdown compact marks text={marked(item.text, handles, mine)} /> : <Inline links text={item.text.replace(/^(Update|New artifact): /, '')} />}</div>

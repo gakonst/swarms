@@ -182,10 +182,12 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
             onResults={() => show('results')}
             onThread={setReplying}
             out={
-              <>
-                <Hump config={props.config} onChange={() => void reload()} onFund={(anchor) => steer('', anchor)} onSignIn={() => setGate(true)} swarm={swarm} />
-                {out && <div className="swarm-out"><ConnectRow /></div>}
-              </>
+              hosted ? (
+                <>
+                  <Hump config={props.config} onChange={() => void reload()} onFund={(anchor) => steer('', anchor)} onSignIn={() => setGate(true)} swarm={swarm} />
+                  {out && <div className="swarm-out"><ConnectRow /></div>}
+                </>
+              ) : undefined
             }
             swarm={swarm}
             thread={replying}
@@ -221,19 +223,19 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
       {replying !== undefined && (
         <div className="swarm-thread">
           <button aria-label="Close the thread" className="swarm-scrim" onClick={unthread} type="button" />
-          <ChatThread config={props.config} id={replying} key={replying} onBack={archived ? undefined : () => steer('')} onClose={unthread} swarm={id} />
+          <ChatThread config={props.config} id={replying} key={replying} onBack={archived || !hosted ? undefined : () => steer('')} onClose={unthread} swarm={id} />
         </div>
       )}
       {agent !== undefined && tree.data && (
         <div className="swarm-thread">
           <button aria-label="Close the agent" className="swarm-scrim" onClick={() => setAgent(undefined)} type="button" />
-          <AgentThread branches={tree.data.branches} config={props.config} id={agent} key={agent} onBack={archived ? undefined : () => steer('')} onClose={() => setAgent(undefined)} root={board?.root} swarm={id} />
+          <AgentThread branches={tree.data.branches} config={props.config} id={agent} key={agent} onBack={archived || !hosted ? undefined : () => steer('')} onClose={() => setAgent(undefined)} root={board?.root} swarm={id} />
         </div>
       )}
       {item !== undefined && board && (
         <div className="swarm-thread">
           <button aria-label="Close the thread" className="swarm-scrim" onClick={() => setItem(undefined)} type="button" />
-          <ItemThread config={props.config} item={board.items.find((each) => each.id === item.id) ?? item} key={item.id} onBack={archived ? undefined : () => steer('')} onClose={() => setItem(undefined)} root={board.root} swarm={id} />
+          <ItemThread config={props.config} item={board.items.find((each) => each.id === item.id) ?? item} key={item.id} onBack={archived || !hosted ? undefined : () => steer('')} onClose={() => setItem(undefined)} root={board.root} swarm={id} />
         </div>
       )}
       {gate && <SignIn config={props.config} onClose={() => setGate(false)} />}

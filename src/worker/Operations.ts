@@ -2515,14 +2515,14 @@ export async function agents(env: Cloudflare.Env, input: Input<'agents'>): Promi
   return Problem.ok({ agents: listed.peers, crew: listed.crew })
 }
 
-export async function agentConnect(env: Cloudflare.Env, input: Input<'agentConnect'>, address?: Address): Promise<Problem.Result<{ agent: Topics.Peer; join: string }>> {
+export async function agentConnect(env: Cloudflare.Env, input: Input<'agentConnect'>, origin: string, address?: Address): Promise<Problem.Result<{ agent: Topics.Peer; join: string }>> {
   const parsed = parse(schema.agentConnect, input)
   if (!parsed.ok) return parsed
   const row = await crewed(env, parsed.value.swarm, address)
   if (!row.ok) return row
   const owner = address as Address
   const made = leased(await stub(env, row.value.id).peerConnect(row.value.id, { model: parsed.value.model, name: parsed.value.name, owner }).catch(updating))
-  return made.ok ? Problem.ok({ agent: made.value, join: Site.home(env) + Site.join(row.value.id) }) : made
+  return made.ok ? Problem.ok({ agent: made.value, join: origin + Site.join(row.value.id) }) : made
 }
 
 export async function agentNext(env: Cloudflare.Env, input: Input<'agentNext'>, address?: Address): Promise<Problem.Result<Peers.Taken & { goal: string }>> {
