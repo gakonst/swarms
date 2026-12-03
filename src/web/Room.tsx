@@ -308,7 +308,7 @@ export const Room = memo(function Room(props: {
   onItem?: ((item: Drive.Item) => void) | undefined
   onLead?: (() => void) | undefined
   onPeer?: ((id: number) => void) | undefined
-  onConnect?: (() => void) | undefined
+  tray?: ((acts: { ai?: (() => void) | undefined; note: string }) => ReactNode) | undefined
   peer?: number | undefined
   board?: ReactNode
   onBack: (note: string) => void
@@ -666,7 +666,6 @@ export const Room = memo(function Room(props: {
   const listed = rows(outbox.shown, now, board ? shownItems : undefined, hidden)
   const crew = props.agents ? Crew.board(props.agents) : []
   const peers = board?.peers ?? []
-  const welcomes = !!board && !props.swarm.archivedAt && Drive.welcomes(board.crew ?? 'both')
   const cutAt = listed.map((row) => row.kind !== 'day').lastIndexOf(true)
   const folded = props.board !== undefined && !all && props.thread === undefined && cutAt > 0
   const latest = folded ? listed.slice(cutAt) : listed
@@ -698,6 +697,15 @@ export const Room = memo(function Room(props: {
   )
   const picked = picking ? messages.find((item) => item.id === picking.id) : undefined
 
+  const steerable = !!mine && !archived && (props.steer !== false || asks)
+  const ask =
+    halt && board && !archived && props.onThread ? (
+      <button className="chat-ask" onClick={() => props.onThread?.(board.root)} type="button">
+        <b>{Drive.card(halt)}</b>
+        <span>{Drive.plain(Drive.reason(halt)).replace(/^Stuck, here's why:\s*/, '')}</span>
+        <em>Answer ›</em>
+      </button>
+    ) : null
   let foot: ReactNode
   if (archived) foot = null
   else if (door === 'checking')
@@ -722,6 +730,11 @@ export const Room = memo(function Room(props: {
   else
     foot = (
       <div className="chat-bar field" data-ai={steering}>
+        {ai && (
+          <button aria-label="Stop steering the AI" className="chat-mode" onClick={() => { setAi(false); focus(text.length) }} type="button">
+            ✦ AI <span aria-hidden="true">×</span>
+          </button>
+        )}
         {options.length > 0 && (
           <ol className="chat-mentions" role="listbox">
             {options.map((option, index) => (
@@ -931,21 +944,6 @@ export const Room = memo(function Room(props: {
             </div>
           </div>
         ))}
-        {welcomes && props.onConnect && (
-          <div className="msg msg-agent msg-peer-add" data-first="true" data-last="true">
-            <span aria-hidden="true" className="avatar avatar-add">+</span>
-            <div className="msg-col">
-              <button className="msg-todo msg-agent-open" onClick={props.onConnect} type="button">
-                <span className="msg-agent-who">
-                  <span className="msg-who">
-                    <b>Connect your own agent</b>
-                  </span>
-                </span>
-                <span className="msg-todo-title">Claude Code, Codex, Cursor or any agent with a shell works the Board on your machine, with your own model usage.</span>
-              </button>
-            </div>
-          </div>
-        )}
       </div>
       {(fresh > 0 || far) && (
         <button
@@ -969,7 +967,11 @@ export const Room = memo(function Room(props: {
           </p>
         )}
         {props.out}
-        {foot}
+        {ask}
+        <div className="chat-compose">
+          {props.tray?.({ ai: steerable ? () => { setAi(true); focus(text.length) } : undefined, note: text.trim() })}
+          {foot}
+        </div>
       </footer>
       {gate && <SignIn config={props.config} onClose={() => setGate(false)} />}
       {picking && picked && mine && <Picker anchor={picking.anchor} onClose={() => setPicking(undefined)} onPick={(emoji) => toggle(picked, emoji, !(picked.reactions ?? []).some((each) => each.emoji === emoji && each.who.some((address) => address.toLowerCase() === mine.address.toLowerCase())))} />}

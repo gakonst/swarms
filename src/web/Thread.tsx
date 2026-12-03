@@ -46,7 +46,6 @@ export function ChatThread(props: {
   head?: ReactNode
   id: number
   items?: Items | undefined
-  onBack?: (() => void) | undefined
   onClose: () => void
   placeholder?: string | undefined
   sub?: string | undefined
@@ -191,7 +190,6 @@ export function ChatThread(props: {
       <header className="thread-head">
         <button aria-label="Close the thread" className="thread-close" onClick={props.onClose} type="button"><span aria-hidden="true" className="thread-x">×</span><span aria-hidden="true" className="thread-back">‹</span></button>
         <p><b>{props.title ?? 'Thread'}</b>{(props.sub || count > 0) && <span>{[props.sub, count > 0 ? `${count} ${count === 1 ? 'reply' : 'replies'}` : ''].filter(Boolean).join(' · ')}</span>}</p>
-        {props.onBack && <button className="btn btn-high thread-backit" onClick={props.onBack} type="button">Back it</button>}
       </header>
       <div
         className="thread-body chat-thread-body"
@@ -271,7 +269,7 @@ function AgentHead(props: { branch: Branch; helpers: readonly Crew.Member[]; mem
   )
 }
 
-export function AgentThread(props: { branches: readonly Branch[]; config: Config | undefined; id: number; onBack?: (() => void) | undefined; onClose: () => void; root: number | undefined; swarm: string }) {
+export function AgentThread(props: { branches: readonly Branch[]; config: Config | undefined; id: number; onClose: () => void; root: number | undefined; swarm: string }) {
   const branch = props.branches.find((each) => each.id === props.id)
   const member = branch ? Crew.member(branch) : undefined
   const helpers = props.branches.filter((each) => each.parent === props.id).map(Crew.member)
@@ -283,7 +281,6 @@ export function AgentThread(props: { branches: readonly Branch[]; config: Config
         config={props.config}
         head={<AgentHead branch={branch} helpers={helpers} member={member} />}
         id={props.root}
-        onBack={props.onBack}
         onClose={props.onClose}
         placeholder={`Message ${member.title}…`}
         sub={sub}
@@ -306,7 +303,6 @@ export function AgentThread(props: { branches: readonly Branch[]; config: Config
       <header className="thread-head">
         <button aria-label="Close the agent" className="thread-close" onClick={props.onClose} type="button"><span aria-hidden="true" className="thread-x">×</span><span aria-hidden="true" className="thread-back">‹</span></button>
         <p><b>{title}</b>{sub && <span>{sub}</span>}</p>
-        {props.onBack && <button className="btn btn-high thread-backit" onClick={props.onBack} type="button">Back it</button>}
       </header>
       <div className="thread-body chat-thread-body">
         {!branch || !member ? (
@@ -323,7 +319,7 @@ export function AgentThread(props: { branches: readonly Branch[]; config: Config
 
 const itemWords: Record<Drive.ItemState, string> = { dead: 'Dead end', done: 'Done', flying: 'Working', held: 'Taken', open: 'Open' }
 
-export function ItemThread(props: { config: Config | undefined; item: Drive.Item; items: readonly Drive.Item[]; onBack?: (() => void) | undefined; onClose: () => void; root: number; swarm: string }) {
+export function ItemThread(props: { config: Config | undefined; item: Drive.Item; items: readonly Drive.Item[]; onClose: () => void; root: number; swarm: string }) {
   const item = props.item
   const work = Work.of(item, props.items)
   const lead = item.source === 'lead'
@@ -346,7 +342,6 @@ export function ItemThread(props: { config: Config | undefined; item: Drive.Item
         </li>
       }
       id={props.root}
-      onBack={props.onBack}
       onClose={props.onClose}
       placeholder={item.state === 'done' || item.state === 'dead' ? 'Reply…' : 'Reply to steer this item…'}
       swarm={props.swarm}

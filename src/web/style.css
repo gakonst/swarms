@@ -1140,6 +1140,7 @@ kbd::after {
     scroll-behavior: auto !important;
   }
   .pane > :is(.thread, .chat-thread),
+  .tray-menu,
   .alert {
     animation-name: fade-in !important;
   }
