@@ -23,12 +23,12 @@
 .home-link { padding:0; border:0; background:none; font:inherit; color:var(--fg); text-decoration:underline; cursor:pointer; }
 .home-chips { display:flex; flex-wrap:wrap; gap:8px; }
 .home-chip { min-height:36px; padding:6px 14px; border:1px solid var(--edge); border-radius:999px; background:var(--bg); font:var(--body); color:var(--fg); text-align:left; cursor:pointer; overflow-wrap:anywhere; }
-.home-chip:hover { background:var(--wash); }
+@media (hover: hover) and (pointer: fine) { .home-chip:hover { background:var(--wash); } }
 .home-chip[data-start] { background:var(--high); border-color:var(--high); color:var(--bg); }
-.home-chip[data-start]:hover { background:var(--high-hover); }
+@media (hover: hover) and (pointer: fine) { .home-chip[data-start]:hover { background:var(--high-hover); } }
 .home-cards { display:grid; gap:8px; }
 .home-card { display:grid; gap:2px; width:100%; padding:10px 12px; border:1px solid var(--line); border-radius:12px; background:var(--bg); font:var(--body); color:var(--fg); text-align:left; text-decoration:none; cursor:pointer; }
-.home-card:hover { background:var(--wash); }
+@media (hover: hover) and (pointer: fine) { .home-card:hover { background:var(--wash); } }
 .home-card-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .home-card-meta { display:flex; flex-wrap:wrap; column-gap:12px; row-gap:2px; }
 .home-card-meta > span { white-space:nowrap; }
@@ -54,11 +54,10 @@
 }
 .home-ideas { display:grid; gap:8px; }
 .home-idea { display:grid; gap:2px; width:100%; padding:10px 12px; border:1px solid var(--edge); border-radius:12px; background:var(--bg); font:var(--body); color:var(--fg); text-align:left; cursor:pointer; overflow-wrap:anywhere; }
-.home-idea:hover { background:var(--wash); }
+@media (hover: hover) and (pointer: fine) { .home-idea:hover { background:var(--wash); } }
 .home-idea b { font-weight:400; }
 .home-idea span { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; font:var(--meta); color:var(--muted); }
-.home-thinking { animation:home-pulse 1.2s ease-in-out infinite alternate; }
-@keyframes home-pulse { from { opacity:.45; } to { opacity:1; } }
+.home-thinking { animation:breathe 1.2s ease-in-out infinite alternate; }
 @media (prefers-reduced-motion:reduce) { .home-thinking { animation:none; } }
 .home-hero { flex:1; min-height:0; display:flex; flex-direction:column; overflow-x:hidden; overflow-y:auto; overscroll-behavior:contain; padding:24px 16px calc(24px + env(safe-area-inset-bottom)); }
 .home-center { display:grid; gap:16px; width:100%; max-width:680px; margin:auto; }

@@ -125,7 +125,8 @@
   --radius-medium: 14px;
   --btn-height: 34px;
   --header-height: 68px;
-  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-move: cubic-bezier(0.645, 0.045, 0.355, 1);
 }
 
 @media (min-width: 600px) {
@@ -199,8 +200,10 @@ a {
   text-underline-offset: 0.15em;
 }
 
-a:hover {
-  color: var(--soft);
+@media (hover: hover) and (pointer: fine) {
+  a:hover {
+    color: var(--soft);
+  }
 }
 
 :focus-visible {
@@ -356,10 +359,11 @@ main {
   text-decoration: none;
   cursor: pointer;
   transition:
-    background-color 0.15s ease,
-    border-color 0.15s ease,
-    color 0.15s ease,
-    opacity 0.15s ease;
+    background-color 0.15s var(--ease),
+    border-color 0.15s var(--ease),
+    color 0.15s var(--ease),
+    opacity 0.15s var(--ease),
+    transform 0.12s var(--ease);
 }
 
 .btn:disabled {
@@ -372,9 +376,11 @@ main {
   backdrop-filter: blur(12px);
 }
 
-.btn-medium:not(:disabled):hover {
-  background: var(--glass-hover);
-  color: var(--fg);
+@media (hover: hover) and (pointer: fine) {
+  .btn-medium:not(:disabled):hover {
+    background: var(--glass-hover);
+    color: var(--fg);
+  }
 }
 
 .btn-medium:not(:disabled):active {
@@ -386,9 +392,11 @@ main {
   color: var(--bg);
 }
 
-.btn-high:not(:disabled):hover {
-  background: var(--high-hover);
-  color: var(--bg);
+@media (hover: hover) and (pointer: fine) {
+  .btn-high:not(:disabled):hover {
+    background: var(--high-hover);
+    color: var(--bg);
+  }
 }
 
 .btn-high:not(:disabled):active {
@@ -405,8 +413,10 @@ main {
   text-underline-offset: 0.2em;
 }
 
-.btn-minimal:not(:disabled):hover {
-  opacity: 0.7;
+@media (hover: hover) and (pointer: fine) {
+  .btn-minimal:not(:disabled):hover {
+    opacity: 0.7;
+  }
 }
 
 kbd {
@@ -506,8 +516,10 @@ kbd::after {
   min-width: 0;
 }
 
-.card:hover {
-  color: inherit;
+@media (hover: hover) and (pointer: fine) {
+  .card:hover {
+    color: inherit;
+  }
 }
 
 .meta {
@@ -551,7 +563,7 @@ kbd::after {
 .status[data-status='running'] i {
   border-color: var(--green);
   background: var(--green);
-  animation: pulse 1.6s ease-out infinite;
+  animation: live 1.4s ease-in-out infinite;
 }
 
 .status[data-status='paused'] i {
@@ -664,12 +676,15 @@ kbd::after {
   letter-spacing: 0.02em;
   cursor: pointer;
   transition:
-    background-color 0.15s ease,
-    border-color 0.15s ease;
+    background-color 0.15s var(--ease),
+    border-color 0.15s var(--ease),
+    transform 0.12s var(--ease);
 }
 
-.chip:hover {
-  border-color: var(--muted);
+@media (hover: hover) and (pointer: fine) {
+  .chip:hover {
+    border-color: var(--muted);
+  }
 }
 
 .machines {
@@ -708,11 +723,13 @@ kbd::after {
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: background-color 0.15s ease;
+  transition: background-color 0.15s var(--ease);
 }
 
-.note:not(:disabled):hover {
-  background: var(--surface);
+@media (hover: hover) and (pointer: fine) {
+  .note:not(:disabled):hover {
+    background: var(--surface);
+  }
 }
 
 .note:disabled {
@@ -722,18 +739,6 @@ kbd::after {
 .note .index {
   padding-top: 4px;
   color: var(--muted);
-}
-
-.share {
-  height: 2px;
-  margin-top: 10px;
-  background: var(--wash);
-}
-
-.share div {
-  height: 100%;
-  background: var(--fg);
-  transition: width 0.8s var(--ease);
 }
 
 .new .grid:first-child {
@@ -856,8 +861,10 @@ kbd::after {
   border: 0;
 }
 
-.markdown [data-markdown='code-header'] button:hover {
-  color: var(--fg);
+@media (hover: hover) and (pointer: fine) {
+  .markdown [data-markdown='code-header'] button:hover {
+    color: var(--fg);
+  }
 }
 
 .markdown [data-markdown='code-block'] pre {
@@ -1120,81 +1127,20 @@ kbd::after {
   }
 }
 
-@keyframes pulse {
-  0% {
-    
-  }
-  100% {
-    box-shadow: 0 0 0 7px rgba(0, 255, 0, 0);
-  }
-}
-
-@keyframes travel {
-  from {
-    stroke-dashoffset: 16;
-  }
-  to {
-    stroke-dashoffset: -100;
-  }
-}
-
-@keyframes hum {
-  50% {
-    opacity: 0.45;
-  }
-}
-
-@keyframes enter {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-    background-color: rgba(0, 255, 0, 0.22);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-@keyframes load {
-  from {
-    height: 12%;
-  }
-  to {
-    height: 88%;
-  }
-}
-
-@keyframes scan {
-  from {
-    top: 0;
-  }
-  to {
-    top: 100%;
-  }
-}
-
-@keyframes appear {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-}
-
-@keyframes vanish {
-  to {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
-    animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition: none !important;
+    transition-property: opacity, color, background-color, border-color !important;
+    scroll-behavior: auto !important;
+  }
+  .pane > :is(.thread, .chat-thread),
+  .alert {
+    animation-name: fade-in !important;
+  }
+  .lost-orbit {
+    animation: breathe 1.2s ease-in-out infinite alternate !important;
   }
 }
 
@@ -1212,12 +1158,15 @@ kbd::after {
   white-space: nowrap;
   cursor: pointer;
   transition:
-    background-color 0.15s ease,
-    color 0.15s ease;
+    background-color 0.15s var(--ease),
+    color 0.15s var(--ease),
+    transform 0.12s var(--ease);
 }
 
-.mode:not(:disabled):hover {
-  color: var(--fg);
+@media (hover: hover) and (pointer: fine) {
+  .mode:not(:disabled):hover {
+    color: var(--fg);
+  }
 }
 
 .mode:disabled {
@@ -1263,4 +1212,33 @@ kbd::after {
   .btn-minimal {
     min-height: 24px;
   }
+}
+
+@keyframes live {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@keyframes breathe {
+  from {
+    opacity: 0.5;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+:is(.btn, .chip, .chat-send, .chat-ai, .home-send, .home-chip, .mode, .sheet-close, .thread-close, .viewer-close, .find-close, .tab-close, .hello-close, .since-close):not(:disabled):active {
+  transform: scale(0.97);
 }

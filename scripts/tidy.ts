@@ -176,6 +176,90 @@ function unitTests(): Hit[] {
   return walk('.', (path) => /\.test\.tsx?$/.test(path) && !path.startsWith('test/dst/')).map((file) => ({ file, line: 1, text: 'test file' }))
 }
 
+type Block = { at: number; close: number; header: string; open: number; within: string[] }
+
+function cssBlocks(text: string): Block[] {
+  const found: Block[] = []
+  const stack: { at: number; header: string; open: number }[] = []
+  let seg = 0
+  for (let i = 0; i < text.length; i++) {
+    if (text.startsWith('/*', i)) {
+      i = text.indexOf('*/', i + 2) + 1
+      seg = i + 1
+      continue
+    }
+    const c = text[i]
+    if (c === '"' || c === "'") {
+      let j = i + 1
+      while (j < text.length && text[j] !== c) j += text[j] === '\\' ? 2 : 1
+      i = j
+      continue
+    }
+    if (c === '{') {
+      const raw = text.slice(seg, i)
+      stack.push({ at: seg + raw.length - raw.trimStart().length, header: raw.trim(), open: i })
+      seg = i + 1
+    } else if (c === '}') {
+      const top = stack.pop()
+      if (top) found.push({ ...top, close: i, within: stack.map((one) => one.header) })
+      seg = i + 1
+    } else if (c === ';') seg = i + 1
+  }
+  return found
+}
+
+function topSplit(text: string) {
+  const parts: string[] = []
+  let depth = 0
+  let part = ''
+  for (const c of text) {
+    if (c === '(' || c === '[') depth++
+    if (c === ')' || c === ']') depth--
+    if (c === ',' && depth === 0) {
+      parts.push(part)
+      part = ''
+    } else part += c
+  }
+  return [...parts, part]
+}
+
+const pointerMedia = /hover:\s*hover/
+const strongCurve = /cubic-bezier\(|steps\(|var\(--ease|\blinear\b|ease-out|ease-in-out/
+const quickestMs = 300
+const sheets = walk('src/web', (path) => path.endsWith('.css'))
+
+function motion(): Hit[] {
+  const read = sheets.map((file) => ({ file, text: readFileSync(join(root, file), 'utf8') }))
+  const used = new Set(read.flatMap(({ text }) => [...text.matchAll(/animation(?:-name)?\s*:([^;{}]*)/g)].flatMap((found) => found[1]!.split(/[\s,]+/))))
+  return read.flatMap(({ file, text }) => {
+    const hits: Hit[] = []
+    const say = (at: number, what: string) => hits.push({ file, line: text.slice(0, at).split('\n').length, text: what.slice(0, 100) })
+    for (const block of cssBlocks(text)) {
+      const body = text.slice(block.open + 1, block.close)
+      if (block.header.startsWith('@keyframes')) {
+        const name = block.header.split(/\s+/)[1] ?? ''
+        if (!used.has(name)) say(block.at, 'unused @keyframes ' + name)
+        const moved = new Set([...body.matchAll(/([a-z-]+)\s*:/g)].map((found) => found[1]!).filter((prop) => prop !== 'transform' && prop !== 'opacity'))
+        for (const prop of moved) say(block.at, '@keyframes ' + name + ' animates ' + prop + ', not transform or opacity')
+        continue
+      }
+      if (block.header.startsWith('@') || block.within.some((header) => header.startsWith('@keyframes'))) continue
+      if (block.header.includes(':hover') && !block.within.some((header) => pointerMedia.test(header)))
+        say(block.at, block.header + ' hovers on touch: wrap it in @media (hover: hover) and (pointer: fine)')
+      for (const found of body.matchAll(/transition\s*:([^;]*)/g))
+        for (const part of topSplit(found[1]!)) {
+          const said = part.trim()
+          if (!said || said.startsWith('none')) continue
+          const time = /(\d*\.?\d+)(ms|s)\b/.exec(said)
+          const ms = time ? Number(time[1]) * (time[2] === 's' ? 1000 : 1) : 0
+          if (ms > quickestMs) say(block.at, block.header + ' transitions ' + said + ': keep UI under 300ms')
+          if (!strongCurve.test(said)) say(block.at, block.header + ' transitions ' + said + ' on a weak curve: use var(--ease) or var(--ease-move)')
+        }
+    }
+    return hits
+  })
+}
+
 const rules: Rule[] = [
   { name: 'comments', about: 'No comments in code.', why: 'pre-existing; delete it or say it in a name', scan: comments },
   {
@@ -183,6 +267,13 @@ const rules: Rule[] = [
     about: 'No await per iteration over independent items: start them together with Promise.all.',
     why: 'pre-existing; run with Promise.all or make the order a named dependency',
     scan: loopAwaits,
+  },
+  {
+    name: 'motion',
+    about:
+      'Motion feels native: hover only on real pointers, strong ease-out curves, UI transitions under 300ms, keyframes only on transform and opacity, no unused keyframes.',
+    why: 'one-shot highlight that fades a fresh row in once',
+    scan: () => [],
   },
   {
     name: 'unbounded-waits',
@@ -283,6 +374,7 @@ function shellComments(): Hit[] {
 }
 function scan(rule: Rule): Hit[] {
   if (rule.name === 'unit-tests') return unitTests()
+  if (rule.name === 'motion') return motion()
   const own = sources.flatMap(({ file, source }) => rule.scan(file, source))
   if (rule.name !== 'comments') return own
   return [...own, ...commented.flatMap(({ file, source }) => comments(file, source)), ...shellComments()]

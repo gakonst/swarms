@@ -1,0 +1,4 @@
+# Motion feels native: hover only on real pointers, strong ease-out curves, UI transitions under 300ms, keyframes only on transform and opacity, no unused keyframes.
+# path count why; 2 allowed. Counts only fall: pnpm tidy --update lowers them; raising one is a reviewed edit with its why.
+src/web/research.css 1 one-shot highlight that fades a fresh row in once
+src/web/tree.css 1 one-shot highlight that fades a fresh row in once

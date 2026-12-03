@@ -43,7 +43,7 @@
 
 .strip-title:has(+ .strip-edit) { flex:0 1 auto; }
 .strip-edit { flex:none; display:inline-flex; align-items:center; gap:6px; height:28px; min-width:28px; margin-right:auto; padding:0 6px; border:0; border-radius:8px; background:none; color:var(--faint); cursor:pointer; }
-.strip-edit:hover { background:var(--wash); color:var(--fg); }
+@media (hover: hover) and (pointer: fine) { .strip-edit:hover { background:var(--wash); color:var(--fg); } }
 .strip-edit svg { width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linejoin:round; }
 .strip-edit span { font:11px var(--mono); }
 .edit-sheet { align-items:center; justify-content:center; padding:16px; }
@@ -55,7 +55,7 @@
 .edit-looks { display:grid; gap:8px; min-width:0; }
 .edit-emojis { display:grid; grid-template-columns:repeat(8, minmax(0, 1fr)); gap:2px; }
 .edit-emoji { display:grid; place-items:center; height:32px; padding:0; border:0; border-radius:8px; background:none; font-size:19px; line-height:1; cursor:pointer; }
-.edit-emoji:hover { background:var(--wash); }
+@media (hover: hover) and (pointer: fine) { .edit-emoji:hover { background:var(--wash); } }
 .edit-emoji[aria-checked='true'] { background:var(--wash); box-shadow:inset 0 0 0 1.5px var(--fg); }
 .edit-colors { display:flex; flex-wrap:wrap; gap:6px; }
 .edit-color { display:grid; place-items:center; width:28px; height:28px; padding:0; border:0; border-radius:50%; background:none; cursor:pointer; }
@@ -63,7 +63,7 @@
 .edit-color[aria-checked='true'] { box-shadow:0 0 0 1.5px var(--fg); }
 .edit-other { display:flex; flex-wrap:wrap; gap:4px 14px; }
 .edit-link { min-height:24px; padding:0; border:0; background:none; font:inherit; font-size:13px; color:var(--muted); text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
-.edit-link:hover { color:var(--fg); }
+@media (hover: hover) and (pointer: fine) { .edit-link:hover { color:var(--fg); } }
 .edit-field { display:grid; gap:5px; }
 .edit-field > span:first-child { font:11px var(--mono); letter-spacing:.02em; text-transform:uppercase; color:var(--muted); }
 .edit-field input { width:100%; min-width:0; height:40px; padding:0 12px; border:1px solid var(--edge); border-radius:10px; background:var(--bg); font:inherit; font-size:16px; color:var(--fg); }
@@ -79,8 +79,7 @@
   .edit-card { max-width:none; border-radius:16px 16px 0 0; padding-bottom:calc(20px + env(safe-area-inset-bottom)); }
 }
 
-
 .hello { display:flex; align-items:flex-start; gap:8px; margin:0 0 8px; padding:10px 6px 10px 12px; border-radius:10px; background:var(--wash); }
 .hello-line { flex:1; min-width:0; margin:0; font:var(--meta); color:var(--muted); }
 .hello-close { flex:none; display:grid; place-items:center; width:24px; height:24px; padding:0; border:0; border-radius:6px; background:none; font:var(--meta); color:var(--faint); cursor:pointer; }
-.hello-close:hover { background:var(--bg); color:var(--fg); }
+@media (hover: hover) and (pointer: fine) { .hello-close:hover { background:var(--bg); color:var(--fg); } }
