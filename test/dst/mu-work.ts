@@ -2,6 +2,7 @@ import { registerHooks } from 'node:module'
 import type * as DriveModule from '../../src/worker/Drive.ts'
 import type * as OperationsModule from '../../src/worker/Operations.ts'
 import type * as RunModule from '../run.ts'
+import type * as SiteModule from '../../src/worker/site.ts'
 import type * as WorkModule from '../../src/web/work.ts'
 import type * as Shared from '../../src/shared/Drive.ts'
 import * as Limits from '../../src/shared/Limits.ts'
@@ -26,6 +27,7 @@ const limits = {
 const named = {
   steps: "an item's steps are every step the AI took in the turn that worked it",
   only: "an item's steps hold no step from before or after its turn",
+  web: "the web reads an item's steps through the site exactly as the API serves them",
   words:
     'an item says it is being worked only while a turn or an agent has it, shows steps exactly when a turn worked it, and names the other items of that turn',
 }
@@ -95,6 +97,7 @@ async function world(seed: string): Promise<Outcome> {
   const Operations = await load<typeof OperationsModule>('src/worker/Operations.ts')
   const Drive = await load<typeof DriveModule>('src/worker/Drive.ts')
   const Work = await load<typeof WorkModule>('src/web/work.ts')
+  const site = (await load<typeof SiteModule>('src/worker/site.ts')).default
   applied()
   const owned = new Map<number, number[]>()
   const loose: number[] = []
@@ -132,6 +135,8 @@ async function world(seed: string): Promise<Outcome> {
   try {
     ;(w.env as unknown as Record<string, unknown>)['SWARMS'] = { get: () => w.swarm, idFromName: (name: string) => name }
     await w.seed()
+    const db = w.env.DB as unknown as Record<string, unknown>
+    db['withSession'] = () => db
     Drive.ensure(w.swarm)
     for (let k = random.int(limits.itemsLeast, limits.itemsMost); k > 0; k--) add()
     const rings = random.int(limits.ringsLeast, limits.ringsMost)
@@ -155,6 +160,15 @@ async function world(seed: string): Promise<Outcome> {
         continue
       }
       pages.set(n, new Set(page.value.entries.map((entry) => entry.seq)))
+      const read = await site.fetch(
+        new Request('https://swarms.test/api/swarms/' + Run.id + '/feed?after=0&limit=' + Limits.Operations.pageMost + '&turn=' + n),
+        w.env,
+        { passThroughOnException() {}, props: {}, waitUntil() {} } as never,
+      )
+      const got = read.ok ? ((await read.json()) as { entries: { seq: number }[] }).entries.map((entry) => entry.seq) : null
+      const want = page.value.entries.map((entry) => entry.seq)
+      if (got === null) fail(named.web, 'the site answered ' + read.status + ' for turn ' + n + ': ' + (await read.clone().text()).slice(0, 300))
+      else if (got.join() !== want.join()) fail(named.web, 'turn ' + n + ' reads ' + got.length + ' steps on the site and ' + want.length + ' from the API')
     }
     for (const [n, seqs] of owned)
       for (const seq of seqs) if (!pages.get(n)?.has(seq)) fail(named.steps, 'turn ' + n + ' took step ' + seq + ' but its items do not show it')
@@ -186,6 +200,18 @@ export const scenarios: Record<string, (seed: string) => Promise<Outcome>> = { w
 const seeds = ['1', '2', '3', '4']
 
 export const canaries: Canary[] = [
+  {
+    flip: mutant(
+      'work.web',
+      'src/worker/site.ts',
+      "{ ...c.req.query(), swarm: c.req.param('id') })",
+      "{ ...c.req.query(), turn: undefined, swarm: c.req.param('id') })",
+    ),
+    invariant: named.web,
+    name: 'work.web',
+    scenario: 'work_world',
+    seeds,
+  },
   {
     flip: mutant('work.only', 'src/worker/Feed.ts', '  return { from, to }\n', '  return { from, to: null }\n'),
     invariant: named.only,

@@ -197,13 +197,7 @@ app.get('/api/swarms/:id/git/:read', async (c) => {
 })
 app.get('/api/swarms/:id/code', async (c) => Problem.respond(await Operations.code(c.env, { swarm: c.req.param('id') })))
 app.get('/api/swarms/:id/feed', async (c) => {
-  const paged = await Operations.paged(c.env, {
-    after: c.req.query('after'),
-    limit: c.req.query('limit'),
-    before: c.req.query('before'),
-    swarm: c.req.param('id'),
-    who: c.req.query('who'),
-  })
+  const paged = await Operations.paged(c.env, { ...c.req.query(), swarm: c.req.param('id') })
   if (!paged.ok) return Problem.json(paged)
   const tag = Edge.tag('sf', c.req.raw, String(paged.value.last))
   return Edge.matches(c.req.raw, tag) ? Edge.unchanged(tag) : Edge.tagged(c.json(paged.value.page), tag)
