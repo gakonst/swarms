@@ -13,11 +13,11 @@
 
 .find-scrim { position:fixed; inset:0; z-index:80; display:flex; align-items:flex-start; justify-content:center; padding:min(12vh, 120px) 16px 16px; background:color-mix(in srgb, var(--fg) 16%, transparent); }
 .find { display:flex; flex-direction:column; width:min(640px, 100%); max-height:min(580px, calc(var(--screen, 100dvh) - 32px)); overflow:hidden; border:1px solid var(--line); border-radius:16px; background:var(--bg); box-shadow:0 24px 64px rgba(0, 0, 0, .18); }
-.find-field { flex:none; display:flex; align-items:center; gap:10px; height:56px; padding:0 14px 0 16px; border-bottom:1px solid var(--line); color:var(--muted); }
-.find-field svg { flex:none; width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; }
-.find-field input { flex:1; min-width:0; height:100%; padding:0; border:0; outline:0; background:none; font:var(--body); color:var(--fg); }
+.find-field { flex:none; gap:10px; margin:8px 8px 2px; padding:0 6px 0 var(--field-pad); }
+.find-field svg { flex:none; width:18px; height:18px; fill:none; stroke:var(--muted); stroke-width:1.6; stroke-linecap:round; }
+.find-field input { -webkit-appearance:none; appearance:none; }
 .find-field input::-webkit-search-cancel-button { display:none; }
-.find-close { flex:none; display:grid; place-items:center; min-width:32px; min-height:28px; padding:0; border:0; background:none; color:var(--faint); cursor:pointer; }
+.find-close { flex:none; display:grid; place-items:center; min-width:32px; height:calc(var(--field-height) - 14px); padding:0 4px; border:0; border-radius:8px; background:none; color:var(--faint); cursor:pointer; }
 .find-close kbd { padding:3px 6px; border:1px solid var(--line); border-radius:6px; font:var(--meta); }
 .find-close span { display:none; font:var(--body); color:var(--fg); }
 @media (pointer:coarse) {

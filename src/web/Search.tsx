@@ -353,7 +353,7 @@ function Sheet() {
   return (
     <div className="find-scrim" onPointerDown={(event) => event.target === event.currentTarget && show(false)}>
       <div aria-label="Search swarms" aria-modal="true" className="find" role="dialog">
-        <label className="find-field">
+        <label className="find-field field">
           <svg aria-hidden="true" viewBox="0 0 16 16">
             <circle cx="7" cy="7" r="4.5" />
             <path d="m10.5 10.5 3 3" />

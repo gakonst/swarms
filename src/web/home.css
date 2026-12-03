@@ -41,10 +41,9 @@
 .home-card-start { grid-template-columns:minmax(0, 1fr) auto; align-items:center; gap:12px; border-style:dashed; }
 .home-dock { display:grid; gap:8px; padding:8px 16px calc(12px + env(safe-area-inset-bottom)); background:var(--bg); }
 .home-hints { display:grid; gap:6px; max-height:min(50vh, 360px); overflow-y:auto; }
-.home-bar { display:flex; align-items:flex-end; gap:8px; padding:6px 6px 6px 14px; border:1px solid var(--edge); border-radius:20px; background:var(--bg); }
-.home-bar:focus-within { border-color:var(--fg); }
-.home-bar textarea { flex:1; min-width:0; min-height:28px; margin:4px 0; padding:0; border:0; outline:0; resize:none; background:none; font:var(--body); color:var(--fg); }
-.home-send { flex:none; width:36px; height:36px; border:0; border-radius:50%; background:var(--high); color:var(--bg); font:var(--body); cursor:pointer; }
+.home-bar.field { align-items:flex-end; padding:0 6px 0 var(--field-pad); }
+.home-bar.field textarea { padding:calc((var(--field-height) - 2px - 1lh) / 2) 0; overflow-y:auto; }
+.home-send { flex:none; display:grid; place-items:center; width:32px; height:calc(var(--field-height) - 14px); margin:6px 0; padding:0; border:0; border-radius:8px; background:var(--high); color:var(--bg); font:var(--body); line-height:1; cursor:pointer; transition:background-color .15s var(--ease); }
 .home-send:disabled { background:var(--grey-300); cursor:default; }
 .home .username { padding:12px; border:1px solid var(--line); border-radius:12px; }
 @media (min-width: 900px) {
@@ -63,7 +62,6 @@
 .home-center { display:grid; gap:16px; width:100%; max-width:680px; margin:auto; }
 .home-title { margin:0; font:var(--title); font-size:28px; letter-spacing:-.01em; text-align:center; color:var(--fg); }
 .home-lede { margin:-4px 0 4px; font:var(--body); color:var(--muted); text-align:center; }
-.home-hero .home-bar { min-height:56px; align-items:center; padding:8px 8px 8px 18px; border-radius:28px; box-shadow:0 4px 24px rgba(0,0,0,.06); }
 .home-hero .home-chips { justify-content:center; }
 .home-hero .home-hints { max-height:none; }
 .home-steps { display:grid; gap:12px; margin:12px 0 0; padding:0; list-style:none; counter-reset:step; }

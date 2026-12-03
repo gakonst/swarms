@@ -551,7 +551,7 @@ export function Home(props: { config: Config | undefined }) {
   }
 
   const bar = (
-    <div className="home-bar">
+    <div className="home-bar field">
       <textarea
         aria-label="What do you want solved?"
         enterKeyHint="send"

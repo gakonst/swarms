@@ -134,6 +134,7 @@ export function StartSheet(props: { ask?: string | undefined; config: Config | u
           <span>What do you want solved?</span>
           <textarea
             autoFocus
+            className="field"
             disabled={busy}
             onChange={(event) => setQuestion(event.target.value)}
             placeholder="Port sqlite to Rust"
