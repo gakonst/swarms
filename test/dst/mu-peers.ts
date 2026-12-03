@@ -19,11 +19,13 @@ const limits = {
   hostChance: 0.05,
   addChance: 0.08,
   nextChance: 0.3,
+  mostMost: 3,
   backoffMs: 60 * 60_000,
 }
 
 const named = {
-  single: 'a Board item has at most one holder, and a connected agent holds at most one item',
+  single: 'a Board item has at most one holder, and a connected agent holds at most the number of items it asked for',
+  held: 'next lists exactly the items the agent holds, with their leases',
   fence: 'a write with a lease that is not the live one is refused and changes nothing',
   lapse: 'an item whose lease ran out is back on the Board after the next call',
   backoff: 'an agent is not handed an item it handed back within the backoff',
@@ -110,21 +112,24 @@ async function peers(seed: string): Promise<Outcome> {
     }
     add(random.int(limits.itemsLeast, limits.itemsMost))
     const owners = ['0x' + 'b'.repeat(40), '0x' + 'c'.repeat(40)]
-    const agents: { id: number; owner: string }[] = []
+    const agents: { id: number; most: number; owner: string }[] = []
     const count = random.int(limits.agentsLeast, limits.agentsMost)
     for (let k = 0; k < count; k++) {
       const owner = random.pick(owners)
       const made = Peers.connect(self, { model: 'unknown', name: 'agent-' + k, owner }, now)
-      if (made.ok) agents.push({ id: made.value.id, owner })
+      if (made.ok) agents.push({ id: made.value.id, most: random.int(1, limits.mostMost), owner })
     }
-    const live = new Map<number, Held>()
+    const live = new Map<number, Held[]>()
     const dead: (Held & { agent: number; owner: string })[] = []
     const left = new Map<string, number>()
     let turn = 0
     const row = (id: number) => JSON.stringify(sql.exec('SELECT state, holder, lease, until, why FROM board_items WHERE id = ?', id).toArray()[0] ?? null)
     const check = (what: string) => {
-      const twice = sql.exec("SELECT holder, COUNT(*) AS n FROM board_items WHERE state = 'held' GROUP BY holder HAVING COUNT(*) > 1").toArray()
-      if (twice.length) fail(named.single, what + ': agent ' + String(twice[0]?.['holder']) + ' holds ' + String(twice[0]?.['n']) + ' items')
+      for (const counted of sql.exec("SELECT holder, COUNT(*) AS n FROM board_items WHERE state = 'held' GROUP BY holder").toArray()) {
+        const most = agents.find((one) => one.id === Number(counted['holder']))?.most ?? 0
+        if (Number(counted['n']) > most)
+          fail(named.single, what + ': agent ' + String(counted['holder']) + ' holds ' + String(counted['n']) + ' items, more than ' + most)
+      }
       const odd = Number(
         sql.exec("SELECT COUNT(*) AS n FROM board_items WHERE (state = 'held') != (holder IS NOT NULL AND lease IS NOT NULL AND until IS NOT NULL)").one()['n'],
       )
@@ -133,12 +138,14 @@ async function peers(seed: string): Promise<Outcome> {
       if (stale) fail(named.lapse, what + ': ' + stale + ' items still held past their lease')
     }
     const lapsed = () => {
-      for (const [agent, held] of live) {
-        const state = sql.exec('SELECT state, holder, lease FROM board_items WHERE id = ?', held.item).toArray()[0]
-        if (!state || state['state'] !== 'held' || Number(state['holder']) !== agent || state['lease'] !== held.lease) {
-          live.delete(agent)
-          dead.push({ ...held, agent, owner: agents.find((one) => one.id === agent)?.owner ?? '' })
-        }
+      for (const [agent, list] of live) {
+        const kept = list.filter((held) => {
+          const state = sql.exec('SELECT state, holder, lease FROM board_items WHERE id = ?', held.item).toArray()[0]
+          const still = Boolean(state && state['state'] === 'held' && Number(state['holder']) === agent && state['lease'] === held.lease)
+          if (!still) dead.push({ ...held, agent, owner: agents.find((one) => one.id === agent)?.owner ?? '' })
+          return still
+        })
+        live.set(agent, kept)
       }
     }
     const total = random.int(limits.stepsLeast, limits.stepsMost)
@@ -184,7 +191,13 @@ async function peers(seed: string): Promise<Outcome> {
         check('stale write')
         continue
       }
-      const mine = live.get(one.id)
+      const list = live.get(one.id) ?? []
+      const mine = list.length ? random.pick(list) : undefined
+      const drop = (item: number) =>
+        live.set(
+          one.id,
+          (live.get(one.id) ?? []).filter((held) => held.item !== item),
+        )
       const pick = random.int(0, 9)
       if (!mine || random.chance(limits.nextChance)) {
         const holders = new Map(
@@ -193,17 +206,30 @@ async function peers(seed: string): Promise<Outcome> {
             .toArray()
             .map((held) => [Number(held['id']), Number(held['holder'])] as const),
         )
-        const taken = Peers.next(self, { agent: one.id, owner: one.owner }, now)
+        const taken = Peers.next(self, { agent: one.id, most: one.most, owner: one.owner }, now)
+        if (taken.ok) {
+          const listed = taken.value.held
+            .map((held) => held.item + ':' + held.lease)
+            .sort()
+            .join(',')
+          const actual = sql
+            .exec("SELECT id, lease FROM board_items WHERE state = 'held' AND holder = ?", one.id)
+            .toArray()
+            .map((held) => String(held['id']) + ':' + String(held['lease']))
+            .sort()
+            .join(',')
+          if (listed !== actual) fail(named.held, 'agent ' + one.id + ' was told it holds [' + listed + '] but holds [' + actual + ']')
+        }
         if (taken.ok && taken.value.item) {
           const holder = holders.get(taken.value.item.id)
           if (holder !== undefined && holder !== one.id)
             fail(named.single, 'agent ' + one.id + ' took item ' + taken.value.item.id + ', which agent ' + holder + ' holds')
           const item = taken.value.item.id
           const back = left.get(one.id + ':' + item)
-          if (back !== undefined && now - back < limits.backoffMs && (!mine || mine.item !== item))
+          const had = list.some((held) => held.item === item)
+          if (back !== undefined && now - back < limits.backoffMs && !had)
             fail(named.backoff, 'agent ' + one.id + ' got item ' + item + ' back ' + (now - back) + ' ms after handing it back')
-          if (mine && mine.item !== item) dead.push({ ...mine, agent: one.id, owner: one.owner })
-          live.set(one.id, { item, lease: taken.value.lease })
+          if (!had) live.set(one.id, [...list, { item, lease: taken.value.lease }])
         }
       } else if (pick < 4) Peers.beat(self, { agent: one.id, item: mine.item, lease: mine.lease, owner: one.owner }, now)
       else if (pick < 7) Peers.speak(self, { agent: one.id, item: mine.item, lease: mine.lease, owner: one.owner, text: 'progress ' + steps }, now)
@@ -221,13 +247,13 @@ async function peers(seed: string): Promise<Outcome> {
           now,
         )
         if (done.ok) {
-          live.delete(one.id)
+          drop(mine.item)
           dead.push({ ...mine, agent: one.id, owner: one.owner })
         }
       } else {
         const gone = Peers.release(self, { agent: one.id, item: mine.item, lease: mine.lease, note: 'stuck', owner: one.owner, reason: 'stuck' }, now)
         if (gone.ok) {
-          live.delete(one.id)
+          drop(mine.item)
           for (const key of [...left.keys()]) if (key.endsWith(':' + mine.item)) left.delete(key)
           left.set(one.id + ':' + mine.item, now)
           dead.push({ ...mine, agent: one.id, owner: one.owner })
@@ -258,9 +284,26 @@ export const canaries: Canary[] = [
     seeds,
   },
   {
-    flip: mutant('peers.single', 'src/worker/Peers.ts', 'const mine = guards.single ?', 'const mine = !guards.single ?'),
+    flip: mutant(
+      'peers.single',
+      'src/worker/Peers.ts',
+      'if (guards.single && first && first.lease && mine.length >= most)',
+      'if (!guards.single && first && first.lease && mine.length >= most)',
+    ),
     invariant: named.single,
     name: 'peers.single',
+    scenario: 'peers',
+    seeds,
+  },
+  {
+    flip: mutant(
+      'peers.held',
+      'src/worker/Peers.ts',
+      'const held = [...holding(mine), { item: Number(pick.id), lease, until }]',
+      'const held = [...holding(mine)]',
+    ),
+    invariant: named.held,
+    name: 'peers.held',
     scenario: 'peers',
     seeds,
   },

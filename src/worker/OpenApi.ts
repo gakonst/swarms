@@ -147,17 +147,22 @@ const itemParameter = parameter('item', 'path', integer, 'The Board item id next
 
 const told = object({ at: time, id: integer, text: string })
 
+const holding = object({ item: integer, lease: string, until: time })
+
+const held = { description: 'Every item this agent holds now, with its lease, so a restarted agent picks all of them up again.', items: holding, type: 'array' }
+
 const taken = {
   oneOf: [
     object({
       goal: string,
+      held,
       inbox: { items: told, type: 'array' },
       item: object({ at: time, id: integer, notes: { items: string, type: 'array' }, source: { enum: ['human', 'lead', 'agent'], type: 'string' }, title: string }),
       lease: string,
       renew: { description: 'Beat at least this often, in ms.', type: 'integer' },
       until: time,
     }),
-    object({ empty: { type: 'boolean' }, goal: string, inbox: { items: told, type: 'array' }, item: { type: 'null' }, retry: { description: 'Ask again after this many ms.', type: 'integer' } }),
+    object({ empty: { type: 'boolean' }, goal: string, held, inbox: { items: told, type: 'array' }, item: { type: 'null' }, retry: { description: 'Ask again after this many ms.', type: 'integer' } }),
   ],
 }
 
@@ -1273,9 +1278,10 @@ export function document(origin: string) {
       '/v1/swarms/{id}/agents/{agent}/next': {
         post: {
           description:
-            "Takes the next open Board item for this agent with a lease (riders' items first, then the oldest), or answers the one it already holds. item null means nothing is open: ask again after retry ms; empty true means the Board has no items at all. inbox holds new messages people left in the agent's thread.",
+            "Takes the next open Board item for this agent with a lease (riders' items first, then the oldest) while it holds fewer than most items (1 unless the body says more), or answers the oldest one it holds when it is at most. held lists every item it holds with its lease. item null means nothing is open: ask again after retry ms; empty true means the Board has no items at all. inbox holds new messages people left in the agent's thread.",
           operationId: 'nextItem',
           parameters: [swarm, agentParameter],
+          requestBody: { content: { 'application/json': { schema: input(Operations.schema.agentNext.omit({ agent: true, swarm: true })) } }, required: false },
           responses: { ...ok(taken, 'The item and its lease, or none.'), ...failures(badRequest, unauthorized, forbidden, notFound, conflict, unavailable) },
           summary: 'Take the next Board item',
         },

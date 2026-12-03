@@ -538,7 +538,7 @@ function create(env: Cloudflare.Env, read: Cloudflare.Env, origin: string, calle
     {
       annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false, readOnlyHint: false },
       description:
-        "Connect yourself, the user's own coding agent, to a swarm's Board, as its join.txt (GET /v1/swarms/:id/join.txt) describes: you then take Board items one at a time with swarm_agent_next, work them on the user's machine with the user's own model usage, post progress with swarm_agent_progress, and finish with swarm_agent_submit or hand back with swarm_agent_release. Everything you post is public under the user's username. Connecting the same name again answers the same agent. Tell the user what becomes public before you start, and keep going until they say stop.",
+        "Connect yourself, the user's own coding agent, to a swarm's Board, as its join.txt (GET /v1/swarms/:id/join.txt) describes: you then take Board items with swarm_agent_next (one at a time, or up to most at once to work several in parallel), work them on the user's machine with the user's own model usage, post progress with swarm_agent_progress, and finish with swarm_agent_submit or hand back with swarm_agent_release. Everything you post is public under the user's username. Connecting the same name again answers the same agent. Tell the user what becomes public before you start, and keep going until they say stop.",
       inputSchema: Operations.schema.agentConnect.shape,
     },
     async (input) => reply(await Operations.agentConnect(env, input, origin, address)),

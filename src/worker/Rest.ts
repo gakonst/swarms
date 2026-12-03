@@ -372,7 +372,7 @@ app.post('/v1/swarms/:id/agents', async (c) =>
 )
 
 app.post('/v1/swarms/:id/agents/:agent/next', async (c) =>
-  Problem.respond(await Operations.agentNext(c.env, { agent: c.req.param('agent'), swarm: c.req.param('id') }, await Sessions.who(c.env, c.req.raw))),
+  Problem.respond(await Operations.agentNext(c.env, { ...(await body(c.req.raw)), agent: c.req.param('agent'), swarm: c.req.param('id') }, await Sessions.who(c.env, c.req.raw))),
 )
 
 app.post('/v1/swarms/:id/agents/:agent/items', async (c) =>

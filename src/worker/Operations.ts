@@ -237,7 +237,17 @@ export const schema = {
       .describe("A short name for the agent, such as ada-laptop. The same account connecting the same name again gets the same agent back."),
     swarm: id,
   }),
-  agentNext: z.object({ agent: peerId, swarm: id }),
+  agentNext: z.object({
+    agent: peerId,
+    most: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(Limits.Peers.heldMost)
+      .default(1)
+      .describe('How many items this agent may hold at once. Below that it takes a new open item; at it, next answers the oldest item it holds again. Raise it to work several items in parallel, such as one per subagent.'),
+    swarm: id,
+  }),
   agentProgress: z.object({ agent: peerId, item: itemId, lease, swarm: id, text: z.string().trim().min(1).max(Limits.Peers.textChars).optional().describe("A progress note for the item's thread; leave it out for a plain beat that only renews the lease.") }),
   agentSubmit: z.object({
     agent: peerId,
@@ -2531,7 +2541,7 @@ export async function agentNext(env: Cloudflare.Env, input: Input<'agentNext'>, 
   if (!parsed.ok) return parsed
   const row = await crewed(env, parsed.value.swarm, address)
   if (!row.ok) return row
-  const taken = leased(await stub(env, row.value.id).peerNext(row.value.id, { agent: parsed.value.agent, owner: address as Address }).catch(updating))
+  const taken = leased(await stub(env, row.value.id).peerNext(row.value.id, { agent: parsed.value.agent, most: parsed.value.most, owner: address as Address }).catch(updating))
   return taken.ok ? Problem.ok({ ...taken.value, goal: row.value.goal }) : taken
 }
 

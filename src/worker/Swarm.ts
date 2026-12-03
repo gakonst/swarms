@@ -1131,7 +1131,7 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     return this.crewed(swarm, () => Peers.connect(this, input, Date.now()))
   }
 
-  peerNext(swarm: string, input: { agent: number; owner: string }) {
+  peerNext(swarm: string, input: { agent: number; most?: number; owner: string }) {
     return this.crewed(swarm, () => Peers.next(this, input, Date.now()))
   }
 

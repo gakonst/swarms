@@ -24,7 +24,11 @@ export type Work = { at: number; id: number; notes: string[]; source: Origin; ti
 
 export type Told = { at: number; id: number; text: string }
 
-export type Taken = { inbox: Told[]; item: Work; lease: string; renew: number; until: number } | { empty: boolean; inbox: Told[]; item: null; retry: number }
+export type Holding = { item: number; lease: string; until: number }
+
+export type Taken =
+  | { held: Holding[]; inbox: Told[]; item: Work; lease: string; renew: number; until: number }
+  | { empty: boolean; held: Holding[]; inbox: Told[]; item: null; retry: number }
 
 export type Beat = { inbox: Told[]; until: number }
 
@@ -185,24 +189,27 @@ export function connect(self: Swarm, input: { model: string; name: string; owner
   return ok(Drive.peer(one, now))
 }
 
-export function next(self: Swarm, input: { agent: number; owner: string }, now: number): Answer<Taken> {
+function holding(rows: Held[]): Holding[] {
+  return rows.map((one) => ({ item: Number(one.id), lease: String(one.lease), until: Number(one.until) }))
+}
+
+export function next(self: Swarm, input: { agent: number; most?: number; owner: string }, now: number): Answer<Taken> {
   if (guards.lapse) Drive.lapse(self, now)
   const found = agent(self, input.agent, input.owner)
   if (!found.ok) return found
   const { one, top } = found.value
   const sql = self.ctx.storage.sql
+  const most = input.most ?? 1
+  Assert.assert(Number.isInteger(most) && most >= 1 && most <= Limits.Peers.heldMost, 'An agent holds a bounded number of items.', most)
   seen(self, one.id, now)
-  const mine = guards.single
-    ? sql
-        .exec<Held>(
-          "SELECT id, at, title, source, state, holder, lease, until, taken_at FROM board_items WHERE state = 'held' AND holder = ? ORDER BY id LIMIT 1",
-          one.id,
-        )
-        .toArray()[0]
-    : undefined
-  if (mine && mine.lease) {
-    const until = renewed(self, mine, now)
-    return ok({ inbox: inbox(self, top, one), item: work(self, top, mine), lease: mine.lease, renew: Limits.Peers.beatMs, until })
+  const mine = sql
+    .exec<Held>("SELECT id, at, title, source, state, holder, lease, until, taken_at FROM board_items WHERE state = 'held' AND holder = ? ORDER BY id", one.id)
+    .toArray()
+  const first = mine[0]
+  if (guards.single && first && first.lease && mine.length >= most) {
+    const until = renewed(self, first, now)
+    const held = holding(mine).map((one) => (one.item === Number(first.id) ? { ...one, until } : one))
+    return ok({ held, inbox: inbox(self, top, one), item: work(self, top, first), lease: first.lease, renew: Limits.Peers.beatMs, until })
   }
   const pick = sql
     .exec<Held>(
@@ -214,7 +221,7 @@ export function next(self: Swarm, input: { agent: number; owner: string }, now: 
     .toArray()[0]
   if (!pick) {
     const live = Number(sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM board_items WHERE state IN ('open', 'flying', 'held')").one().n)
-    return ok({ empty: live === 0, inbox: inbox(self, top, one), item: null, retry: Limits.Peers.retryMs })
+    return ok({ empty: live === 0, held: holding(mine), inbox: inbox(self, top, one), item: null, retry: Limits.Peers.retryMs })
   }
   const lease = token()
   const until = now + Limits.Peers.leaseMs
@@ -228,7 +235,8 @@ export function next(self: Swarm, input: { agent: number; owner: string }, now: 
   )
   say(self, top, one, Shared.topicOf('item', pick.id), 'Took #' + pick.id + '.')
   say(self, top, one, Shared.topicOf('peer', one.id), 'Took #' + pick.id + ': ' + pick.title)
-  return ok({ inbox: inbox(self, top, one), item: work(self, top, pick), lease, renew: Limits.Peers.beatMs, until })
+  const held = [...holding(mine), { item: Number(pick.id), lease, until }]
+  return ok({ held, inbox: inbox(self, top, one), item: work(self, top, pick), lease, renew: Limits.Peers.beatMs, until })
 }
 
 function work(self: Swarm, top: number, item: Held): Work {

@@ -920,6 +920,7 @@ export const Peers = {
   textChars: 4_000,
   resultChars: 12_000,
   leaseBytes: 16,
+  heldMost: 8,
   proposalsMost: 3,
   proposedPerHour: 12,
   inboxMost: 8,
@@ -940,6 +941,8 @@ export const PeersWhy: Record<keyof typeof Peers, string> = {
   textChars: "One progress note in an item's thread.",
   resultChars: 'One submitted result, posted whole in the item thread.',
   leaseBytes: 'A lease id is this many random bytes, so a stale or guessed lease never matches.',
+  heldMost:
+    'One connected agent holds at most this many Board items at once, so an agent that fans out to subagents works several in parallel without emptying the Board.',
   proposalsMost: 'One call proposes at most this many new Board items.',
   proposedPerHour: 'Connected agents add at most this many Board items to a swarm an hour.',
   inboxMost: "A take or beat returns at most this many new messages from the agent's thread.",
