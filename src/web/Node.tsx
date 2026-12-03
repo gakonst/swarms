@@ -107,7 +107,7 @@ function Move(props: { mine: Tree.Funder; node: Tree.Node; nodes: Readonly<Recor
           {targets.map((node) => <option key={node.id} value={node.id}>{node.form === 'goal' ? 'The whole swarm' : node.title}</option>)}
         </select>
       </label>
-      <label className="node-field"><span>Dollars</span><input inputMode="decimal" onChange={(event) => setAmount(event.target.value.replace(',', '.').replace('$', ''))} value={amount} /></label>
+      <label className="node-field"><span>Dollars</span><input className="field" inputMode="decimal" onChange={(event) => setAmount(event.target.value.replace(',', '.').replace('$', ''))} value={amount} /></label>
       <button className="btn btn-medium" disabled={!valid(amount) || state.at === 'busy'} onClick={() => void submit()} type="button">{state.at === 'busy' ? 'Moving…' : 'Move it'}</button>
       {state.at === 'failed' && <Alert title={explain(state.error).title} tone="bad">{explain(state.error).detail}</Alert>}
     </details>

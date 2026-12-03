@@ -52,7 +52,7 @@
 :is(.swarm, .grove) :is(.msg-who, .msg-who b, .msg-who time, .msg-who span, .msg-aimed, .msg-count, .chat-day, .chat-event p, .chat-idle p, .chat-idle b, .chat-empty, .chat-typing, .chat-earlier, .chat-jump, .msg-thread, .msg-thread b, .msg-thread time, .msg-card small, .msg-card span) { font:12px/1.5 var(--mono); }
 :is(.swarm, .grove) .msg-who > span { color:var(--muted); }
 :is(.swarm, .grove) .msg-who > span::before { content:'· '; }
-:is(.swarm, .grove) :is(.msg-bubble, .msg-bubble .markdown, .msg-bubble p, .msg-card b, .chat-gate, .chat-bar textarea) { font-size:var(--size-body); }
+:is(.swarm, .grove) :is(.msg-bubble, .msg-bubble .markdown, .msg-bubble p, .msg-card b, .chat-gate) { font-size:var(--size-body); }
 
 .todo { display:grid; grid-template-columns:minmax(0,1fr); gap:4px; min-width:0; padding-top:16px; }
 .todo-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }

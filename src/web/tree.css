@@ -84,8 +84,10 @@
 @media (hover: hover) and (pointer: fine) { .node-add:hover { text-decoration:underline; } }
 .node-field { display:grid; gap:4px; }
 .node-field span { font:11px var(--mono); color:var(--muted); }
-.node-field input, .node-field textarea, .node-field select { width:100%; min-height:36px; padding:7px 9px; border:1px solid var(--rule); border-radius:var(--radius-small); background:var(--bg); font:16px var(--serif); color:var(--fg); }
-.node-field textarea { resize:vertical; }
+.node-field input, .node-field textarea { width:100%; }
+.node-field textarea { min-height:70px; max-height:200px; field-sizing:content; }
+.node-field select { width:100%; min-height:var(--field-height); padding:0 var(--field-pad); border:1px solid var(--field-line); border-radius:var(--field-radius); background:var(--field-bg); font:var(--body); color:var(--fg); }
+.node-field select:focus { border-color:var(--field-focus); box-shadow:var(--field-ring); outline:none; }
 .node-field .mono { font-family:var(--mono); font-size:16px; }
 .node-soon { padding-top:12px; border-top:1px solid var(--line); font:12px var(--mono); color:var(--faint); }
 
@@ -229,11 +231,8 @@
 .bud-coming { margin-left:6px; padding:0 4px; border-radius:4px; background:var(--green-wash); font-style:normal; color:var(--fg); }
 .compose { display:grid; gap:6px; }
 .compose-field { display:block; }
-.compose-title, .compose-detail { display:block; width:100%; padding:6px 0; border:0; border-bottom:1px solid var(--line); border-radius:0; background:none; font:16px/1.35 var(--serif); color:var(--fg); outline:none; }
-.compose-title { min-height:40px; }
-.compose-detail { min-height:44px; resize:vertical; }
-.compose-title:focus, .compose-detail:focus { border-bottom-color:var(--fg); }
-.compose-title::placeholder, .compose-detail::placeholder { color:var(--faint); }
+.compose-title, .compose-detail { width:100%; }
+.compose-detail { min-height:70px; max-height:200px; field-sizing:content; }
 .compose .fuel { margin-top:6px; }
 .compose .node-field { margin-top:4px; }
 .ghost { cursor:default; }

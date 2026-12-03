@@ -174,7 +174,7 @@ function Naming(props: { id: string; nickname: string | null; onNamed: (swarm: S
   return (
     <form className="reins-add reins-name" onSubmit={save}>
       <span aria-hidden="true">swarms/</span>
-      <input aria-label="Nickname" autoCapitalize="none" autoComplete="off" disabled={busy} maxLength={Nickname.most} onChange={(event) => setName(event.target.value)} placeholder="nickname" spellCheck={false} title={why} value={name} />
+      <input aria-label="Nickname" className="field" autoCapitalize="none" autoComplete="off" disabled={busy} maxLength={Nickname.most} onChange={(event) => setName(event.target.value)} placeholder="nickname" spellCheck={false} title={why} value={name} />
       <button className="btn btn-high" disabled={busy || !!why || wanted === (props.nickname ?? '')} type="submit">Save</button>
       {error && <Alert title={explain(error).title} tone="bad">{explain(error).detail}</Alert>}
     </form>
@@ -225,7 +225,7 @@ function Who(props: { id: string; me: string | undefined; roster: Roster | undef
       )}
       {admin && props.team && (
         <form className="reins-add" onSubmit={add}>
-          <input aria-label="Let a rider steer" autoCapitalize="none" autoComplete="off" disabled={busy} onChange={(event) => setMember(event.target.value)} placeholder="@username or 0x…" spellCheck={false} value={member} />
+          <input aria-label="Let a rider steer" className="field" autoCapitalize="none" autoComplete="off" disabled={busy} onChange={(event) => setMember(event.target.value)} placeholder="@username or 0x…" spellCheck={false} value={member} />
           <button className="btn btn-high" disabled={busy || !valid} type="submit">Add</button>
         </form>
       )}

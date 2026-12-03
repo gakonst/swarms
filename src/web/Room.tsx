@@ -702,26 +702,26 @@ export const Room = memo(function Room(props: {
   if (archived) foot = null
   else if (door === 'checking')
     foot = (
-      <div aria-busy="true" className="chat-bar chat-bar-wait">
+      <div aria-busy="true" className="chat-bar chat-bar-wait field">
         <textarea aria-label="Message the swarm" disabled placeholder={failed ? "Can't reach the chat. Trying again…" : 'Message the swarm'} rows={1} />
       </div>
     )
   else if (door === 'signed-out')
     foot = (
-      <button className="chat-gate chat-gate-quiet" onClick={() => setGate(true)} type="button">
+      <button className="chat-gate chat-gate-quiet field" onClick={() => setGate(true)} type="button">
         Message the swarm
       </button>
     )
   else if (door === 'unnamed') foot = <Username why="Pick a name to chat." />
   else if (door.at === 'not-member')
     foot = (
-      <button className="chat-gate chat-gate-quiet" onClick={() => props.onBack('')} type="button">
+      <button className="chat-gate chat-gate-quiet field" onClick={() => props.onBack('')} type="button">
         Back it to chat
       </button>
     )
   else
     foot = (
-      <div className="chat-bar" data-ai={steering}>
+      <div className="chat-bar field" data-ai={steering}>
         {options.length > 0 && (
           <ol className="chat-mentions" role="listbox">
             {options.map((option, index) => (

@@ -661,10 +661,6 @@ kbd::after {
   border: 1px solid var(--rule);
 }
 
-.field {
-  margin-top: 18px;
-}
-
 .chips {
   display: flex;
   flex-wrap: wrap;
@@ -1283,7 +1279,7 @@ textarea.field {
   outline: none;
 }
 
-.field:is(:disabled, :has(:disabled)) {
+.field:is(:disabled, :has(:is(input, textarea):disabled)) {
   opacity: 0.5;
 }
 
@@ -1314,7 +1310,7 @@ textarea.field {
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .field:not(:focus-within, :focus, :has(:disabled)):hover {
+  .field:not(:focus-within, :focus, :has(:is(input, textarea):disabled)):hover {
     border-color: var(--field-hover);
   }
 }

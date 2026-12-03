@@ -136,12 +136,12 @@ export function Composer(props: { autoFocus?: boolean; config: Config | undefine
         <p className="talk-closed">{props.disabled}</p>
       ) : !wallet.session ? (
         <>
-          <button className="chat-gate chat-gate-quiet" disabled={wallet.pending} onClick={() => setSigning(true)} type="button">{props.placeholder}</button>
+          <button className="chat-gate chat-gate-quiet field" disabled={wallet.pending} onClick={() => setSigning(true)} type="button">{props.placeholder}</button>
           {signing && <SignIn config={props.config} onClose={() => setSigning(false)} />}
         </>
       ) : (
         <>
-          <div className="chat-bar">
+          <div className="chat-bar field">
             <textarea aria-label={props.label} enterKeyHint="send" onChange={(event) => { setText(event.target.value); setSent(false) }} onKeyDown={keys} placeholder={props.placeholder} ref={area} rows={1} value={text} />
             <button aria-label="Send" className="chat-send" disabled={!text.trim() || sending} onClick={() => void post()} type="button">↑</button>
           </div>
