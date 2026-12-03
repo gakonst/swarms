@@ -11,7 +11,8 @@ import * as Prose from '../shared/Prose.ts'
 import { Code, useWarmCode } from './Repo.tsx'
 import { asked, usePrime } from './Contribute.tsx'
 import { Plus } from './Plus.tsx'
-import { SignIn } from './SignIn.tsx'
+import { LendSheet } from './LendSheet.tsx'
+import type { Intent } from './lend.ts'
 import { usePoll, useWallet } from './hooks.ts'
 import { Lost } from './Lost.tsx'
 import { Machines } from './Machines.tsx'
@@ -63,7 +64,7 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
   const [focus, setFocus] = useState(0)
   const [riding, setRiding] = useState<{ anchor?: HTMLElement | undefined } | undefined>(() => (prefill.note || here().searchParams.has('fund') ? {} : undefined))
   const [stir, setStir] = useState(0)
-  const [gate, setGate] = useState(false)
+  const [lending, setLending] = useState<Intent>()
   const [traced, setTraced] = useState(false)
   const [agent, setAgent] = useState<number>()
   const [item, setItem] = useState<Drive.Item>()
@@ -87,7 +88,7 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
   useEffect(() => {
     if (!panel) return
     const shut = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented || riding || gate || joining) return
+      if (event.key !== 'Escape' || event.defaultPrevented || riding || lending || joining) return
       setAgent(undefined)
       setItem(undefined)
       setPeer(undefined)
@@ -96,7 +97,7 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
     }
     addEventListener('keydown', shut)
     return () => removeEventListener('keydown', shut)
-  }, [panel, riding, gate, joining, replying])
+  }, [panel, riding, lending, joining, replying])
 
   const answered = detail.data?.answer?.at
   const [heardAnswer, setHeardAnswer] = useState(answered)
@@ -209,9 +210,8 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
                 config={props.config}
                 onAi={ai}
                 onBack={archived || !hosted ? undefined : (anchor) => steer(note, anchor)}
-                onChange={() => void reload()}
                 onConnect={welcomes ? () => setJoining(true) : undefined}
-                onSignIn={() => setGate(true)}
+                onLend={archived || !hosted ? undefined : setLending}
                 primed={watch}
                 stuck={stuck}
                 swarm={swarm}
@@ -272,7 +272,7 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
           <Lead branches={tree.data?.branches} id={id} label={Status.badge(swarm)} onClose={() => setLeading(false)} running={running} stir={stir} word={stood.word} />
         </div>
       )}
-      {gate && <SignIn config={props.config} onClose={() => setGate(false)} />}
+      {lending && !archived && <LendSheet config={props.config} intent={lending} onChange={() => void reload()} onClose={() => setLending(undefined)} swarm={swarm} />}
       {peer !== undefined && board && (
         <div className="swarm-thread">
           <button aria-label="Close the agent" className="swarm-scrim" onClick={() => setPeer(undefined)} type="button" />

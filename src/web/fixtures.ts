@@ -155,7 +155,7 @@ function build(input: {
     resting: input.resting ?? false,
     remaining: '0',
     owner: input.owner ?? visitor,
-    setup: input.setup === undefined ? setup({ template: input.id === 'bench-coders' && agy ? 'antigravity' : 'frontier-mix' }) : input.setup,
+    setup: input.setup === undefined ? setup({ template: input.id === 'bench-coders' && agy ? 'antigravity' : input.id === 'bench-coders' && scene.has('codex') ? 'frontier-openai' : 'frontier-mix' }) : input.setup,
     script: input.script ?? [],
     since: input.status === 'running' ? at(input.since ?? Limits.FixtureSwarms.runningMinutes) : null,
     spent: input.spent,
@@ -1093,12 +1093,13 @@ export function ownSignOut(plan: Plan, who: `0x${string}` | undefined) {
 }
 
 function lentTo(swarm: Live): `0x${string}`[] {
-  return swarm.lent ?? (boardItems[swarm.id] ? ['0x1d9c000000000000000000000000000000000a41', '0x4f6000000000000000000000000000000000c4b3'] : [])
+  return swarm.lent ?? (boardItems[swarm.id] ? ['0x1d9c000000000000000000000000000000000a41', '0x4f6000000000000000000000000000000000c4b3', ...(scene.has('lender') ? [visitor as `0x${string}`] : [])] : [])
 }
 
 export async function hostAi(id: string, on: boolean, who: `0x${string}` | undefined): Promise<Summary> {
   const swarm = await find(id)
   const harness = swarm.setup?.harness ?? 'claude'
+  if (who && scene.has('lendfail')) throw fail(Limits.Http.upstream, 'upstream_failed', 'The gateway did not answer, so nothing changed.')
   if (who && on && !Setup.credited(harness)) throw fail(Limits.Http.conflict, 'conflict', "An Antigravity swarm runs only on its creator's Antigravity plan: no rider's own AI or credit runs its model calls.")
   const [plan, provider] = harness === 'claude' ? (['claude', 'anthropic'] as const) : (['codex', 'openai'] as const)
   const runs = own.plans[plan]?.state === 'authenticated' || own.keys.some((kept) => kept.provider === provider)
