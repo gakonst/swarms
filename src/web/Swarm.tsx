@@ -9,7 +9,7 @@ import { here, seeded } from './boot.ts'
 import { Box } from './Box.tsx'
 import * as Prose from '../shared/Prose.ts'
 import { Code, useWarmCode } from './Repo.tsx'
-import { asked } from './Contribute.tsx'
+import { asked, usePrime } from './Contribute.tsx'
 import { ConnectRow } from './Connect.tsx'
 import { Hump } from './Hump.tsx'
 import { SignIn } from './SignIn.tsx'
@@ -75,6 +75,8 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
   const [replying, setReplying, unthread] = useThread()
   const roster = useRoster(id, detail.data?.steering ?? 'open')
   const steers = steerer(roster?.steering ?? detail.data?.steering ?? 'open', roster, wallet.session?.address ?? wallet.address)
+  const backable = !!detail.data && !detail.data.archivedAt
+  const watch = usePrime(props.config, backable ? { id } : undefined, { ...prefill, note: steers ? note : '' })
 
   useEffect(() => {
     if (location.hash === '#room') navigate(base, { replace: true })
@@ -144,7 +146,7 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
 
   return (
     <article className="swarm" data-view={view}>
-      <Head onBack={archived || !hosted ? undefined : (anchor) => steer('', anchor)} onReply={board ? () => setReplying(board.root) : undefined} swarm={swarm}>
+      <Head onBack={archived || !hosted ? undefined : (anchor) => steer('', anchor)} backRef={watch} onReply={board ? () => setReplying(board.root) : undefined} swarm={swarm}>
         <button className="head-item" onClick={() => show('about')} role="menuitem" type="button">About</button>
         {welcomes && <button className="head-item" onClick={() => setJoining(true)} role="menuitem" type="button">Connect your agent</button>}
         <button className="head-item" onClick={share} role="menuitem" type="button">Share</button>
@@ -251,6 +253,7 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
           <Box
             config={props.config}
             focus={focus}
+            known={{ id: swarm.id }}
             note={steers ? note : ''}
             onClose={() => setRiding(undefined)}
             onDone={reload}

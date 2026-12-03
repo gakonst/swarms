@@ -24,8 +24,8 @@ importers:
         specifier: 2.6.2
         version: 2.6.2
       accounts:
-        specifier: 1.13.20261127025712
-        version: 1.13.20261127025712(mppx@0.20.1)(react@19.3.1)(typescript@6.0.2)(viem@2.58.8)(zod@4.6.7)
+        specifier: 1.19.20261203022404
+        version: 1.19.20261203022404(mppx@0.20.1)(react@19.3.1)(typescript@6.0.2)(viem@2.58.8)(zod@4.6.7)
       hono:
         specifier: ^4.13.14
         version: 4.13.14
@@ -834,8 +834,8 @@ packages:
       react-native-get-random-values:
         optional: true
 
-  accounts@1.13.20261127025712:
-    resolution: {integrity: sha512-TCtReAcYwfuglX+ZLA/QjyOp+jHtAstE00a1tIY2595k0glNc4QzuFFQa2i+/ITunF06zZjn6TVbQ9f8hhp0vw==}
+  accounts@1.19.20261203022404:
+    resolution: {integrity: sha512-VEddv6DGcpZ84Ew3Vq0y2qjphwH/ya1WxsZQciD6mWGv+Io83o2lfIIq/OaqTpPJ61vKhKbDDZW80ln+9B1EfQ==}
     peerDependencies:
       '@playwright/test': '>=1.43'
       '@wagmi/core': ^3.6.7
@@ -861,6 +861,11 @@ packages:
 
   ajv-formats@3.0.1:
     resolution: {integrity: sha512-8iUql50EUR+uUcdRQ3HDqa6EVyo3docL8g5WJ3FNcWmu62IbkGUue/pEyLBW8VGKKucTPgqeks4fIU1DA4yowQ==}
+    peerDependencies:
+      ajv: ^8.0.0
+    peerDependenciesMeta:
+      ajv:
+        optional: true
 
   ajv@8.20.0:
     resolution: {integrity: sha512-Thbli+OlOj+iMPYFBVBfJ3OmCAnaSyNn4M1vz9T6Gka5Jt9ba/HIR56joy65tY6kx/FCF5VXNB819Y7/GUrBGA==}
@@ -2227,7 +2232,7 @@ snapshots:
     dependencies:
       '@hono/node-server': 1.19.17(hono@4.13.14)
       ajv: 8.20.0
-      ajv-formats: 3.0.1
+      ajv-formats: 3.0.1(ajv@8.20.0)
       content-type: 1.0.5
       cors: 2.8.6
       cross-spawn: 7.0.6
@@ -2497,7 +2502,7 @@ snapshots:
       - typescript
       - zod
 
-  accounts@1.13.20261127025712(mppx@0.20.1)(react@19.3.1)(typescript@6.0.2)(viem@2.58.8)(zod@4.6.7):
+  accounts@1.19.20261203022404(mppx@0.20.1)(react@19.3.1)(typescript@6.0.2)(viem@2.58.8)(zod@4.6.7):
     dependencies:
       jose: 6.2.17
       mppx: 0.20.1(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.6)(supports-color@10.2.2)(zod@4.6.7))(express@5.3.0(supports-color@10.2.2))(hono@4.13.14)(typescript@6.0.2)(viem@2.58.8)
@@ -2510,8 +2515,8 @@ snapshots:
       - typescript
       - zod
 
-  ajv-formats@3.0.1:
-    dependencies:
+  ajv-formats@3.0.1(ajv@8.20.0):
+    optionalDependencies:
       ajv: 8.20.0
     optional: true
 

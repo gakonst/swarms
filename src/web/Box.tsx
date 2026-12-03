@@ -14,6 +14,7 @@ export const Box = forwardRef<
     extra?: ReactNode
     first?: boolean
     focus: number
+    known?: Target | undefined
     least?: string | undefined
     locked?: boolean | undefined
     members?: readonly Member[]
@@ -56,6 +57,7 @@ export const Box = forwardRef<
           extra={props.extra}
           first={props.first}
           focus={props.focus}
+          known={props.known}
           least={props.least}
           locked={props.locked}
           note={props.note}

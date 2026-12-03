@@ -1597,6 +1597,7 @@ export const WebWallet = {
   fixtureHashChars: 64,
   fixtureMintUnits: 25_000_000n,
   heldMs: 60_000,
+  preloadMs: 300,
   primerMs: 60_000,
 } as const
 
