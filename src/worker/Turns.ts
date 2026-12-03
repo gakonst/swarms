@@ -432,7 +432,7 @@ export async function advance(self: Swarm, found: Store.Row) {
   const sent = await Gateway.prompt(self.env, row.id, agent.id, { ...(credentials ? { credentials } : {}), id: claim, prompt, steer: false })
   if (rider && sent.ok) Pool.used(self.kv, rider)
   const turned = lender && !sent.ok ? Drive.refusal({ detail: sent.detail, now: Date.now(), plan: lender.plan, status: sent.status }) : null
-  if (rider && turned) {
+  if (rider && turned && Pool.spare(self.kv, money.row, rider, Store.setup(money.row)?.harness ?? 'claude', Date.now())) {
     Pool.rest(self.kv, rider, turned.why === 'limited' ? turned.until : Date.now() + Limits.Drive.revokedReadMs)
     self.log('status', Pool.rested(rider, turned), redact(sent.ok ? '' : sent.detail))
     await self.move(money.row, { sent: { id: claim, prompt, told: start.told }, since, state: 'waiting', until: Date.now() }, Run.rev(begun))
@@ -753,7 +753,13 @@ async function ending(self: Swarm, row: Store.Row, n: number): Promise<number | 
   })
   const runner = self.kv.get<string>('pool:last')
   const shifted =
-    drive && runner && (drive.why === 'limited' || drive.why === 'revoked') && Pool.riders(self.kv, fresh).includes(runner as `0x${string}`) ? runner : null
+    drive &&
+    runner &&
+    (drive.why === 'limited' || drive.why === 'revoked') &&
+    Pool.riders(self.kv, fresh).includes(runner as `0x${string}`) &&
+    Pool.spare(self.kv, fresh, runner, Store.setup(fresh)?.harness ?? 'claude', Date.now())
+      ? runner
+      : null
   if (drive && shifted) {
     Pool.rest(self.kv, shifted, drive.why === 'limited' ? drive.until : Date.now() + Limits.Drive.revokedReadMs)
     self.log('status', Pool.rested(shifted, drive), null)

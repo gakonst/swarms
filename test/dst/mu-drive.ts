@@ -919,6 +919,18 @@ const seeds = ['1', '2', '3', '4', '5', '6', '7', '8']
 export const canaries: Canary[] = [
   {
     flip: mutant(
+      'drive.antigravity.spare',
+      'src/worker/Pool.ts',
+      '(one) => one !== lower(rider) && resting(kv, one, now) === null',
+      '(one) => one === one && resting(kv, one, now) === null',
+    ),
+    invariant: ag.revoke,
+    name: 'drive.antigravity.spare',
+    scenario: 'drive_antigravity_world',
+    seeds: ['f82c29e04fb00-1', ...seeds],
+  },
+  {
+    flip: mutant(
       'drive.antigravity.loop',
       'src/worker/Drive.ts',
       '(fields.planned === input.n || room > 0)',

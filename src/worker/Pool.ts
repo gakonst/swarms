@@ -82,6 +82,12 @@ export function riders(kv: Kv, row: Pick<Store.Row, 'ai' | 'creator'>): Address[
   return [...new Set(all)]
 }
 
+export function spare(kv: Kv, row: Pick<Store.Row, 'ai' | 'creator'>, rider: string, harness: Setup.Harness, now: number) {
+  return riders(kv, row).some(
+    (one) => one !== lower(rider) && resting(kv, one, now) === null && (kv.get<Read>('pool:read:' + one)?.runs ?? []).includes(harness),
+  )
+}
+
 export function rotated(list: readonly Address[], last: string | undefined): Address[] {
   const at = last === undefined ? -1 : list.indexOf(lower(last))
   return at < 0 ? [...list] : [...list.slice(at + 1), ...list.slice(0, at + 1)]
