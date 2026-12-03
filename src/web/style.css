@@ -127,6 +127,14 @@
   --header-height: 68px;
   --ease: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-move: cubic-bezier(0.645, 0.045, 0.355, 1);
+  --field-height: 44px;
+  --field-pad: 14px;
+  --field-radius: 12px;
+  --field-bg: var(--bg);
+  --field-line: var(--rule);
+  --field-hover: var(--edge);
+  --field-focus: var(--muted);
+  --field-ring: 0 0 0 3px rgba(0, 0, 0, 0.06);
 }
 
 @media (min-width: 600px) {
@@ -1241,4 +1249,72 @@ kbd::after {
 
 :is(.btn, .chip, .chat-send, .chat-ai, .home-send, .home-chip, .mode, .sheet-close, .thread-close, .viewer-close, .find-close, .tab-close, .hello-close, .since-close):not(:disabled):active {
   transform: scale(0.97);
+}
+
+.field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: var(--field-height);
+  padding: 0 var(--field-pad);
+  border: 1px solid var(--field-line);
+  border-radius: var(--field-radius);
+  background: var(--field-bg);
+  color: var(--fg);
+  font: var(--body);
+  caret-color: var(--fg);
+  transition:
+    border-color 0.15s var(--ease),
+    box-shadow 0.15s var(--ease);
+}
+
+textarea.field {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 11px var(--field-pad);
+  resize: none;
+}
+
+.field:is(:focus-within, :focus) {
+  border-color: var(--field-focus);
+  box-shadow: var(--field-ring);
+  outline: none;
+}
+
+.field:is(:disabled, :has(:disabled)) {
+  opacity: 0.5;
+}
+
+.field:is([aria-invalid='true'], :has([aria-invalid='true'])) {
+  border-color: var(--red-line);
+}
+
+.field :is(input, textarea) {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  caret-color: inherit;
+}
+
+.field textarea {
+  padding: 11px 0;
+  resize: none;
+}
+
+:is(.field, .field :is(input, textarea))::placeholder {
+  color: var(--faint);
+  opacity: 1;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .field:not(:focus-within, :focus, :has(:disabled)):hover {
+    border-color: var(--field-hover);
+  }
 }
