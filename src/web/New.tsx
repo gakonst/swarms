@@ -1,29 +1,30 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { signing, type Config, type OwnAi, type Plan } from '../shared/Api.ts'
 import * as Nickname from '../shared/Nickname.ts'
 import type { Problem } from '../shared/ResearchBrief.ts'
+import type { Chosen } from '../shared/Setup.ts'
+import { Alert, explain } from './Alert.tsx'
+import { AmountPick } from './AmountPick.tsx'
+import * as Amount from './amount.ts'
 import * as Api from './api.ts'
 import { here } from './boot.ts'
 import { ConnectRow } from './Connect.tsx'
-import type { Target } from './Contribute.tsx'
-import { Fuel } from './Contribute.tsx'
-import { message, remember, useWallet } from './hooks.ts'
+import { choose, pay, type Target } from './Contribute.tsx'
+import { usd } from './format.ts'
+import { message, remember, useFunding, useWallet } from './hooks.ts'
 import { launcher } from './launch.ts'
 import * as Names from './names.ts'
 import * as Pay from './pay.ts'
 import { brief, open, problems } from './research.ts'
 import { back, navigate } from './router.tsx'
+import * as Start from './start.ts'
+import * as Wallet from './wallet.ts'
 import * as Wire from './wire.ts'
 import * as Limits from '../shared/Limits.ts'
+import { decimal, units } from '../shared/Memo.ts'
 import type { Crew } from '../shared/Drive.ts'
 
-const prefill = { amount: '1', note: '', token: undefined } as const
-
-const templates = { antigravity: 'antigravity', claude: 'frontier-anthropic', codex: 'frontier-openai' } as const
-
 const order: readonly Plan[] = ['claude', 'codex', 'antigravity']
-
-const planNames: Record<Plan, string> = { antigravity: 'Antigravity plan', claude: 'Claude plan', codex: 'ChatGPT plan' }
 
 function starter(name: string | undefined, ask: string | undefined) {
   if (ask !== undefined) return problems.find((problem) => problem.title === ask)
@@ -44,18 +45,12 @@ async function named(input: Parameters<typeof Api.create>[0]) {
 }
 
 function runner(read: OwnAi | undefined) {
-  return order.find((plan) => signing(read?.plans[plan], Date.now()).at === 'signed-in')
+  return order.find((plan) => signing(read?.plans[plan], Date.now()).at === 'signed-in') ?? null
 }
 
-type Input = { crew: Crew; goal: string; nickname?: string; problem?: string; steering: 'team'; title: string }
+type Input = { crew: Crew; goal: string; nickname?: string; problem?: string; steering: 'team'; template?: Chosen; title: string }
 
-const crews: readonly (readonly [Crew, string])[] = [
-  ['both', 'Hosted and your agents'],
-  ['hosted', 'Hosted agents'],
-  ['connected', 'Only your own agents'],
-]
-
-async function made(input: Input & { template?: (typeof templates)[Plan] }): Promise<Target> {
+async function made(input: Input): Promise<Target> {
   const swarm = await named(input)
   if (input.template === 'frontier-anthropic' || input.template === 'frontier-openai') await Api.hostAi(swarm.id, true)
   return { id: swarm.id, ...(swarm.nickname ? { nickname: swarm.nickname } : {}) }
@@ -65,9 +60,9 @@ function landing(name: string | undefined) {
   return (swarm: Target) => {
     if (!name && swarm.nickname) {
       Names.keep(swarm.nickname, { name: swarm.nickname, nickname: swarm.nickname, swarm: swarm.id })
-      return navigate(`/${swarm.nickname}`, { replace: true })
+      return navigate('/' + swarm.nickname, { replace: true })
     }
-    if (!name) return navigate(`/s/${encodeURIComponent(swarm.id)}`, { replace: true })
+    if (!name) return navigate('/s/' + encodeURIComponent(swarm.id), { replace: true })
     void Api.swarm(swarm.id, false)
       .then(
         (detail) => remember(swarm.id, detail),
@@ -77,55 +72,188 @@ function landing(name: string | undefined) {
   }
 }
 
+function home(swarm: Target) {
+  return swarm.nickname ? '/' + swarm.nickname : '/s/' + encodeURIComponent(swarm.id)
+}
+
+function drafted(ask: string, picked: Problem | undefined) {
+  return picked && picked.title === ask ? { goal: picked.goal.trim(), problem: picked.id, title: picked.title.trim() } : { ...brief(ask), problem: undefined }
+}
+
+function valid(ask: string, picked: Problem | undefined) {
+  const { goal, title } = drafted(ask, picked)
+  return title.trim().length >= 1 && title.trim().length <= Limits.Operations.titleChars && goal.trim().length >= Limits.Operations.goalLeastChars
+}
+
+function tell(error: unknown): Start.Told {
+  const told = explain(message(error))
+  return { title: told.why === 'other' && told.detail ? told.detail : told.title, why: told.why }
+}
+
+const prefill = { amount: String(Number(Amount.rideLeast)), token: undefined } as const
+
 export function StartSheet(props: { ask?: string | undefined; config: Config | undefined; name?: string | undefined; onClose: () => void }) {
   const list = Wire.useSwarms()
+  const wallet = useWallet()
   const [create] = useState(() => launcher(made))
   const [picked, setPicked] = useState<Problem | undefined>(() => starter(props.name, props.ask))
-  const [question, setQuestion] = useState(() => picked?.title ?? props.ask ?? (props.name ? Nickname.topic(props.name) : (here().searchParams.get('q') ?? '')))
-  const [note, setNote] = useState('')
-  const [crew, setCrew] = useState<Crew>('both')
-  const [starting, setStarting] = useState(false)
-  const [failed, setFailed] = useState<string>()
-  const drafted = picked && picked.title === question ? { goal: picked.goal, title: picked.title } : brief(question)
-  const busy = Pay.busy(Pay.useFlow('start'))
-  const [plan, setPlan] = useState<Plan>()
-  const [freeing, setFreeing] = useState(false)
-  const [freeError, setFreeError] = useState<string>()
-  const signedIn = useWallet().session?.address
+  const [now, setNow] = useState<Start.State>(() => {
+    const ask = picked?.title ?? props.ask ?? (props.name ? Nickname.topic(props.name) : (here().searchParams.get('q') ?? ''))
+    return Start.draft({ amount: prefill.amount, ask, open: true, plan: null, priced: true, signed: !!Wallet.snapshot().session, valid: valid(ask, picked) })
+  })
+  const [, add, reset] = useFunding(props.config)
+  const live = useRef(now)
+  const swarm = useRef<Target | undefined>(undefined)
+  const enter = useRef<(from: Start.State, to: Start.State) => void>(() => {})
+  const send = useCallback((event: Start.Event) => {
+    const from = live.current
+    const to = Start.next(from, event)
+    if (!to) return
+    live.current = to
+    setNow(to)
+    enter.current(from, to)
+  }, [])
+  const form = now.form
+  const input = (form: Start.Form): Input => {
+    const { goal, problem, title } = drafted(form.ask, picked)
+    const template = Start.template(form)
+    return {
+      crew: Start.crew(form),
+      goal,
+      steering: 'team',
+      title,
+      ...(problem ? { problem } : {}),
+      ...(props.name ? { nickname: props.name } : {}),
+      ...(template ? { template } : {}),
+    }
+  }
+  const build = async (form: Start.Form) => {
+    const made = await create(input(form), () => {})
+    swarm.current = made
+    send({ swarm: made.id, type: 'made' })
+    return made
+  }
+  enter.current = (from, to) => {
+    const config = props.config
+    if (!config) return
+    const asked = from.at === 'choosing' || from.at === 'failed'
+    if (to.form.way === 'money') {
+      if (asked && (to.at === 'signing' || to.at === 'creating')) {
+        reset()
+        void pay({
+          add: async () => {
+            send({ type: 'funding' })
+            const done = await add()
+            if (done?.at === 'added') send({ type: 'funded' })
+            return done
+          },
+          amount: to.form.amount,
+          config,
+          creates: true,
+          note: '',
+          picked: undefined,
+          slot: 'start',
+          target: () => build(to.form),
+        })
+      }
+      if (from.at === 'failed' && to.at === 'counting') void Pay.retry(to.swarm)
+      return
+    }
+    if (asked && to.at === 'signing')
+      void Wallet.signIn(config)
+        .then(() => Api.ownAi().catch(() => undefined))
+        .then(
+          (read) => send({ plan: runner(read), type: 'signed' }),
+          (error: unknown) => {
+            const told = tell(error)
+            send({ error: told.title, type: 'failed', why: told.why })
+          },
+        )
+    if (to.at === 'creating' && from.at !== 'creating')
+      void build(to.form).catch((error: unknown) => {
+        const told = tell(error)
+        send({ error: told.title, type: 'failed', why: told.why })
+      })
+  }
+  const signed = wallet.session?.address
   useEffect(() => {
-    if (!signedIn) return setPlan(undefined)
+    send({ signed: !!signed, type: 'session' })
+    if (!signed) return send({ plan: null, type: 'plan' })
     let alive = true
     void Api.ownAi().then(
-      (read) => alive && setPlan(runner(read)),
+      (read) => alive && send({ plan: runner(read), type: 'plan' }),
       () => undefined,
     )
     return () => {
       alive = false
     }
-  }, [signedIn])
-  const ideas = (list.data ? open(list.data.swarms) : problems).slice(0, Limits.WebNew.free)
-  const input: Input = {
-    crew,
-    goal: drafted.goal.trim(),
-    steering: 'team',
-    title: drafted.title.trim(),
-    ...(picked && picked.title === question ? { problem: picked.id } : {}),
-    ...(props.name ? { nickname: props.name } : {}),
-  }
-  const locked = !(input.title.length >= 1 && input.title.length <= Limits.Operations.titleChars && input.goal.length >= Limits.Operations.goalLeastChars)
+  }, [signed])
+  useEffect(
+    () =>
+      Pay.listen((slot, act) => {
+        const at = live.current
+        if (at.form.way !== 'money' || !Start.busy(at)) return
+        if (slot !== 'start' && !('swarm' in at && slot === at.swarm)) return
+        const event = Start.heard(act, act.at === 'failed' ? tell(act.error) : { title: '', why: 'other' })
+        if (event) send(event)
+      }),
+    [],
+  )
+  useEffect(() => {
+    if (now.at !== 'connecting') return
+    let alive = true
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const tick = async () => {
+      const plan = runner(await Api.ownAi().catch(() => undefined))
+      if (!alive) return
+      if (plan) send({ plan, type: 'plan' })
+      else timer = setTimeout(() => void tick(), Limits.WebNew.planPollMs)
+    }
+    timer = setTimeout(() => void tick(), Limits.WebNew.planPollMs)
+    return () => {
+      alive = false
+      clearTimeout(timer)
+    }
+  }, [now.at])
+  useEffect(() => {
+    if (now.at !== 'started') return
+    const made = swarm.current ?? { id: now.swarm }
+    const own = now.form.way === 'own'
+    const timer = setTimeout(() => (own ? navigate(home(made) + '?connect', { replace: true }) : landing(props.name)(made)), Limits.WebNew.startedMs)
+    return () => clearTimeout(timer)
+  }, [now.at])
+  const busy = Start.busy(now)
+  const locked = !Start.editable(now)
   const close = props.onClose
   useEffect(() => {
     const escape = (event: KeyboardEvent) => event.key === 'Escape' && !busy && close()
     addEventListener('keydown', escape)
     return () => removeEventListener('keydown', escape)
   }, [busy, close])
-  const target = async () => {
-    const plan = runner(await Api.ownAi().catch(() => undefined))
-    return create({ ...input, ...(plan ? { template: templates[plan] } : {}) }, () => {})
+  const ideas = (list.data ? open(list.data.swarms) : problems).slice(0, Limits.WebNew.free)
+  const ways = Start.ways.filter(([way]) => way !== 'plan' || props.config?.ownAi !== false)
+  const view = Start.view(now)
+  const token = choose(form.amount, wallet.balances)
+  const held = wallet.balances[token]
+  const source =
+    form.way !== 'money' || locked
+      ? undefined
+      : !signed
+        ? 'Pays with Tempo ID'
+        : held === undefined
+          ? undefined
+          : form.priced && held < units(form.amount)
+            ? 'You have ' + usd(decimal(held)) + '. Adds funds first.'
+            : 'From your ' + usd(decimal(held)) + ' balance'
+  const press = () => {
+    if (now.at === 'choosing') return send({ type: 'start' })
+    if (now.at !== 'failed') return
+    if (now.fix === 'open' && now.swarm) return navigate(home(swarm.current ?? { id: now.swarm }), { replace: true })
+    send({ type: 'retry' })
   }
   return (
     <div className="overlay start-over" onClick={(event) => event.target === event.currentTarget && !busy && close()}>
-      <div aria-label="Start a swarm" aria-modal="true" className="overlay-card start" role="dialog">
+      <div aria-label="Start a swarm" aria-modal="true" className="overlay-card start" data-at={now.at} role="dialog">
         <button aria-label="Close" className="sheet-close" disabled={busy} onClick={close} type="button">
           ×
         </button>
@@ -135,23 +263,22 @@ export function StartSheet(props: { ask?: string | undefined; config: Config | u
           <textarea
             autoFocus
             className="field"
-            disabled={busy}
-            onChange={(event) => setQuestion(event.target.value)}
+            disabled={locked}
+            onChange={(event) => send({ ask: event.target.value, type: 'ask', valid: valid(event.target.value, picked) })}
             placeholder="Port sqlite to Rust"
             rows={Limits.WebNew.rows}
-            value={question}
+            value={form.ask}
           />
         </label>
-        {ideas.length > 0 && (
+        {!form.ask.trim() && ideas.length > 0 && (
           <div className="start-ideas">
             {ideas.map((idea) => (
               <button
                 className="start-idea"
-                disabled={busy}
                 key={idea.id}
                 onClick={() => {
                   setPicked(idea)
-                  setQuestion(idea.title)
+                  send({ ask: idea.title, type: 'ask', valid: valid(idea.title, idea) })
                 }}
                 type="button"
               >
@@ -160,96 +287,42 @@ export function StartSheet(props: { ask?: string | undefined; config: Config | u
             ))}
           </div>
         )}
-        <div aria-label="Who works it" className="start-crew" role="group">
-          <span>Who works it</span>
-          <div className="start-crew-chips">
-            {crews.map(([value, label]) => (
-              <button aria-pressed={crew === value} className="chip" disabled={busy || starting} key={value} onClick={() => setCrew(value)} type="button">
+        <fieldset className="start-how" disabled={locked}>
+          <legend>How it runs</legend>
+          <div aria-label="How it runs" className="start-ways" role="radiogroup">
+            {ways.map(([way, label]) => (
+              <button aria-checked={form.way === way} className="start-way" key={way} onClick={() => send({ type: 'way', way })} role="radio" type="button">
                 {label}
               </button>
             ))}
           </div>
-          <small>
-            {crew === 'connected'
-              ? 'No money and no plan: people connect their own coding agents, which take Board items and work them on their own machines.'
-              : crew === 'hosted'
-                ? "Hosted agents run on the swarm's money or your plan."
-                : "Hosted agents run on the swarm's money or your plan, and anyone on the team can also connect their own coding agent."}
-          </small>
-        </div>
-        {crew === 'connected' ? (
-          <div className="start-own">
-            <button
-              className="btn btn-high start-own-go"
-              disabled={locked || starting}
-              onClick={() => {
-                setStarting(true)
-                setFailed(undefined)
-                named(input).then(
-                  (swarm) => navigate(`${swarm.nickname ? `/${swarm.nickname}` : `/s/${encodeURIComponent(swarm.id)}`}?connect`, { replace: true }),
-                  (error: unknown) => {
-                    setStarting(false)
-                    setFailed(message(error))
-                  },
-                )
-              }}
-              type="button"
-            >
-              {starting ? 'Starting…' : 'Start it'}
-            </button>
-            {failed && (
-              <p className="start-own-error" role="alert">
-                {failed}
-              </p>
-            )}
-          </div>
-        ) : (
-          <>
-            {plan && (
-              <div className="start-free">
-                <button
-                  className="btn btn-high start-free-btn"
-                  disabled={busy || locked || freeing}
-                  onClick={() => {
-                    setFreeing(true)
-                    void target().then(landing(props.name), (error: unknown) => {
-                      setFreeing(false)
-                      setFreeError(error instanceof Error ? error.message : 'Not started.')
-                    })
-                  }}
-                  type="button"
-                >
-                  {freeing ? 'Starting…' : `Start free on my ${planNames[plan]}`}
-                </button>
-                <p className="start-free-note">
-                  Its model calls run on your subscription and anyone can lend theirs. Repos and machines need money: fund it later from the room.
-                </p>
-                {freeError && (
-                  <p className="start-free-error" role="alert">
-                    {freeError}
-                  </p>
-                )}
-              </div>
-            )}
-            <ConnectRow />
-            <Fuel
-              config={props.config}
-              creates
-              first
-              least="1"
-              locked={locked}
-              note={note}
-              onDone={() => undefined}
-              onNote={setNote}
-              onSent={landing(props.name)}
-              prefill={prefill}
-              slot="start"
-              steers={false}
-              target={target}
-              wants={question.trim() ? 'Say a little more' : 'Say what you want solved'}
+          {now.at === 'connecting' && view.note ? <Alert title={view.note.title} tone={view.note.tone} /> : <p className="start-said">{Start.said(form)}</p>}
+          {form.way === 'money' && (
+            <AmountPick
+              disabled={busy}
+              onChange={(amount) => send({ amount, priced: Amount.valid(amount, Amount.rideLeast), type: 'amount' })}
+              value={form.amount}
             />
-          </>
+          )}
+          {now.at === 'connecting' && <ConnectRow />}
+          {form.way !== 'own' && now.at !== 'connecting' && (
+            <label className="start-open">
+              <input checked={form.open} onChange={(event) => send({ open: event.target.checked, type: 'open' })} type="checkbox" />
+              <span>Let people connect their own agents too</span>
+            </label>
+          )}
+        </fieldset>
+        {view.note && now.at !== 'connecting' && <Alert title={view.note.title} tone={view.note.tone} />}
+        {view.button ? (
+          <button aria-busy={busy || undefined} className="btn btn-high start-go" disabled={!view.button.live} onClick={press} type="button">
+            {view.button.label}
+          </button>
+        ) : (
+          <button className="start-back" onClick={() => send({ type: 'cancel' })} type="button">
+            Not now
+          </button>
         )}
+        {source && <p className="start-source">{source}</p>}
       </div>
     </div>
   )

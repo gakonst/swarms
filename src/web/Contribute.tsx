@@ -3,12 +3,13 @@ import type { Config, Currency } from '../shared/Api.ts'
 import * as Limits from '../shared/Limits.ts'
 import { decimal, units } from '../shared/Memo.ts'
 import { here } from './boot.ts'
-import { short, usd } from './format.ts'
+import { usd } from './format.ts'
 import { message, useFunding, useWallet } from './hooks.ts'
 import { Alert, explain } from './Alert.tsx'
 import { AmountPick } from './AmountPick.tsx'
-import { ConnectRow } from './Connect.tsx'
 import * as Amount from './amount.ts'
+import * as Back from './back.ts'
+import type * as Funding from './funding.ts'
 import * as Pay from './pay.ts'
 import * as Wallet from './wallet.ts'
 
@@ -42,13 +43,6 @@ export function choose(amount: string, balances: Partial<Record<Currency, bigint
   const enough = preferred.find((token) => (balances[token] ?? 0n) >= need && (balances[token] ?? 0n) > 0n)
   return enough ?? preferred.reduce((best, token) => ((balances[token] ?? 0n) > (balances[best] ?? 0n) ? token : best))
 }
-
-const working = {
-  counting: 'Counting…',
-  creating: 'Setting up…',
-  paying: 'Confirm in Tempo ID…',
-  signing: 'Signing in…',
-} as const
 
 async function payment(config: Config, target: Target, amount: bigint, note: string, token: Currency) {
   if (!config.credit) throw new Error('Paying is not available right now.')
@@ -100,30 +94,53 @@ async function transfer(config: Config, target: Target, amount: bigint, note: st
   }
 }
 
-function Told(props: { act: Pay.Act; config: Config | undefined; onFund: () => void; onRetry: () => void }) {
-  const act = props.act
-  if (act.at === 'counting') return <Alert title={`Counting your ${dollars(act.owed.amount)}…`} tone="warn" />
-  if (act.at === 'owed') return <Alert action={{ label: 'Try again', onClick: props.onRetry }} title="Sent. Not counted yet." tone="warn" />
-  if (act.at === 'refused')
-    return (
-      <Alert
-        action={props.config && { href: `${props.config.explorer}/tx/${act.owed.hash}`, label: short(act.owed.hash) }}
-        title="Sent, but not counted."
-        tone="bad"
-      />
-    )
-  if (act.at !== 'failed') return null
-  const told = explain(act.error)
-  if (told.why === 'broke') return <Alert action={{ label: 'Add funds', onClick: props.onFund }} title={told.title} tone="bad" />
-  return <Alert title={told.title} tone={told.why === 'cancelled' ? 'warn' : 'bad'} />
+export type Run = {
+  add: () => Promise<Funding.Funding | undefined>
+  amount: string
+  config: Config | undefined
+  creates: boolean
+  note: string
+  onSent?: ((target: Target) => void) | undefined
+  picked: Currency | undefined
+  slot: string
+  target: () => Promise<Target>
 }
 
-function Backed(props: { amount: string; chip?: ReactNode; onDone: () => void; started?: boolean | undefined }) {
+export async function pay(run: Run) {
+  const config = run.config
+  const start = { creates: run.creates, signed: !!Wallet.snapshot().session, type: 'start' } as const
+  if (!config || !Pay.can(run.slot, start)) return
+  Pay.move(run.slot, start)
+  try {
+    if (!start.signed) {
+      await Wallet.signIn(config)
+      if (start.creates) Pay.move(run.slot, { type: 'signed' })
+    }
+    const need = units(run.amount)
+    const pick = () => run.picked ?? choose(run.amount, Wallet.snapshot().balances)
+    if ((Wallet.snapshot().balances[pick()] ?? 0n) < need) {
+      const added = await run.add()
+      if (added?.at === 'failed') throw new Error(added.error)
+      if (added?.at !== 'added') throw new Error('You closed the funding window.')
+      if ((Wallet.snapshot().balances[pick()] ?? 0n) < need) throw new Error('Your balance is less than the amount.')
+    }
+    const target = await run.target()
+    if (start.creates) Pay.move(run.slot, { type: 'created' })
+    const owed = await transfer(config, target, need, run.note, pick(), start.creates)
+    void Pay.record(owed, run.slot)
+    run.onSent?.(target)
+  } catch (error) {
+    const failed = { error: message(error), type: 'failed' } as const
+    if (Pay.can(run.slot, failed)) Pay.move(run.slot, failed)
+  }
+}
+
+function Backed(props: { chip?: ReactNode; onDone: () => void; title: string }) {
   return (
-    <div className="backed">
-      <h3>{`${props.started ? 'Started' : 'Backed'} with ${dollars(props.amount)}`}</h3>
+    <div className="backed" role="status">
+      <h3>{props.title}</h3>
       {props.chip}
-      <ConnectRow />
+      <p className="fuel-buys">{Back.buys}</p>
       <button className="btn btn-high fuel-go" onClick={props.onDone} type="button">
         Done
       </button>
@@ -132,6 +149,7 @@ function Backed(props: { amount: string; chip?: ReactNode; onDone: () => void; s
 }
 
 export function Fuel(props: {
+  buys?: string | undefined
   chip?: ReactNode
   compact?: boolean | undefined
   config: Config | undefined
@@ -179,17 +197,29 @@ export function Fuel(props: {
     Wallet.warm(props.config)
     void import('../shared/Credit.ts')
   }, [props.config])
-  const busy = Pay.busy(act)
   const token = picked ?? choose(amount, wallet.balances)
-  const floor = Amount.floor(props.least)
-  const ok = Amount.valid(amount, floor)
+  const ok = Amount.valid(amount, Amount.floor(props.least))
   const signed = !!wallet.session
   const held = wallet.balances[token]
   const low = signed && ok && held !== undefined && held < units(amount)
-  const ready = ok && !!props.config && !busy && !props.locked && !props.ended && act.at !== 'owed' && funding.at !== 'adding'
-  const verb = props.first ? 'Start' : (props.verb ?? 'Back')
+  const seen = Back.screen({
+    act,
+    adding: funding.at === 'adding',
+    amount,
+    ended: props.ended,
+    locked: props.locked,
+    ok,
+    ready: !!props.config && !props.locked,
+    signed,
+    told: act.at === 'failed' ? explain(act.error) : undefined,
+    verb: props.first ? 'Start' : (props.verb ?? 'Back'),
+    wants: props.wants,
+  })
   const known = props.known
-  const preload = props.config?.credit && known && ready && signed && !low ? JSON.stringify([amount, known, props.note.trim(), token]) : undefined
+  const preload =
+    props.config?.credit && known && seen.button.live && seen.button.do === 'pay' && signed && !low
+      ? JSON.stringify([amount, known, props.note.trim(), token])
+      : undefined
   useEffect(() => {
     const config = props.config
     if (!preload || !config || !known) return
@@ -197,87 +227,75 @@ export function Fuel(props: {
     return () => clearTimeout(timer)
   }, [preload])
 
-  if (act.at === 'counted')
+  if (act.at === 'counted' && seen.note)
     return (
       <Backed
-        amount={act.amount}
         chip={props.chip}
         onDone={() => {
           Pay.forget(props.slot)
           props.onClose?.()
         }}
-        started={act.started}
+        title={seen.note.title}
       />
     )
 
-  const fund = async () => {
-    const done = await add()
-    if (done?.at === 'added' && Pay.flow(props.slot).at === 'failed') Pay.forget(props.slot)
-  }
-
-  const submit = async () => {
-    const config = props.config
-    const start = { creates: !!props.creates, signed: !!Wallet.snapshot().session, type: 'start' } as const
-    if (!config || !ready || !Pay.can(props.slot, start)) return
-    Pay.move(props.slot, start)
+  const submit = () => {
     reset()
-    try {
-      if (!start.signed) {
-        await Wallet.signIn(config)
-        if (start.creates) Pay.move(props.slot, { type: 'signed' })
-      }
-      const need = units(amount)
-      const pick = () => picked ?? choose(amount, Wallet.snapshot().balances)
-      if ((Wallet.snapshot().balances[pick()] ?? 0n) < need) {
-        const added = await add()
-        if (added?.at === 'failed') throw new Error(added.error)
-        if (added?.at !== 'added') throw new Error('You closed the funding window.')
-        if ((Wallet.snapshot().balances[pick()] ?? 0n) < need) throw new Error('Your balance is less than the amount.')
-      }
-      const target = await props.target()
-      if (start.creates) Pay.move(props.slot, { type: 'created' })
-      const owed = await transfer(config, target, need, props.note.trim(), pick(), start.creates)
-      props.onNote('')
-      void Pay.record(owed, props.slot)
-      props.onSent?.(target)
-    } catch (error) {
-      const failed = { error: message(error), type: 'failed' } as const
-      if (Pay.can(props.slot, failed)) Pay.move(props.slot, failed)
-    }
+    void pay({
+      add,
+      amount,
+      config: props.config,
+      creates: !!props.creates,
+      note: props.note.trim(),
+      onSent: (target) => {
+        props.onNote('')
+        props.onSent?.(target)
+      },
+      picked,
+      slot: props.slot,
+      target: props.target,
+    })
   }
 
-  const source = !signed
-    ? 'Pay with Tempo ID'
-    : held === undefined
+  const press = () => {
+    if (seen.button.do === 'pay') submit()
+    if (seen.button.do === 'recount') void Pay.retry(props.slot)
+  }
+
+  const owed = Pay.sent(act)
+  const source =
+    !seen.edits || props.ended
       ? undefined
-      : low
-        ? `Adds funds first. You have ${usd(decimal(held))}`
-        : `From your ${usd(decimal(held))} balance`
+      : !signed
+        ? 'Pays with Tempo ID'
+        : held === undefined
+          ? undefined
+          : low
+            ? 'You have ' + usd(decimal(held)) + '. Adds funds first.'
+            : 'From your ' + usd(decimal(held)) + ' balance'
 
   return (
-    <div className="fuel" data-at={act.at} data-size={props.compact ? 'compact' : undefined}>
-      <AmountPick disabled={busy} onChange={setAmount} value={amount} />
-      {source && <p className="fuel-source">{source}</p>}
+    <div className="fuel" data-at={seen.at} data-size={props.compact ? 'compact' : undefined}>
+      <AmountPick disabled={!seen.edits} onChange={setAmount} value={amount} />
+      <p className="fuel-buys">{props.buys ?? Back.buys}</p>
       {props.extra}
-      {!props.first && <ConnectRow />}
-      <button aria-busy={busy || undefined} className="btn btn-high fuel-go" disabled={!ready} onClick={() => void submit()} type="button">
-        {busy
-          ? working[act.at as keyof typeof working]
-          : funding.at === 'adding'
-            ? 'Adding funds…'
-            : props.ended
-              ? 'Ended'
-              : props.locked && props.wants
-                ? props.wants
-                : ok
-                  ? `${verb} with ${dollars(amount)}`
-                  : verb}
-      </button>
-      {props.ended && (act.at === 'idle' || act.at === 'failed') ? (
-        <Alert title={props.ended} tone="warn" />
+      {seen.note && <Alert title={seen.note.title} tone={seen.note.tone} />}
+      {seen.button.do === 'receipt' && owed && props.config ? (
+        <a className="btn btn-high fuel-go" href={props.config.explorer + '/tx/' + owed.hash} rel="noreferrer" target="_blank">
+          {seen.button.label} ↗
+        </a>
       ) : (
-        <Told act={act} config={props.config} onFund={() => void fund()} onRetry={() => void Pay.retry(props.slot)} />
+        <button
+          aria-busy={!seen.edits && !seen.button.live ? true : undefined}
+          className="btn btn-high fuel-go"
+          disabled={!seen.button.live}
+          onClick={press}
+          type="button"
+        >
+          {seen.button.label}
+        </button>
       )}
+      {source && <p className="fuel-source">{source}</p>}
     </div>
   )
 }

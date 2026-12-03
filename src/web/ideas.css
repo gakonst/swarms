@@ -120,7 +120,8 @@ button.swarm-home { border:0; background:none; cursor:pointer; }
 @media (hover: hover) and (pointer: fine) { .fuel-go:not(:disabled):hover { background:var(--high-hover); } }
 .fuel-told { display:grid; gap:10px; scroll-margin:90px; }
 .fuel-told:empty { display:none; }
-.fuel-source { margin:0; font:12px var(--mono); color:var(--muted); }
+.fuel-source { margin:0; font:12px var(--mono); color:var(--muted); text-align:center; }
+.fuel-buys { margin:0; font:400 14px/1.45 var(--serif); color:var(--muted); }
 .box-head { display:flex; align-items:center; justify-content:space-between; gap:12px; padding-right:40px; }
 .box-head h3 { margin:0; padding:0; }
 .backed { display:grid; gap:16px; }
