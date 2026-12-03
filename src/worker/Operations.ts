@@ -405,6 +405,7 @@ export const schema = {
       .max(Limits.Operations.whoChars)
       .optional()
       .describe("Only entries of one speaker: agent for the swarm's agent, or a subagent's name as entries carry it in who."),
+    turn: z.coerce.number().int().min(1).optional().describe('Only entries from one turn, as a Board item names it in turn.'),
   }),
   list: z.object({ status: z.enum(statuses).optional().describe('Only swarms with this status.') }),
   rename: z.object({
@@ -865,7 +866,7 @@ export async function paged(env: Cloudflare.Env, input: Input<'feed'>): Promise<
   const query = parsed.value
   if (!(await Store.exists(env, query.swarm))) return missing()
 
-  const { entries, last } = await stub(env, query.swarm).page(query.after, { before: query.before, kind: query.kind, limit: query.limit, who: query.who })
+  const { entries, last } = await stub(env, query.swarm).page(query.after, { before: query.before, kind: query.kind, limit: query.limit, turn: query.turn, who: query.who })
   return Problem.ok({ last, page: { entries, next: entries.at(-1)?.seq ?? query.after } })
 }
 

@@ -12,6 +12,8 @@ import { message as reason, useNow, useWallet } from './hooks.ts'
 import { Inline, Markdown } from './Markdown.tsx'
 import { Acts, Chips, flip, held, Picker, send } from './Reactions.tsx'
 import { Avatar, type Items, Item, marked, tint, Unsent } from './Room.tsx'
+import { Steps } from './Traces.tsx'
+import * as Work from './work.ts'
 import * as Wire from './wire.ts'
 import * as Limits from '../shared/Limits.ts'
 
@@ -321,8 +323,9 @@ export function AgentThread(props: { branches: readonly Branch[]; config: Config
 
 const itemWords: Record<Drive.ItemState, string> = { dead: 'Dead end', done: 'Done', flying: 'Working', held: 'Taken', open: 'Open' }
 
-export function ItemThread(props: { config: Config | undefined; item: Drive.Item; onBack?: (() => void) | undefined; onClose: () => void; root: number; swarm: string }) {
+export function ItemThread(props: { config: Config | undefined; item: Drive.Item; items: readonly Drive.Item[]; onBack?: (() => void) | undefined; onClose: () => void; root: number; swarm: string }) {
   const item = props.item
+  const work = Work.of(item, props.items)
   const lead = item.source === 'lead'
   const agented = item.source === 'agent'
   return (
@@ -335,6 +338,10 @@ export function ItemThread(props: { config: Config | undefined; item: Drive.Item
             <p className="msg-who"><b>{lead ? 'AI' : agented ? 'Agent' : 'Backer'}</b>{lead && <span>lead</span>}<time dateTime={new Date(item.at).toISOString()}>{minute(item.at)}</time></p>
             <div className="msg-bubble"><Inline text={item.title} /></div>
             <p className="msg-todo-tag" data-state={item.state}><b>{itemWords[item.state]}</b>{item.holder && ` · ${item.holder.name}`}{item.why && ` · ${item.why}`}</p>
+            <section aria-label="Work on this item" className="item-work" data-at={work.at}>
+              <p className="item-work-said">{Work.said(work)}</p>
+              {work.at === 'turn' && <Steps id={props.swarm} live={work.live} n={work.n} />}
+            </section>
           </div>
         </li>
       }

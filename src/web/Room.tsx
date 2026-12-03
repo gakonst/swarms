@@ -334,6 +334,7 @@ export const Room = memo(function Room(props: {
   onArtifact: (slug: string) => void
   onAgent?: ((id: number) => void) | undefined
   onItem?: ((item: Drive.Item) => void) | undefined
+  onLead?: (() => void) | undefined
   onPeer?: ((id: number) => void) | undefined
   onConnect?: (() => void) | undefined
   peer?: number | undefined
@@ -854,11 +855,11 @@ export const Room = memo(function Room(props: {
             const count = row.item.replies ?? 0
             return (
               <div className="msg msg-todo-row" data-first={row.first} data-last="true" data-lit={props.item === row.item.id || undefined} key={row.key}>
-                {!row.first ? <span className="avatar-gap" /> : lead ? <span aria-hidden="true" className="avatar avatar-ai">✦</span> : <Avatar address={agented ? 'agent' : 'backer'} handle={agented ? 'Agent' : 'Backer'} />}
+                {!row.first ? <span className="avatar-gap" /> : lead ? (props.onLead ? <button aria-label="See every step the AI takes" className="avatar avatar-ai avatar-open" onClick={props.onLead} type="button">✦</button> : <span aria-hidden="true" className="avatar avatar-ai">✦</span>) : <Avatar address={agented ? 'agent' : 'backer'} handle={agented ? 'Agent' : 'Backer'} />}
                 <div className="msg-col">
                   {row.first && (
                     <p className="msg-who">
-                      <b>{lead ? 'AI' : agented ? 'Agent' : 'Backer'}</b>
+                      {lead && props.onLead ? <button className="msg-who-open" onClick={props.onLead} type="button"><b>AI</b></button> : <b>{lead ? 'AI' : agented ? 'Agent' : 'Backer'}</b>}
                       {lead && <span>lead</span>}
                       <time dateTime={new Date(row.at).toISOString()}>{minute(row.at)}</time>
                     </p>
@@ -885,9 +886,9 @@ export const Room = memo(function Room(props: {
           if (row.kind === 'ai')
             return (
               <div className="msg msg-ai" data-first="true" data-last="true" data-lit={props.thread === row.item.id || undefined} key={row.key} tabIndex={-1}>
-                <span aria-hidden="true" className="avatar avatar-ai">✦</span>
+                {(props.onLead ? <button aria-label="See every step the AI takes" className="avatar avatar-ai avatar-open" onClick={props.onLead} type="button">✦</button> : <span aria-hidden="true" className="avatar avatar-ai">✦</span>)}
                 <div className="msg-col">
-                  <p className="msg-who"><b>AI</b><span>lead</span><time dateTime={new Date(row.at).toISOString()}>{minute(row.at)}</time>{row.count > 1 && <small className="msg-count">×{row.count}</small>}</p>
+                  <p className="msg-who">{props.onLead ? <button className="msg-who-open" onClick={props.onLead} type="button"><b>AI</b></button> : <b>AI</b>}<span>lead</span><time dateTime={new Date(row.at).toISOString()}>{minute(row.at)}</time>{row.count > 1 && <small className="msg-count">×{row.count}</small>}</p>
                   {row.artifact ? (
                     <button className="msg-card" onClick={() => row.artifact && props.onArtifact(row.artifact.slug)} type="button">
                       <small>New result</small>

@@ -493,7 +493,7 @@ export async function advance(self: Swarm, found: Store.Row) {
   if (seeded.kind === 'Seeding' && seeded.agent === agent.id)
     Session.write(sessions, Session.step(seeded, { agent: agent.id, type: 'seeded' }), Session.rev(seeded))
   self.ctx.storage.sql.exec(
-    "INSERT OR REPLACE INTO turns (n, turn, started_at, status, spent_before, base) VALUES (?, ?, ?, 'running', ?, ?)",
+    "INSERT OR REPLACE INTO turns (n, turn, started_at, status, spent_before, base, feed_from) VALUES (?, ?, ?, 'running', ?, ?, (SELECT COALESCE(MAX(seq), 0) FROM feed))",
     n,
     turn,
     now,
@@ -671,7 +671,7 @@ async function ending(self: Swarm, row: Store.Row, n: number): Promise<number | 
     Run.once(store, n, 'turned', () => {
       if (commits[0]) Repo.saw(self, commits[0].sha)
       self.ctx.storage.sql.exec(
-        'UPDATE turns SET ended_at = ?, status = ?, message = ?, spent = ?, commits = ? WHERE n = ?',
+        'UPDATE turns SET ended_at = ?, status = ?, message = ?, spent = ?, commits = ?, feed_to = (SELECT COALESCE(MAX(seq), 0) FROM feed) WHERE n = ?',
         Date.now(),
         status,
         message === null ? null : redact(message),

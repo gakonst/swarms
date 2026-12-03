@@ -27,7 +27,7 @@ import { back, Link, navigate, useBase, useQuery, useThread } from './router.tsx
 import { AgentThread, ChatThread, ItemThread, PeerThread } from './Thread.tsx'
 import * as Drive from '../shared/Drive.ts'
 import { JoinSheet } from './Join.tsx'
-import { state, Traces } from './Traces.tsx'
+import { Lead, state, Traces } from './Traces.tsx'
 import * as Wire from './wire.ts'
 import { Edit } from './Edit.tsx'
 import * as Limits from '../shared/Limits.ts'
@@ -69,6 +69,7 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
   const [agent, setAgent] = useState<number>()
   const [item, setItem] = useState<Drive.Item>()
   const [peer, setPeer] = useState<number>()
+  const [leading, setLeading] = useState(false)
   const [joining, setJoining] = useState(() => here().searchParams.has('connect'))
   const [members, setMembers] = useState<readonly Member[]>(() => seeded<RoomState>(`room:${id}`)?.members ?? [])
   const wallet = useWallet()
@@ -82,6 +83,21 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
     if (location.hash === '#room') navigate(base, { replace: true })
     else if (location.hash) history.replaceState(history.state, '', location.pathname + location.search)
   }, [base])
+
+  const panel = agent !== undefined || item !== undefined || peer !== undefined || leading || replying !== undefined
+  useEffect(() => {
+    if (!panel) return
+    const shut = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || riding || gate || joining) return
+      setAgent(undefined)
+      setItem(undefined)
+      setPeer(undefined)
+      setLeading(false)
+      if (replying !== undefined) unthread()
+    }
+    addEventListener('keydown', shut)
+    return () => removeEventListener('keydown', shut)
+  }, [panel, riding, gate, joining, replying])
 
   const answered = detail.data?.answer?.at
   const [heardAnswer, setHeardAnswer] = useState(answered)
@@ -165,17 +181,26 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
             onAgent={(next) => {
               setItem(undefined)
               setPeer(undefined)
+              setLeading(false)
               setAgent(next)
             }}
             onConnect={welcomes ? () => setJoining(true) : undefined}
             onItem={(next) => {
               setAgent(undefined)
               setPeer(undefined)
+              setLeading(false)
               setItem(next)
+            }}
+            onLead={() => {
+              setAgent(undefined)
+              setItem(undefined)
+              setPeer(undefined)
+              setLeading(true)
             }}
             onPeer={(next) => {
               setAgent(undefined)
               setItem(undefined)
+              setLeading(false)
               setPeer(next)
             }}
             peer={peer}
@@ -237,7 +262,13 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
       {item !== undefined && board && (
         <div className="swarm-thread">
           <button aria-label="Close the thread" className="swarm-scrim" onClick={() => setItem(undefined)} type="button" />
-          <ItemThread config={props.config} item={board.items.find((each) => each.id === item.id) ?? item} key={item.id} onBack={archived || !hosted ? undefined : () => steer('')} onClose={() => setItem(undefined)} root={board.root} swarm={id} />
+          <ItemThread config={props.config} item={board.items.find((each) => each.id === item.id) ?? item} items={board.items} key={item.id} onBack={archived || !hosted ? undefined : () => steer('')} onClose={() => setItem(undefined)} root={board.root} swarm={id} />
+        </div>
+      )}
+      {leading && (
+        <div className="swarm-thread">
+          <button aria-label="Close the AI's steps" className="swarm-scrim" onClick={() => setLeading(false)} type="button" />
+          <Lead branches={tree.data?.branches} id={id} label={Status.badge(swarm)} onClose={() => setLeading(false)} running={running} stir={stir} word={stood.word} />
         </div>
       )}
       {gate && <SignIn config={props.config} onClose={() => setGate(false)} />}

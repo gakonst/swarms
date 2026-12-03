@@ -1698,3 +1698,14 @@ html {
   cursor: pointer;
 }
 
+
+.item-work { display:grid; gap:8px; margin-top:12px; padding-top:12px; border-top:1px solid var(--line); }
+.item-work-said { margin:0; font:13px var(--mono); color:var(--muted); line-height:1.5; }
+.item-work .traces-box { height:auto; max-height:min(56vh, 520px); border-radius:8px; }
+.avatar-open { padding:0; border:0; cursor:pointer; }
+.avatar-open:hover, .avatar-open:focus-visible { outline:2px solid var(--line); outline-offset:2px; }
+.msg-who-open { padding:0; border:0; background:none; font:inherit; color:inherit; cursor:pointer; }
+.msg-who-open:hover b { text-decoration:underline; text-underline-offset:3px; }
+.lead-thread-body { padding:0; }
+.lead-thread-body .traces { margin:0; border:0; }
+.lead-thread-body .traces-box { height:auto; max-height:none; min-height:100%; }

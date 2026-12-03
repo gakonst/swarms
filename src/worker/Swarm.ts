@@ -222,6 +222,8 @@ const schema = [
 const columns = [
   ['turns', 'commits', "ALTER TABLE turns ADD COLUMN commits TEXT NOT NULL DEFAULT '[]'"],
   ['turns', 'base', 'ALTER TABLE turns ADD COLUMN base TEXT'],
+  ['turns', 'feed_from', 'ALTER TABLE turns ADD COLUMN feed_from INTEGER'],
+  ['turns', 'feed_to', 'ALTER TABLE turns ADD COLUMN feed_to INTEGER'],
   ['feed', 'who', 'ALTER TABLE feed ADD COLUMN who TEXT'],
   ['feed', 'event', 'ALTER TABLE feed ADD COLUMN event INTEGER'],
   ['chat', 'artifact', 'ALTER TABLE chat ADD COLUMN artifact TEXT'],
@@ -233,6 +235,7 @@ const columns = [
 const indexes = [
   "CREATE INDEX IF NOT EXISTS turns_committed ON turns (n) WHERE commits != '[]'",
   'CREATE INDEX IF NOT EXISTS feed_who ON feed (who)',
+  'CREATE INDEX IF NOT EXISTS feed_at ON feed (at)',
   `CREATE INDEX IF NOT EXISTS feed_machines ON feed (seq) WHERE ${Feed.machined}`,
   ...Runs.indexes,
   ...Chat.indexes,
@@ -750,15 +753,19 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
       kind?: Kind | undefined
       kinds?: readonly Kind[] | undefined
       limit?: number | undefined
+      turn?: number | undefined
       who?: string | undefined
     } = {},
   ): Entry[] {
+    const span = filter.turn === undefined ? undefined : Feed.span(this, filter.turn)
+    if (span === null) return []
     const where = [
       'seq > ?',
       ...(filter.before === undefined ? [] : ['seq < ?']),
       ...(filter.kind ? ['kind = ?'] : []),
       ...(filter.kinds?.length ? [`kind IN (${filter.kinds.map(() => '?').join(', ')})`] : []),
       ...(filter.who === undefined ? [] : [filter.who === 'agent' ? 'who IS NULL' : 'who = ?']),
+      ...(span ? ['seq > ?', ...(span.to === null ? [] : ['seq <= ?'])] : []),
     ]
     const values = [
       after,
@@ -766,6 +773,7 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
       ...(filter.kind ? [filter.kind] : []),
       ...(filter.kinds ?? []),
       ...(filter.who === undefined || filter.who === 'agent' ? [] : [filter.who]),
+      ...(span ? [span.from, ...(span.to === null ? [] : [span.to])] : []),
     ]
     const rows = this.ctx.storage.sql
       .exec<Record<string, SqlStorageValue>>(
@@ -832,6 +840,7 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
       kind?: Kind | undefined
       kinds?: readonly Kind[] | undefined
       limit?: number | undefined
+      turn?: number | undefined
       who?: string | undefined
     } = {},
   ) {
