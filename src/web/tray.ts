@@ -1,3 +1,5 @@
+import * as Limits from '../shared/Limits.ts'
+
 export type Action = 'ai' | 'back' | 'lend' | 'unlend' | 'connect'
 
 export type Seat = { archived: boolean; hosted: boolean; lend: 'lend' | 'unlend' | null; steers: boolean; welcomes: boolean }
@@ -28,4 +30,20 @@ export function said(at: { left: number; lenders: number; plan: string; repo: nu
     lend: { sub: `${runs} Yours runs its model calls on your plan, no money needed.`, title: `Lend my ${at.plan}` },
     unlend: { sub: `${runs} Yours is one of them.`, title: `Take my ${at.plan} back` },
   }
+}
+
+export const chipKinds = ['answer', 'back', 'lend'] as const
+
+export type Chip = (typeof chipKinds)[number]
+
+export function chips(at: { acts: readonly Action[]; hidden: ReadonlySet<Chip>; lenders: number; short: boolean; stuck: boolean }): Chip[] {
+  const out: Chip[] = []
+  if (at.stuck && at.acts.includes('ai')) out.push('answer')
+  if (at.short && at.acts.includes('back')) out.push('back')
+  if (!at.lenders && at.acts.includes('lend')) out.push('lend')
+  return out.filter((chip) => !at.hidden.has(chip)).slice(0, Limits.WebSwarm.chips)
+}
+
+export function chipped(plan: string): Record<Chip, string> {
+  return { answer: 'Tell the AI what to do', back: 'Back it from $1', lend: `Lend my ${plan}` }
 }

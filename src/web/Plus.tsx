@@ -19,11 +19,20 @@ export function Plus(props: {
   onConnect?: (() => void) | undefined
   onSignIn: () => void
   primed?: ((node: HTMLElement | null) => void) | undefined
+  stuck?: string | undefined
   swarm: Detail
 }) {
   const wallet = useWallet()
   const [open, setOpen] = useState(false)
   const [attempt, run] = useAttempt()
+  const saved = `swarms:chips:${props.swarm.id}`
+  const [hidden, setHidden] = useState<readonly string[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(saved) ?? '[]') as string[]
+    } catch {
+      return []
+    }
+  })
   const box = useRef<HTMLDivElement>(null)
   const plus = useRef<HTMLButtonElement | null>(null)
   useEffect(() => {
@@ -62,6 +71,22 @@ export function Plus(props: {
   const error = Attempt.error(attempt)
   const busy = Attempt.busy(attempt)
   const said = Tray.said({ left, lenders: lenders.length, plan, repo: Limits.WebHump.toolsUsd, short: left < Limits.WebHump.toolsUsd })
+  const named = (chip: Tray.Chip) => (chip === 'answer' ? 'answer:' + (props.stuck ?? '') : chip)
+  const shown = Tray.chips({
+    acts,
+    hidden: new Set(Tray.chipKinds.filter((chip) => hidden.includes(named(chip)))),
+    lenders: lenders.length,
+    short: left < Limits.WebHump.toolsUsd,
+    stuck: !!props.stuck,
+  })
+  const words = Tray.chipped(plan)
+  const hide = (chip: Tray.Chip) => {
+    const next = [...hidden.filter((one) => !one.startsWith(chip)), named(chip)]
+    setHidden(next)
+    try {
+      localStorage.setItem(saved, JSON.stringify(next))
+    } catch {}
+  }
   const pick = (act: Tray.Action, anchor: HTMLElement) => {
     if (act === 'ai') props.onAi?.()
     if (act === 'back') props.onBack?.(anchor)
@@ -80,6 +105,20 @@ export function Plus(props: {
   if (!acts.length) return null
   return (
     <div className="tray" ref={box}>
+      {shown.length > 0 && (
+        <div className="tray-chips">
+          {shown.map((chip) => (
+            <span className="suggest" key={chip}>
+              <button className="suggest-do" onClick={(event) => pick(chip === 'answer' ? 'ai' : chip, event.currentTarget)} type="button">
+                {words[chip]}
+              </button>
+              <button aria-label={`Hide ${words[chip]}`} className="suggest-x" onClick={() => hide(chip)} type="button">
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
       <button
         aria-expanded={open}
         aria-haspopup="menu"

@@ -113,10 +113,6 @@ main {
   color: var(--soft);
   white-space: nowrap;
 }
-.mention[data-swarm='true'] {
-  background: var(--fg);
-  color: var(--bg);
-}
 .mention[data-me='true'] {
   background: var(--green-wash);
   color: var(--fg);
@@ -1592,17 +1588,8 @@ html {
   }
 }
 .msg-aimed {
-  margin-left: 8px;
-  padding: 1px 7px;
-  border-radius: 9px;
-  background: var(--wash);
-  font: 10.5px var(--mono);
-  color: var(--fg);
+  color: var(--muted);
   white-space: nowrap;
-}
-.msg[data-directed] > .msg-col {
-  padding-left: 10px;
-  box-shadow: inset 2px 0 var(--green);
 }
 .chat-thread {
   display: flex;

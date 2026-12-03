@@ -1567,6 +1567,7 @@ export const WebSurface = {
 } as const
 
 export const WebSwarm = {
+  chips: 2,
   headFacts: 2,
   detailMs: 10_000,
   downMs: 30_000,

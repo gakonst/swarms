@@ -204,7 +204,7 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
             onMessages={heard}
             onResults={() => show('results')}
             onThread={setReplying}
-            tray={({ ai, note }) => (
+            tray={({ ai, note, stuck }) => (
               <Plus
                 config={props.config}
                 onAi={ai}
@@ -213,6 +213,7 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
                 onConnect={welcomes ? () => setJoining(true) : undefined}
                 onSignIn={() => setGate(true)}
                 primed={watch}
+                stuck={stuck}
                 swarm={swarm}
               />
             )}

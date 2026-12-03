@@ -325,12 +325,9 @@ html[data-viewing] body { overflow:hidden; }
 .chat-error { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; margin:0 4px 6px; font-size:13.5px; color:var(--red); }
 .chat-error button { border:0; background:none; font:12px var(--mono); color:var(--fg); text-decoration:underline; cursor:pointer; }
 .chat-bar { position:relative; align-items:flex-end; gap:6px; padding:5px 5px 5px var(--field-pad); }
-.chat-bar.field[data-ai='true'] { border-color:var(--green); }
-@media (hover: hover) and (pointer: fine) { .chat-bar.field[data-ai='true']:hover { border-color:var(--green); } }
 .chat-bar textarea { max-height:132px; padding:5px 0; line-height:22px; field-sizing:content; }
 .chat-ai,.chat-send { display:grid; flex-shrink:0; place-items:center; min-width:32px; height:32px; border:0; border-radius:8px; cursor:pointer; transition:background-color .15s var(--ease),color .15s var(--ease),transform .12s var(--ease); }
 .chat-send { background:var(--high); font:17px var(--mono); color:var(--bg); }
-.chat-send[data-ai='true'] { padding:0 14px; font:13px var(--mono); }
 .chat-send:disabled { background:var(--rule); color:var(--bg); cursor:default; }
 .chat-mentions { position:absolute; right:0; bottom:calc(100% + 6px); left:0; z-index:3; display:grid; gap:2px; margin:0; padding:6px; border:1px solid var(--rule); border-radius:12px; background:var(--bg);  list-style:none; }
 .chat-mentions button { display:flex; align-items:baseline; justify-content:space-between; gap:10px; width:100%; min-height:38px; padding:8px 10px; border:0; border-radius:10px; background:none; text-align:left; cursor:pointer; }

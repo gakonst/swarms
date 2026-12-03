@@ -308,7 +308,7 @@ export const Room = memo(function Room(props: {
   onItem?: ((item: Drive.Item) => void) | undefined
   onLead?: (() => void) | undefined
   onPeer?: ((id: number) => void) | undefined
-  tray?: ((acts: { ai?: (() => void) | undefined; note: string }) => ReactNode) | undefined
+  tray?: ((acts: { ai?: (() => void) | undefined; note: string; stuck: string | undefined }) => ReactNode) | undefined
   peer?: number | undefined
   board?: ReactNode
   onBack: (note: string) => void
@@ -593,6 +593,15 @@ export const Room = memo(function Room(props: {
         setAi(false)
       })
     }
+    if (steering && board && props.board === undefined) {
+      if (idea.length < Limits.Operations.steerLeastChars) return setProblem({ text: 'Say what the AI should do.' })
+      setProblem(undefined)
+      setText('')
+      setCaret(0)
+      setAi(false)
+      Outbox.send(`thread:${id}:${board.root}`, { after: board.root, author: mine.address, parent: board.root, text: idea })
+      return
+    }
     if (steering) {
       if (!helm) return setProblem({ text: 'Back it to steer it.' })
       if (idea.length < Limits.Operations.steerLeastChars) return setProblem({ text: 'Say what the AI should try.' })
@@ -698,14 +707,13 @@ export const Room = memo(function Room(props: {
   const picked = picking ? messages.find((item) => item.id === picking.id) : undefined
 
   const steerable = !!mine && !archived && (props.steer !== false || asks)
-  const ask =
-    halt && board && !archived && props.onThread ? (
-      <button className="chat-ask" onClick={() => props.onThread?.(board.root)} type="button">
-        <b>{Drive.card(halt)}</b>
-        <span>{Drive.plain(Drive.reason(halt)).replace(/^Stuck, here's why:\s*/, '')}</span>
-        <em>Answer ›</em>
-      </button>
-    ) : null
+  const stuck = halt?.why === 'stuck' && !archived ? Drive.plain(Drive.reason(halt)).replace(/^Stuck, here's why:\s*/, '') : undefined
+  const toAi = ai ? (
+    <div className="chat-to">
+      <span title={stuck}>↩ To the AI · {stuck ? 'it is stuck and starts again from what you say' : 'it works on this next'}</span>
+      <button aria-label="Not to the AI" onClick={() => { setAi(false); focus(text.length) }} type="button">×</button>
+    </div>
+  ) : null
   let foot: ReactNode
   if (archived) foot = null
   else if (door === 'checking')
@@ -729,12 +737,7 @@ export const Room = memo(function Room(props: {
     )
   else
     foot = (
-      <div className="chat-bar field" data-ai={steering}>
-        {ai && (
-          <button aria-label="Stop steering the AI" className="chat-mode" onClick={() => { setAi(false); focus(text.length) }} type="button">
-            ✦ AI <span aria-hidden="true">×</span>
-          </button>
-        )}
+      <div className="chat-bar field">
         {options.length > 0 && (
           <ol className="chat-mentions" role="listbox">
             {options.map((option, index) => (
@@ -775,7 +778,7 @@ export const Room = memo(function Room(props: {
           rows={1}
           value={text}
         />
-        <button aria-label={steering ? (asks ? 'Add it to the board' : 'Steer it') : 'Send'} className="chat-send" data-ai={steering} disabled={!text.trim()} onClick={submit} ref={sender} type="button">
+        <button aria-label={steering ? (asks ? 'Add it to the board' : 'Steer it') : 'Send'} className="chat-send" disabled={!text.trim()} onClick={submit} ref={sender} type="button">
           ↑
         </button>
       </div>
@@ -889,7 +892,7 @@ export const Room = memo(function Room(props: {
             <div className="msg" data-directed={aimed || undefined} data-first={row.first} data-last={row.last} data-lit={props.thread === item.id || undefined} data-me={self} data-mentioned={!!me && item.mentions.includes(me.address)} data-sending={item.sending} key={row.key} tabIndex={-1}>
               {row.first ? <Avatar address={author} handle={handle} /> : <span className="avatar-gap" />}
               <div className="msg-col">
-                {row.first && <p className="msg-who"><b style={{ color: tint(author) }}>{handle.startsWith('0x') ? Mention.short(author) : handle}</b>{role(author) && <span>{role(author)}</span>}<time dateTime={new Date(item.at).toISOString()}>{minute(item.at)}</time>{aimed && <span className="msg-aimed">{item.node ? '✦ On the board' : '✦ To the AI'}</span>}</p>}
+                {row.first && <p className="msg-who"><b style={{ color: tint(author) }}>{handle.startsWith('0x') ? Mention.short(author) : handle}</b>{role(author) && <span>{role(author)}</span>}<time dateTime={new Date(item.at).toISOString()}>{minute(item.at)}</time>{aimed && <span className="msg-aimed">{item.node ? 'on the board' : 'to the AI'}</span>}</p>}
                 <div className="msg-bubble">
                   <Fold>
                     <Markdown compact marks text={marked(item.text, handles, myNames)} />
@@ -967,9 +970,9 @@ export const Room = memo(function Room(props: {
           </p>
         )}
         {props.out}
-        {ask}
+        {toAi}
         <div className="chat-compose">
-          {props.tray?.({ ai: steerable ? () => { setAi(true); focus(text.length) } : undefined, note: text.trim() })}
+          {props.tray?.({ ai: steerable ? () => { setAi(true); focus(text.length) } : undefined, note: text.trim(), stuck: ai ? undefined : stuck })}
           {foot}
         </div>
       </footer>
