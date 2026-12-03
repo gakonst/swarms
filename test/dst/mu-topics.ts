@@ -173,11 +173,19 @@ async function topics(seed: string): Promise<Outcome> {
     const order = Drive.order(self, { choice: { lost: null, source: 'credit' }, n: 1, now })
     if (!('halt' in order)) {
       const taken = new Set(order.items.map((item) => item.id))
+      const lines = order.text.split('\n')
+      const heard = (text: string) =>
+        lines.some((line) => {
+          const said = 'a rider wrote: ' + text
+          const at = line.indexOf(said)
+          const rest = at < 0 ? null : line.slice(at + said.length)
+          return rest === '' || !!rest?.startsWith(' ')
+        })
       if (order.text.includes('user:token')) fail(named.told, 'a secret reached the turn')
       for (const [id, list] of texts) {
         const last = list.at(-1)?.replace(/ via https:\/\/\S+/, '') ?? ''
-        if (taken.has(id) && !order.text.includes(last)) fail(named.told, 'item ' + id + ' was taken without its thread')
-        if (!taken.has(id) && list.some((text) => order.text.includes(text.replace(/ via https:\/\/\S+/, ''))))
+        if (taken.has(id) && !heard(last)) fail(named.told, 'item ' + id + ' was taken without its thread')
+        if (!taken.has(id) && list.some((text) => heard(text.replace(/ via https:\/\/\S+/, ''))))
           fail(named.told, 'item ' + id + "'s thread reached a turn that did not take it")
       }
     }
