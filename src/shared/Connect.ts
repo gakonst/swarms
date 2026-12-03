@@ -1,4 +1,4 @@
-export const release = 'https://github.com/nanocodexyz/nanocode-ts/releases/download/build-35273e2/nanocode-ts-35273e2.tgz'
+export const release = 'https://github.com/nanocodexyz/nanocode-ts/releases/download/build-bce3756/nanocode-ts-bce3756.tgz'
 
 export const install = `npm install ${release}`
 
