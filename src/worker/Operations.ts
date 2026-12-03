@@ -579,8 +579,10 @@ function stub(env: Cloudflare.Env, id: string): DurableObjectStub<Swarm> {
   return Timing.object(env.SWARMS.get(env.SWARMS.idFromName(id)))
 }
 
-function boarded(view: Pick<View, 'board' | 'lenders'>) {
-  return { ...(view.board === undefined ? {} : { board: view.board }), ...(view.lenders === undefined ? {} : { lenders: view.lenders }) }
+function boarded(view: Pick<View, 'board' | 'lenders'>, host: `0x${string}` | null | undefined) {
+  const lent = view.lenders ?? []
+  const lenders = host && !lent.some((one) => one.toLowerCase() === host.toLowerCase()) ? [host, ...lent] : lent
+  return { ...(view.board === undefined ? {} : { board: view.board }), ...(lenders.length || view.lenders !== undefined ? { lenders } : {}) }
 }
 
 function missing() {
@@ -780,7 +782,7 @@ export async function stamped(env: Cloudflare.Env, input: Input<'swarm'>, feed =
   const detail: Detail = {
     ...Store.summary(row),
     about: view.about,
-    ...boarded(view),
+    ...boarded(view, row.ai),
     code: view.code,
     contributions: ledger.contributions,
     failure: view.failure ?? null,
@@ -806,7 +808,7 @@ export async function get(env: Cloudflare.Env, input: Input<'swarm'>): Promise<P
   return Problem.ok({
     ...Store.summary(row),
     about: view.about,
-    ...boarded(view),
+    ...boarded(view, row.ai),
     code: view.code,
     contributions: ledger.contributions,
     failure: view.failure ?? null,

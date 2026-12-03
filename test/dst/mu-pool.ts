@@ -2,6 +2,7 @@ import { registerHooks } from 'node:module'
 import type * as PoolModule from '../../src/worker/Pool.ts'
 import type * as OperationsModule from '../../src/worker/Operations.ts'
 import type * as SetupModule from '../../src/shared/Setup.ts'
+import type * as StoreModule from '../../src/worker/Store.ts'
 import type * as RunModule from '../run.ts'
 import * as Limits from '../../src/shared/Limits.ts'
 import { applied, load, mutant, recorder, rng, type Canary, type Outcome } from './mh-kit.ts'
@@ -25,6 +26,7 @@ const named = {
   rest: 'a subscription at its limit rests until its reset and the next one takes the turn',
   free: 'a swarm with lent subscriptions runs with no money, and with none and no money it runs nothing',
   pick: 'the pool picks the next rider after the last one who can run and is not resting',
+  shown: 'the swarm page counts every subscription that runs it, the host and each lender, once',
 }
 
 function address(n: number) {
@@ -123,6 +125,7 @@ async function world(seed: string): Promise<Outcome> {
   const Run = await load<typeof RunModule>('test/run.ts')
   const Operations = await load<typeof OperationsModule>('src/worker/Operations.ts')
   const Setup = await load<typeof SetupModule>('src/shared/Setup.ts')
+  const Store = await load<typeof StoreModule>('src/worker/Store.ts')
   applied()
   const riders = Array.from({ length: random.int(0, limits.lendersMost) }, (_, k) => address(k))
   const signed = new Set(riders.filter(() => random.chance(limits.signedChance)))
@@ -193,6 +196,14 @@ async function world(seed: string): Promise<Outcome> {
       const rested = sent.slice(0, k).some((other) => other.credentials === one.credentials && !other.ok && (other.until ?? 0) > one.at)
       if (rested) fail(named.rest, String(one.credentials) + ' ran before its reset')
     }
+    const host = random.chance(limits.strangerChance) || !riders.length ? address(limits.ridersPool) : riders[random.int(0, riders.length - 1)]!
+    await Store.rehost(w.env, Run.id, null, host)
+    const shown = await Operations.detail(w.env, { swarm: Run.id }, false)
+    const counted = shown.ok ? (shown.value.lenders ?? []).map((one) => one.toLowerCase()) : []
+    if (!shown.ok) fail(named.shown, 'the swarm page did not load: ' + JSON.stringify(shown).slice(0, 200))
+    for (const rider of [host, ...riders.filter((one) => signed.has(one))])
+      if (!counted.includes(rider.toLowerCase())) fail(named.shown, rider + ' runs it but the page counts ' + counted.join(','))
+    if (new Set(counted).size !== counted.length) fail(named.shown, 'the page counts a subscription twice: ' + counted.join(','))
   } catch (error) {
     fail(named.free, String((error as Error)?.stack ?? error).slice(0, 400))
   } finally {
@@ -206,6 +217,13 @@ export const scenarios: Record<string, (seed: string) => Promise<Outcome>> = { p
 const seeds = ['1', '2', '3', '4']
 
 export const canaries: Canary[] = [
+  {
+    flip: mutant('pool.shown', 'src/worker/Operations.ts', '  const lenders = host && !lent.some', '  const lenders = !host && !lent.some'),
+    invariant: named.shown,
+    name: 'pool.shown',
+    scenario: 'pool_world',
+    seeds,
+  },
   {
     flip: mutant('pool.pick', 'src/worker/Pool.ts', 'return at < 0 ? [...list] : [...list.slice(at + 1), ...list.slice(0, at + 1)]', 'return [...list]'),
     invariant: named.pick,
