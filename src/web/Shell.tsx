@@ -77,6 +77,9 @@ function Yours(props: { config: Config | undefined; onClose: () => void }) {
   const wallet = useWallet()
   const [funding, fund] = useFunding(props.config)
   const failed = funding.at === 'failed' ? explain(funding.error) : undefined
+  useEffect(() => {
+    if (props.config && funding.at !== 'adding') Wallet.primeFunds(props.config)
+  }, [props.config, funding.at])
   if (!wallet.address) return null
   return (
     <Overlay className="yours" label="Your account" onClose={props.onClose}>

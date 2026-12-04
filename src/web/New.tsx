@@ -232,6 +232,10 @@ export function StartSheet(props: { ask?: string | undefined; config: Config | u
             : 'From your ' + usd(decimal(held)) + ' balance'
   const showConnect = (form.way === 'plan' || now.at === 'connecting') && props.config?.ownAi !== false
   const hint = form.way === 'plan' && !form.plan ? 'Free: model calls run on your Claude, OpenAI, or Gemini plan. Connect one below.' : Start.said(form)
+  const short = form.way === 'money' && !locked && !!signed && held !== undefined && form.priced && held < units(form.amount)
+  useEffect(() => {
+    if (short && props.config) Wallet.primeFunds(props.config)
+  }, [short])
   const press = () => {
     if (now.at === 'choosing') return send({ type: 'start' })
     if (now.at !== 'failed') return

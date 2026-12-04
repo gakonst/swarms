@@ -90,6 +90,10 @@ export function usePrime(config: Config | undefined, target: Target | undefined,
   useEffect(() => {
     if (key && config && target) prime(config, target, need, prefill.note.trim(), token)
   }, [key])
+  const short = seen && !!config && !!wallet.session && need > 0n && held !== undefined && held < need
+  useEffect(() => {
+    if (short && config) Wallet.primeFunds(config)
+  }, [short])
   return watch
 }
 
@@ -246,6 +250,10 @@ export function Fuel(props: {
     const timer = setTimeout(() => prime(config, known, units(amount), props.note.trim(), token), Limits.WebWallet.preloadMs)
     return () => clearTimeout(timer)
   }, [preload])
+  const adds = !!props.config && seen.button.live && seen.button.do === 'pay' && low
+  useEffect(() => {
+    if (adds && props.config) Wallet.primeFunds(props.config)
+  }, [adds])
 
   if (act.at === 'counted' && seen.note)
     return (
