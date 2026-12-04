@@ -1,6 +1,6 @@
 import * as Answer from '../shared/Answer.ts'
 import * as Shelf from '../shared/Artifact.ts'
-import type { Account, Artifact, Branch, Branches, Code, Chatter, Config, Contributed, Contribution, Currency, Detail, Entry, Form, Hall, Heard, Kind, Lent, OwnAi, Plan, Live as LiveEvent, Lobby, Me, Member, NodeRun, NodeSteer, NodeUpdates, NodeView, Note, Part, Posted, Profile, ProgressView, ProofsView, Proposed, Pulse, Reacted, Reaction, Replied, Replies, Room, Roster, Said, Shouted, Status, Steering, Suggested, Suggestion, Summary, Thought, Token, TreeView, Update, Way, Why } from '../shared/Api.ts'
+import type { Account, Artifact, Branch, Branches, Code, Chatter, Config, Contributed, Contribution, Currency, Detail, Entry, Failure, Form, Hall, Heard, Kind, Lent, OwnAi, Plan, Live as LiveEvent, Lobby, Me, Member, NodeRun, NodeSteer, NodeUpdates, NodeView, Note, Part, PoolView, Posted, Profile, ProgressView, ProofsView, Proposed, Pulse, Reacted, Reaction, Replied, Replies, Room, Roster, Said, Shouted, Status, Steering, Suggested, Suggestion, Summary, Thought, Token, TreeView, Update, Way, Why } from '../shared/Api.ts'
 import * as Ask from '../shared/Ask.ts'
 import * as Drive from '../shared/Drive.ts'
 import { decimal, units } from '../shared/Memo.ts'
@@ -13,13 +13,23 @@ import * as Site from '../shared/Site.ts'
 import * as Standing from '../shared/Status.ts'
 import * as Tree from '../shared/Tree.ts'
 import { usd } from './format.ts'
-import { pace, scene, visitor } from './stage.ts'
+import { actor, pace, persona, type Persona, scene, staged, visitor } from './stage.ts'
 
 type Line = readonly [Kind, string, (string | null)?, string?]
 
 type Backing = { amount: string; contributor: `0x${string}`; note: string }
 
-type Live = { lent?: `0x${string}`[] } & Omit<Detail, 'about' | 'answer' | 'reason' | 'updates' | 'why' | 'working'> & { updates: Update[]; chat: Said[]; cursor: number; flicker: readonly string[]; next: number; resting: boolean; owner: `0x${string}`; script: readonly Line[]; since: number | null; steered: Set<string>; steers: Backing[] }
+type BoardSpec = {
+  crew?: Drive.Crew
+  halt?: Drive.Halt | null
+  items: readonly (readonly [title: string, state: Drive.ItemState, source: Drive.Origin])[]
+  peers?: Drive.Peer[]
+  plan?: Plan | null
+  source?: Drive.Source | null
+  turns?: number
+}
+
+type Live = { boardSpec?: BoardSpec; lent?: `0x${string}`[]; poolSpec?: PoolView } & Omit<Detail, 'about' | 'answer' | 'lenderPool' | 'reason' | 'updates' | 'why' | 'working'> & { updates: Update[]; chat: Said[]; cursor: number; flicker: readonly string[]; next: number; resting: boolean; owner: `0x${string}`; script: readonly Line[]; since: number | null; steered: Set<string>; steers: Backing[] }
 
 const minute = Limits.Clock.minuteMs
 
@@ -61,11 +71,32 @@ const agy = scene.has('antigravity')
 
 const boardPlan: Plan = agy ? 'antigravity' : 'claude'
 
-export const balances: Record<Currency, bigint> = scene.has('broke') ? { mach: 0n, ousd: 0n, pathusd: 0n, usdce: 0n } : { mach: Limits.FixtureMoney.machBalance, ousd: Limits.FixtureMoney.ousdBalance, pathusd: Limits.FixtureMoney.pathusdBalance, usdce: Limits.FixtureMoney.usdceBalance }
+const gakonst = actor('owner-sub')!
+
+const jxom = actor('lender')!
+
+const maya = actor('backer')!
+
+const alex = actor('broke')!
+
+const personaBalances: Record<Persona, Record<Currency, bigint>> = {
+  anon: { mach: 0n, ousd: 0n, pathusd: 0n, usdce: 0n },
+  backer: { mach: Limits.WebSandbox.backerBalance, ousd: 0n, pathusd: 0n, usdce: 0n },
+  broke: { mach: 0n, ousd: 0n, pathusd: 0n, usdce: 0n },
+  lender: { mach: Limits.WebSandbox.backerBalance, ousd: 0n, pathusd: 0n, usdce: 0n },
+  'owner-limited': { mach: 0n, ousd: 0n, pathusd: 0n, usdce: 0n },
+  'owner-sub': { mach: Limits.WebSandbox.ownerBalance, ousd: 0n, pathusd: 0n, usdce: 0n },
+}
+
+export const balances: Record<Currency, bigint> = staged
+  ? { ...personaBalances[persona] }
+  : scene.has('broke')
+    ? { mach: 0n, ousd: 0n, pathusd: 0n, usdce: 0n }
+    : { mach: Limits.FixtureMoney.machBalance, ousd: Limits.FixtureMoney.ousdBalance, pathusd: Limits.FixtureMoney.pathusdBalance, usdce: Limits.FixtureMoney.usdceBalance }
 
 
 const people = [
-  visitor,
+  gakonst,
   '0x1d9c40e7b25a8f3c6e01d4b7a9f2c58e3b6d0a41',
   '0xe2b8a6c4d0f1937a5b8c2e4d6f0a1b3c5d7e9f80',
   '0x4f60c1a9e8d7b6c5a4f3e2d1c0b9a8f7e6d5c4b3',
@@ -92,13 +123,18 @@ function add(values: readonly string[]) {
 
 function build(input: {
   age: number
+  archived?: boolean
+  boardSpec?: BoardSpec
+  failure?: Failure | null
   flicker?: readonly string[]
   goal: string
   code?: Code
   hands?: readonly string[]
   id: string
+  lent?: `0x${string}`[]
   lines: readonly Line[]
   gifts?: readonly (readonly [number, string, Token, number, string | null])[]
+  poolSpec?: PoolView
   problem?: string | undefined
   resting?: boolean
   owner?: `0x${string}`
@@ -130,12 +166,15 @@ function build(input: {
     who: who ?? null,
   }))
   return settle({
-    archivedAt: input.id === treeId || scene.has('open') ? null : at(Limits.FixtureSwarms.archivedMinutes),
+    archivedAt: input.archived !== undefined ? (input.archived ? at(Limits.FixtureSwarms.archivedMinutes) : null) : input.id === treeId || scene.has('open') ? null : at(Limits.FixtureSwarms.archivedMinutes),
+    ...(input.boardSpec ? { boardSpec: input.boardSpec } : {}),
     form: input.id === treeId ? 'tree' : 'agent',
     balance: '0',
     chat: [],
     contributions,
-    failure: null,
+    failure: input.failure ?? null,
+    ...(input.lent ? { lent: input.lent } : {}),
+    ...(input.poolSpec ? { poolSpec: input.poolSpec } : {}),
     contributors: 0,
     cover: null,
     createdAt: at(input.age),
@@ -380,6 +419,287 @@ const fixtures: Live[] = [
     title: 'Does P = NP?',
     updates: [],
   }),
+  build({
+    age: Limits.WebSandbox.maxRestMinutes,
+    archived: false,
+    boardSpec: {
+      crew: 'both',
+      halt: { from: 'reset', plan: 'claude', tries: 1, until: started + Limits.WebSandbox.rateResetMinutes * minute, why: 'limited' },
+      items: [
+        ['Prove the monotone circuit lower bound for CLIQUE in Lean 4', 'open', 'human'],
+        ['Check whether Razborov approximation method avoids the natural proofs barrier', 'open', 'human'],
+        ['Benchmark Lean 4 proof elaboration latency on depth-3 formulas', 'open', 'human'],
+        ['Initialize Lean 4 project and formal definitions for P and NP', 'done', 'lead'],
+      ],
+      plan: 'claude',
+      source: 'plan',
+      turns: Limits.WebSandbox.rotationTurn,
+    },
+    failure: {
+      at: at(2),
+      code: 'rate_limit_error',
+      message: 'Number of request tokens has exceeded your Claude plan limit. Resets in 42 minutes.',
+      route: 'anthropic/messages',
+      status: Limits.Http.tooMany,
+    },
+    goal: 'Formalize and test circuit lower-bound strategies toward P vs NP in Lean 4, running on a solo Claude subscription until another lender joins the pool.',
+    id: 'solve-p-np-limited',
+    lines: [
+      ['status', 'Started working on @gakonst Claude plan.'],
+      ['tool', '$ lake build Pnp.Monotone', 'Building Pnp.Monotone... ok (1.8s)'],
+      ['error', 'rate_limit_error (429)', 'Number of request tokens has exceeded your Claude plan limit. Resets in 42 minutes.'],
+      ['status', 'Paused: Claude plan rate limited. Waiting for reset or another lender to join the pool.'],
+    ],
+    owner: gakonst,
+    poolSpec: {
+      last: gakonst,
+      members: [{ at: at(Limits.WebSandbox.maxRestMinutes), resting: started + Limits.WebSandbox.rateResetMinutes * minute, rider: gakonst }],
+    },
+    spent: '0',
+    status: 'paused',
+    title: 'Solve P = NP.',
+    updates: [
+      [Limits.WebSandbox.rateResetMinutes, 'Initialized Lean 4 formalization of monotone circuits and verified the base definitions. Hit Claude plan rate limit before elaborating the CLIQUE lemma.', '0'],
+    ],
+  }),
+  build({
+    age: Limits.WebSandbox.maxRestMinutes,
+    archived: false,
+    boardSpec: {
+      crew: 'both',
+      halt: null,
+      items: [
+        ['Differential fuzz BN254 pairing precompile against arkworks and blst', 'flying', 'lead'],
+        ['Add KZG point evaluation edge-case corpus from consensus-specs', 'open', 'human'],
+        ['Profile Blake2f AVX2 assembly fast path under malformed rounds', 'open', 'agent'],
+        ['Verify modexp gas schedule on 1024-byte zero-padded exponents', 'done', 'lead'],
+        ['Wire cargo-fuzz harness into CI with seed minimization', 'done', 'lead'],
+      ],
+      plan: 'claude',
+      source: 'plan',
+      turns: Limits.WebSandbox.rotationTurn,
+    },
+    gifts: [[0, '1.000000', 'usdce', Limits.WebSandbox.maxRestMinutes, 'Prioritize BN254 and KZG edge cases']],
+    goal: 'Continuously fuzz EVM precompiles (ecPairing, modexp, blake2f, KZG) against reference implementations while rotating seamlessly across a 3-lender Claude subscription pool.',
+    hands: ['sb-evm-fuzz-1', 'sb-evm-fuzz-2'],
+    id: 'sub-rotation-live',
+    lines: [
+      ['status', 'Rotated Claude plan from @gakonst (resting) to @jxom (active).'],
+      ['tool', '$ cargo +nightly fuzz run bn254_pairing -- -max_total_time=120', 'Executed 184,220 inputs, 0 divergences across arkworks & blst'],
+      ['thinking', 'G2 subgroup check passed all mutated inputs. Next: test malformed point-at-infinity encodings in multi-pairing batches.'],
+      ['message', 'BN254 pairing differential fuzzing reached 184k executions with zero mismatches. Pool rotated to @jxom with @maya ready next.'],
+    ],
+    owner: gakonst,
+    poolSpec: {
+      last: jxom,
+      members: [
+        { at: at(Limits.WebSandbox.maxRestMinutes), resting: started + Limits.WebSandbox.minRestMinutes * minute, rider: gakonst },
+        { at: at(Limits.WebSandbox.rateResetMinutes), resting: null, rider: jxom },
+        { at: at(Limits.WebSandbox.minRestMinutes), resting: null, rider: maya },
+      ],
+    },
+    script: parser,
+    since: Limits.WebSandbox.minRestMinutes,
+    spent: '0.240000',
+    status: 'running',
+    title: 'Multi-sub rotation: EVM precompile fuzzing',
+    updates: [
+      [Limits.WebSandbox.minRestMinutes, 'Rotated seamlessly from @gakonst to @jxom after 12 turns. Differential fuzzing across BN254 and modexp shows zero consensus divergences so far.', '0.240000'],
+    ],
+  }),
+  build({
+    age: Limits.FixtureSwarms.benchCodersAge,
+    archived: false,
+    boardSpec: {
+      crew: 'both',
+      halt: null,
+      items: [
+        ['Benchmark Halo2 IPA verifier vs Groth16 batch pairing on ARM64', 'flying', 'lead'],
+        ['Audit Fiat-Shamir transcript domain separation across recursive layers', 'open', 'human'],
+        ['Formalize PLONK permutation argument constraints', 'done', 'lead'],
+        ['Implement constant-time Montgomery reduction in Rust', 'done', 'lead'],
+        ['Verify Goldilocks field inversion table against Sage', 'done', 'lead'],
+        ['Compare Poseidon2 round constants for width-12 sponge', 'done', 'lead'],
+      ],
+      plan: 'claude',
+      source: 'plan',
+      turns: Limits.WebSandbox.rotationTurn,
+    },
+    gifts: [
+      [0, '2.000000', 'usdce', Limits.FixtureSwarms.benchCodersAge, 'Benchmark ARM64 and x86_64 verifier latency'],
+      [1, '1.000000', 'usdce', Limits.WebSandbox.maxRestMinutes, 'Include memory footprint for browser WASM'],
+    ],
+    goal: 'Compare zero-knowledge proof verification systems (Groth16, PLONK, Halo2 IPA, STARKs) in safe Rust with reproducible benchmarks, transcript audits, and WASM size budgets.',
+    hands: ['sb-zk-arm64'],
+    id: 'long-research-thread',
+    lines: [
+      ['status', 'Started verification benchmark suite across Groth16, PLONK, and Halo2.'],
+      ['tool', '$ cargo bench --bench verify_arm64', 'groth16_batch_8: 1.42 ms | halo2_ipa_k14: 6.81 ms | plonk_bn254: 2.19 ms'],
+      ['message', 'Completed four baseline tasks and published verifier latency comparison table.'],
+    ],
+    owner: gakonst,
+    poolSpec: {
+      last: gakonst,
+      members: [
+        { at: at(Limits.WebSandbox.maxRestMinutes), resting: null, rider: gakonst },
+        { at: at(Limits.WebSandbox.minRestMinutes), resting: null, rider: jxom },
+      ],
+    },
+    script: benchmark,
+    since: Limits.WebSandbox.rateResetMinutes,
+    spent: '0.680000',
+    status: 'running',
+    title: 'Deep thread: Zero-knowledge proof verification',
+    updates: [
+      [Limits.WebSandbox.minRestMinutes, 'Completed Groth16, PLONK, and Halo2 IPA benchmarks on ARM64 and WASM. Groth16 batch-8 verification leads at 1.42 ms.', '0.680000'],
+    ],
+  }),
+  build({
+    age: Limits.FixtureSwarms.dexGuideAge,
+    archived: false,
+    boardSpec: {
+      crew: 'both',
+      halt: {
+        misses: Limits.FixtureBoard.misses,
+        question: 'Stuck after hitting the daily session restart limit and a Code Storage 503 on scanner.rs.\n- #1 Port block-scalar chomping without unsafe pointer math\n- #2 Pass the full yaml-test-suite conformance matrix\n@gakonst, should the swarm retry with a fresh sandbox or split scanner.rs into smaller commits?',
+        why: 'stuck',
+      },
+      items: [
+        ['Port block-scalar chomping without unsafe pointer math', 'open', 'human'],
+        ['Pass the full yaml-test-suite conformance matrix', 'open', 'human'],
+        ['Rewrite scanner.rs lookahead buffer in safe slices', 'dead', 'lead'],
+        ['Port UTF-8 and UTF-16 reader decoding with zero unsafe', 'done', 'lead'],
+        ['Emit canonical event stream matching libyaml C tests', 'done', 'lead'],
+      ],
+      plan: 'claude',
+      source: 'plan',
+      turns: Limits.WebSandbox.rotationTurn,
+    },
+    failure: {
+      at: at(2),
+      code: 'code_storage_unavailable',
+      message: 'Daily session restart limit reached after Code Storage returned 503 Service Unavailable on scanner.rs.',
+      route: 'storage/objects',
+      status: Limits.Http.unavailable,
+    },
+    gifts: [[0, '1.500000', 'usdce', Limits.FixtureSwarms.dexGuideAge, 'Zero unsafe blocks in the final crate']],
+    goal: 'Port libyaml to memory-safe Rust with zero unsafe blocks while passing the full official yaml-test-suite conformance matrix.',
+    id: 'libyaml-stuck',
+    lines: [
+      ['tool', '$ cargo test --test conformance', 'passed 312 / 351 cases; 39 failures in block-scalar chomping'],
+      ['error', 'Code Storage 503 Service Unavailable', 'PUT /objects/scanner.rs failed after 3 retries; daily session restart limit hit.'],
+      ['status', 'Stuck: waiting for @gakonst to decide how to proceed.'],
+    ],
+    owner: gakonst,
+    spent: '0.910000',
+    status: 'paused',
+    title: 'Port libyaml to safe Rust',
+    updates: [
+      [Limits.WebSandbox.rateResetMinutes, 'Ported UTF-8/UTF-16 reader and canonical event emitter. Hit daily session restart limit after Code Storage 503 while committing scanner.rs.', '0.910000'],
+    ],
+  }),
+  build({
+    age: Limits.FixtureSwarms.jsonTerabyteAge,
+    archived: false,
+    gifts: [[0, '0.500000', 'usdce', Limits.WebSandbox.maxRestMinutes, 'Fuzz QUIC frame parsing and QPACK header compression']],
+    goal: 'Build a structure-aware HTTP/3 and QPACK fuzzer in Rust targeting quinn and h3 crates, minimizing any panic or memory-amplification reproducer.',
+    id: 'needs-money-swarm',
+    lines: [
+      ['tool', '$ cargo fuzz run qpack_decode -- -runs=50000', 'Found 1 panic on dynamic table eviction boundary (minimized to 47 bytes)'],
+      ['status', 'Waiting for money: $0.00 left. Add funds to continue fuzzing QPACK and HTTP/3 streams.'],
+    ],
+    owner: gakonst,
+    resting: false,
+    spent: '0.500000',
+    status: 'paused',
+    title: 'Rust HTTP/3 fuzzer',
+    updates: [
+      [Limits.WebSandbox.minRestMinutes, 'Found and minimized a 47-byte QPACK dynamic table eviction panic. Paused with $0.00 remaining before fuzzing HTTP/3 DATA frames.', '0.500000'],
+    ],
+  }),
+  build({
+    age: Limits.WebSandbox.rateResetMinutes,
+    archived: false,
+    boardSpec: {
+      crew: 'connected',
+      halt: null,
+      items: [
+        ['Tune FlashAttention-3 warp specialization on local H100', 'open', 'human'],
+        ['Benchmark FP8 GEMM epilogue fusion with CUTLASS 3.6', 'open', 'lead'],
+      ],
+      peers: [],
+      plan: null,
+      source: null,
+      turns: 0,
+    },
+    goal: 'Tune custom CUDA and Triton kernels directly on a contributor-connected H100 workstation without renting cloud GPUs.',
+    id: 'connected-only-idle',
+    lines: [
+      ['status', 'Connected-only mode: waiting for a local agent peer with GPU access to connect.'],
+    ],
+    owner: gakonst,
+    spent: '0',
+    status: 'running',
+    title: 'Connected-only: Local GPU kernel tuning',
+    updates: [],
+  }),
+  build({
+    age: 0,
+    archived: false,
+    boardSpec: {
+      crew: 'both',
+      halt: null,
+      items: [],
+      plan: 'claude',
+      source: 'plan',
+      turns: 0,
+    },
+    goal: 'Simulate multi-currency stablecoin settlement lanes under bursty payment traffic and measure finality latency and fee stability.',
+    id: 'fresh-starting',
+    lines: [
+      ['status', 'Booting sandbox and planning initial tasks (turn 0).'],
+    ],
+    owner: gakonst,
+    poolSpec: {
+      last: gakonst,
+      members: [{ at: at(0), resting: null, rider: gakonst }],
+    },
+    since: 0,
+    spent: '0',
+    status: 'running',
+    title: 'Booting: Stablecoin settlement simulator',
+    updates: [],
+  }),
+  build({
+    age: Limits.FixtureSwarms.mevMapAge,
+    archived: true,
+    boardSpec: {
+      crew: 'both',
+      halt: { why: 'met' },
+      items: [
+        ['Benchmark SHA-NI vs AVX2 multi-buffer hashing on Zen 4', 'done', 'lead'],
+        ['Measure Apple M3 ARMv8.2-A SHA256 intrinsics', 'done', 'lead'],
+        ['Publish reproducible Criterion report and CSV table', 'done', 'lead'],
+      ],
+      plan: 'claude',
+      source: 'plan',
+      turns: Limits.WebSandbox.rotationTurn,
+    },
+    gifts: [[0, '1.200000', 'usdce', Limits.FixtureSwarms.archivedMinutes, 'Compare SHA-NI, AVX-512, and NEON throughput']],
+    goal: 'Benchmark SHA-256 SIMD implementations across Zen 4 SHA-NI, AVX2 multi-buffer, and Apple M3 NEON intrinsics and archive the final reproducible dataset.',
+    id: 'goal-met-archived',
+    lines: [
+      ['message', 'Final benchmark report published: SHA-NI hits 2.14 GiB/s single-core; M3 NEON hits 2.48 GiB/s.'],
+      ['status', 'Goal met and swarm archived. Stream is read-only.'],
+    ],
+    owner: gakonst,
+    spent: '0.840000',
+    status: 'archived',
+    title: 'Archived: SHA-256 SIMD benchmark',
+    updates: [
+      [Limits.FixtureSwarms.archivedMinutes, 'Goal met. Published SHA-256 SIMD throughput comparison across Zen 4 and Apple M3 with full Criterion CSV artifacts.', '0.840000'],
+    ],
+  }),
 ]
 
 function delay<T>(wanted: number, value: T) {
@@ -428,21 +748,46 @@ function haltOf(): Drive.Halt | null {
   return null
 }
 
-function driven(swarm: Live) {
+function poolOf(swarm: Live): PoolView | undefined {
+  if (!swarm.poolSpec) return undefined
+  if (!swarm.lent) return swarm.poolSpec
+  const allowed = new Set(swarm.lent.map((one) => one.toLowerCase()))
+  const kept = swarm.poolSpec.members.filter((member) => allowed.has(member.rider.toLowerCase()))
+  const existing = new Set(kept.map((member) => member.rider.toLowerCase()))
+  const added = swarm.lent
+    .filter((rider) => !existing.has(rider.toLowerCase()))
+    .map((rider) => ({ at: Date.now(), resting: null, rider }))
+  const members = [...kept, ...added]
+  const active = members.find((member) => member.resting === null)
+  return { last: active?.rider ?? swarm.poolSpec.last, members }
+}
+
+function boardHalt(swarm: Live): Drive.Halt | null {
+  if (swarm.boardSpec) {
+    const base = swarm.boardSpec.halt ?? null
+    if (base?.why === 'limited' && poolOf(swarm)?.members.some((member) => member.resting === null)) return null
+    return base
+  }
   return boardItems[swarm.id] ? haltOf() : null
 }
 
+function driven(swarm: Live) {
+  return boardHalt(swarm)
+}
+
 function boardOf(swarm: Live): Drive.Board | null {
-  const listed = boardItems[swarm.id]
+  const spec = swarm.boardSpec
+  const listed = spec?.items ?? boardItems[swarm.id]
   if (!listed) return null
   const root = seed(swarm).chat.find((item) => item.node === Drive.node && item.parent === undefined)
   if (!root) return null
-  const halt = haltOf()
+  const halt = boardHalt(swarm)
   const talk = new Map<number, number>()
   for (const item of seed(swarm).chat) {
     const found = item.node && item.parent !== undefined ? Drive.topic(item.node) : null
     if (found?.kind === 'item') talk.set(found.id, (talk.get(found.id) ?? 0) + 1)
   }
+  const turns = spec?.turns ?? Limits.FixtureBoard.turns
   const items = listed.map(([title, state, source], index): Drive.Item => ({
     at: at((index + 1) * Limits.FixtureBoard.itemMinutes),
     id: index + 1,
@@ -451,27 +796,28 @@ function boardOf(swarm: Live): Drive.Board | null {
     source,
     state: halt && state === 'flying' ? 'open' : state,
     title,
-    turn: state === 'flying' && !halt ? Limits.FixtureBoard.turns : null,
+    turn: state === 'flying' && !halt ? turns : null,
     why: state === 'dead' ? 'Its runs timed out on the full suite twice.' : null,
     ...(state === 'held' ? { holder: { agent: 1, name: peerName, until: Date.now() + Limits.Peers.leaseMs } } : {}),
   }))
   const counts: Record<Drive.ItemState, number> = { dead: 0, done: 0, flying: 0, held: 0, open: 0 }
   const working = items.find((item) => item.state === 'held')
   for (const item of items) counts[item.state] += 1
+  const peers = spec?.peers ?? [
+    { at: at(Limits.FixtureBoard.peerMinutes), done: 2, id: 1, item: working?.id ?? null, model: 'claude-opus-5-5', name: peerName, owner: who(1).address ?? '', seen: Date.now(), state: working ? 'working' : 'idle' },
+    { at: at(Limits.FixtureBoard.peerMinutes), done: 1, id: 2, item: null, model: 'gpt-6.1-sol', name: 'kofi-codex', owner: who(2).address ?? '', seen: Date.now(), state: 'idle' },
+  ]
   return {
-    cap: scene.has('capped') ? Limits.FixtureBoard.cap : null,
+    cap: spec ? null : scene.has('capped') ? Limits.FixtureBoard.cap : null,
     counts,
     ...(halt ? { halt, state: 'paused' as const } : { halt: null, state: counts.open + counts.flying ? ('driving' as const) : ('planning' as const) }),
-    crew: 'both',
+    crew: spec?.crew ?? 'both',
     items,
-    peers: [
-      { at: at(Limits.FixtureBoard.peerMinutes), done: 2, id: 1, item: working?.id ?? null, model: 'claude-opus-5-5', name: peerName, owner: who(1).address ?? '', seen: Date.now(), state: working ? 'working' : 'idle' },
-      { at: at(Limits.FixtureBoard.peerMinutes), done: 1, id: 2, item: null, model: 'gpt-6.1-sol', name: 'kofi-codex', owner: who(2).address ?? '', seen: Date.now(), state: 'idle' },
-    ],
-    plan: boardPlan,
+    peers,
+    plan: spec ? (spec.plan ?? null) : boardPlan,
     root: root.id,
-    source: 'plan',
-    turns: Limits.FixtureBoard.turns,
+    source: spec ? (spec.source ?? null) : 'plan',
+    turns,
   }
 }
 
@@ -531,6 +877,7 @@ function summary(swarm: Live): Summary {
 }
 
 function detail(swarm: Live): Detail {
+  const currentPool = poolOf(swarm)
   return {
     ...summary(swarm),
     about: swarm.id === treeId ? treeAbout : null,
@@ -546,6 +893,7 @@ function detail(swarm: Live): Detail {
     why: why(swarm) === 'stuck' || reason(swarm) ? why(swarm) : null,
     updates: swarm.updates,
     working: swarm.since === null ? null : { since: swarm.since },
+    ...(currentPool ? { lenderPool: currentPool } : {}),
   }
 }
 
@@ -864,6 +1212,13 @@ const shelves: Record<string, Artifact[]> = {
     ['surface', 'Surface', 'DeepSeek V4.1 Flash leads at 41%.', 'surface', 'json', surface, Limits.FixtureShelf.surfaceMinutes],
   ]),
   'json-terabyte': shelf([['throughput', 'Parser throughput', 'GiB/s by machine size.', 'dashboard', 'page', throughput, Limits.FixtureShelf.throughputMinutes, true]]),
+  'long-research-thread': shelf([
+    ['zk-verify-report', 'ZK verifier benchmark', 'Groth16, PLONK, and Halo2 IPA latency on ARM64 and WASM.', 'write-up', 'markdown', '# ZK Proof Verification Benchmarks\n\n| System | ARM64 Verify | WASM Bundle | Proof Size |\n| --- | ---: | ---: | ---: |\n| Groth16 (batch 8) | 1.42 ms | 118 KiB | 192 B |\n| PLONK (BN254) | 2.19 ms | 246 KiB | 768 B |\n| Halo2 IPA (k=14) | 6.81 ms | 312 KiB | 1.4 KiB |\n', Limits.WebSandbox.minRestMinutes],
+  ]),
+  'goal-met-archived': shelf([
+    ['sha256-simd-csv', 'SHA-256 SIMD throughput', 'Criterion throughput across Zen 4 SHA-NI, AVX2, and Apple M3 NEON.', 'table', 'table', 'arch,impl,gib_per_s\nzen4,sha-ni,2.14\nzen4,avx2-4x,1.62\nm3,armv8.2-sha256,2.48\n', Limits.FixtureSwarms.archivedMinutes],
+    ['sha256-summary', 'Final benchmark write-up', 'Reproducible methodology and hardware notes.', 'write-up', 'markdown', '# SHA-256 SIMD Benchmark\n\nApple M3 ARMv8.2-A intrinsics reached **2.48 GiB/s** single-core, beating Zen 4 SHA-NI (**2.14 GiB/s**) on 64 KiB messages.\n', Limits.FixtureSwarms.archivedMinutes],
+  ]),
 }
 
 type Change = { additions: number; deletions: number; oldPath: string | null; patch: string; path: string; state: string | null }
@@ -984,9 +1339,12 @@ const remarks = [
 const listeners = new Map<string, Set<(event: Chatter | { type: 'open' | 'closed' }) => void>>()
 
 const names = new Map<string, string>([
-  ...(scene.has('nameless') ? [] : [[visitor, 'ada'] as [string, string]]),
+  ...(!staged && scene.has('nameless') ? [] : [[gakonst, staged ? 'gakonst' : 'ada'] as [string, string]]),
+  [jxom, 'jxom'],
   [people[2], 'mira'],
+  [maya, 'maya'],
   [people[Limits.FixturePeople.tensorbox], 'tensorbox'],
+  [alex, 'alex'],
 ])
 
 function called(address: string) {
@@ -1023,14 +1381,24 @@ export async function rider(who: string): Promise<Profile> {
   return delay(Limits.Fixture.readMs, { items, rider: { address, handle, name: names.get(address) ?? null }, ridden, swarms })
 }
 
-const own: OwnAi = {
-  keys: scene.has('own') ? [{ added_at: Date.now(), hint: 'a4f2', provider: 'anthropic' }] : [],
-  plans: {
-    claude: { state: scene.has('own') ? 'authenticated' : 'signed_out' },
-    ...(scene.has('soon') ? {} : { antigravity: agy && !scene.has('signedout') ? { email: 'ada@gmail.com', state: 'authenticated' } : { state: 'signed_out' }, codex: { state: 'signed_out' } }),
-  },
-  subject: visitor,
-}
+const own: OwnAi = staged
+  ? {
+      keys: persona === 'owner-sub' || persona === 'lender' ? [{ added_at: started, hint: 'a4f2', provider: 'anthropic' }] : [],
+      plans: {
+        antigravity: { state: 'signed_out' },
+        claude: { state: persona === 'owner-sub' || persona === 'owner-limited' || persona === 'lender' ? 'authenticated' : 'signed_out' },
+        codex: { state: persona === 'owner-sub' || persona === 'lender' ? 'authenticated' : 'signed_out' },
+      },
+      subject: visitor,
+    }
+  : {
+      keys: scene.has('own') ? [{ added_at: Date.now(), hint: 'a4f2', provider: 'anthropic' }] : [],
+      plans: {
+        claude: { state: scene.has('own') ? 'authenticated' : 'signed_out' },
+        ...(scene.has('soon') ? {} : { antigravity: agy && !scene.has('signedout') ? { email: 'ada@gmail.com', state: 'authenticated' } : { state: 'signed_out' }, codex: { state: 'signed_out' } }),
+      },
+      subject: visitor,
+    }
 
 const pages: Record<Plan, { code?: string; url: string }> = {
   antigravity: { url: 'https://accounts.google.com/o/oauth2/v2/auth?fixture=1' },
@@ -1093,7 +1461,9 @@ export function ownSignOut(plan: Plan, who: `0x${string}` | undefined) {
 }
 
 function lentTo(swarm: Live): `0x${string}`[] {
-  return swarm.lent ?? (boardItems[swarm.id] ? ['0x1d9c000000000000000000000000000000000a41', '0x4f6000000000000000000000000000000000c4b3', ...(scene.has('lender') ? [visitor as `0x${string}`] : [])] : [])
+  if (swarm.lent) return swarm.lent
+  if (swarm.poolSpec) return swarm.poolSpec.members.map((member) => member.rider)
+  return boardItems[swarm.id] ? ['0x1d9c000000000000000000000000000000000a41', '0x4f6000000000000000000000000000000000c4b3', ...(scene.has('lender') ? [visitor as `0x${string}`] : [])] : []
 }
 
 export async function hostAi(id: string, on: boolean, who: `0x${string}` | undefined): Promise<Summary> {
@@ -1104,7 +1474,15 @@ export async function hostAi(id: string, on: boolean, who: `0x${string}` | undef
   const [plan, provider] = harness === 'claude' ? (['claude', 'anthropic'] as const) : (['codex', 'openai'] as const)
   const runs = own.plans[plan]?.state === 'authenticated' || own.keys.some((kept) => kept.provider === provider)
   if (who && on && !runs) throw fail(Limits.Http.conflict, 'conflict', `This swarm's agent runs on ${harness === 'claude' ? 'Claude: connect your Claude plan or an Anthropic key' : 'Codex: connect your ChatGPT plan or an OpenAI key'} under Use your own AI first.`)
-  if (who) swarm.lent = on ? [...new Set([...lentTo(swarm), who.toLowerCase() as `0x${string}`])] : lentTo(swarm).filter((one) => one !== who.toLowerCase())
+  if (who) {
+    swarm.lent = on ? [...new Set([...lentTo(swarm), who.toLowerCase() as `0x${string}`])] : lentTo(swarm).filter((one) => one.toLowerCase() !== who.toLowerCase())
+    if (on && swarm.status === 'paused' && poolOf(swarm)?.members.some((member) => member.resting === null)) {
+      swarm.status = 'running'
+      swarm.since = Date.now()
+      swarm.failure = null
+    }
+  }
+  pulsed(id, swarm)
   changed(id, ['detail'])
   return owned(who, () => summary(swarm))
 }
@@ -1131,38 +1509,119 @@ const threads: Record<string, readonly (readonly [parent: number, person: number
 
 const seededReactions: Record<string, readonly (readonly [message: number, emoji: string, people: readonly number[]])[]> = Limits.FixtureRoom.reactions
 
+function longThreadTalk(): readonly (readonly [`0x${string}` | null, string, number])[] {
+  const prompts: readonly (readonly [`0x${string}` | null, string])[] = [
+    [gakonst, '@swarm Compare Groth16, PLONK, and Halo2 IPA verification latency on ARM64 and browser WASM. Keep all Rust code zero-unsafe.'],
+    [null, 'Starting the verification suite. I pinned `ark-groth16 0.5`, `halo2_proofs 0.3`, and `plonky2` on the ARM64 sandbox and generated deterministic test circuits for k=12 and k=14.'],
+    [jxom, 'Make sure batch verification includes random linear combination scalar sampling cost — people always forget to time the Fiat-Shamir sponge.'],
+    [null, 'Good catch. Included full Blake2b and Poseidon2 transcript hashing in every measurement.\n\n| System | Single Verify | Batch-8 Verify | Proof Size |\n| --- | ---: | ---: | ---: |\n| Groth16 (BN254) | 1.98 ms | 1.42 ms / proof | 192 B |\n| PLONK (BN254) | 2.64 ms | 2.19 ms / proof | 768 B |\n| Halo2 IPA (k=14) | 7.12 ms | 6.81 ms / proof | 1.4 KiB |'],
+    [maya, 'That Groth16 batch-8 number is already fast enough for mobile light clients. What does the WASM binary size look like?'],
+    [null, 'Measured gzipped `wasm32-unknown-unknown` artifacts with `opt-level = "z"` and LTO enabled:\n\n```rust\npub fn verify_batch<E: Pairing>(vk: &PreparedVerifyingKey<E>, proofs: &[Proof<E>]) -> bool {\n    let mut acc = E::TargetField::one();\n    for proof in proofs {\n        acc *= E::pairing(proof.a, proof.b);\n    }\n    acc == vk.alpha_g1_beta_g2\n}\n```\n\nGroth16 clocks in at 118 KiB gzipped; Halo2 IPA is 312 KiB because of the polynomial commitment opening tables.'],
+    [gakonst, '@swarm Check constant-time Montgomery reduction in the Goldilocks field crate. Any branch depending on limb carry?'],
+    [null, 'Audited `goldilocks::reduce128`. Replaced one conditional subtraction with a branchless mask and verified equivalence against Sage over 100k random field elements.\n\n```rust\n#[inline(always)]\npub const fn sub_mod(a: u64, b: u64, modulus: u64) -> u64 {\n    let (diff, borrow) = a.overflowing_sub(b);\n    diff.wrapping_add(modulus & (0u64.wrapping_sub(borrow as u64)))\n}\n```'],
+  ]
+  const out: (readonly [`0x${string}` | null, string, number])[] = []
+  for (let i = 0; i < Limits.WebSandbox.longMessages; i++) {
+    const [author, body] = prompts[i % prompts.length]!
+    const pass = Math.floor(i / prompts.length)
+    const text = pass === 0 ? body : `[Pass ${pass + 1}] ${body}`
+    out.push([author, text, Limits.WebSandbox.longMessages - i])
+  }
+  return out
+}
+
+const scenarioTalk: Record<string, readonly (readonly [`0x${string}` | null, string, number?])[]> = {
+  'connected-only-idle': [
+    [null, 'Swarm configured in connected-only mode. No hosted sandboxes will be rented; waiting for a local GPU peer to attach.'],
+    [gakonst, 'Bringing up the local H100 box now so it can claim the FlashAttention-3 warp specialization item.'],
+  ],
+  'fresh-starting': [
+    [null, 'Booting sandbox and initializing the stablecoin settlement simulator (turn 0).'],
+  ],
+  'goal-met-archived': [
+    [gakonst, '@swarm Compare SHA-NI, AVX2 multi-buffer, and Apple M3 NEON SHA-256 throughput on 64 KiB messages.'],
+    [null, 'Completed all three hardware profiles. Apple M3 ARMv8.2-A intrinsics hit 2.48 GiB/s single-core, ahead of Zen 4 SHA-NI at 2.14 GiB/s.'],
+    [jxom, 'Clean numbers. Archiving this one so the CSV and write-up stay frozen.'],
+    [null, 'Goal met. Swarm archived and stream is now read-only.'],
+  ],
+  'libyaml-stuck': [
+    [gakonst, '@swarm Port libyaml to safe Rust with zero unsafe blocks and verify against yaml-test-suite.'],
+    [null, 'UTF-8/UTF-16 reader and canonical event stream are green (312/351 suite tests passing).'],
+    [gakonst, 'Keep going on block-scalar chomping next — no unsafe pointer arithmetic in scanner.rs.'],
+    [jxom, 'Make sure the full yaml-test-suite conformance matrix runs in CI once chomping passes.'],
+    [null, 'Hit daily session restart limit after Code Storage returned 503 Service Unavailable while saving scanner.rs. Waiting for guidance before retrying.'],
+  ],
+  'long-research-thread': longThreadTalk(),
+  'needs-money-swarm': [
+    [gakonst, '@swarm Fuzz QPACK header decoding and HTTP/3 DATA frame boundaries in Rust.'],
+    [null, 'Found and minimized a 47-byte QPACK dynamic table eviction panic in 50k runs.'],
+    [jxom, 'Nice find! Next, fuzz malformed SETTINGS frames with duplicate identifiers.'],
+    [gakonst, 'Also add a regression test for the 47-byte QPACK reproducer before moving to streams.'],
+    [null, 'Paused: $0.00 remaining. Add funds to keep running the queued tasks.'],
+  ],
+  'solve-p-np-limited': [
+    [null, 'Initialized Lean 4 workspace on @gakonst Claude plan and compiled base definitions for P and NP.'],
+    [gakonst, '@swarm Prove the monotone circuit lower bound for CLIQUE in Lean 4 first so we have a clean warmup.'],
+    [jxom, 'Check whether Razborov approximation method avoids the natural proofs barrier before expanding the tree.'],
+    [gakonst, 'Also benchmark Lean 4 proof elaboration latency on depth-3 formulas so we catch slow tactics early.'],
+    [null, 'Paused: Claude plan hit rate_limit_error (429). Resets in 42 minutes, or another lender can lend a Claude plan to resume immediately.'],
+  ],
+  'sub-rotation-live': [
+    [null, 'Started EVM precompile differential fuzzing on a 3-lender Claude pool (@gakonst, @jxom, @maya).'],
+    [gakonst, '@swarm Fuzz BN254 pairing and modexp against arkworks and blst first.'],
+    [null, 'Wired cargo-fuzz harness into CI and verified modexp gas schedule across 1024-byte zero-padded exponents.'],
+    [jxom, 'Lending my Claude plan to the pool so rotation stays smooth if @gakonst hits a limit.'],
+    [maya, 'Joined the pool too — ready as backup lender.'],
+    [null, '@gakonst Claude plan entered rest window (18m remaining). Seamlessly rotated active turn to @jxom.'],
+    [null, 'BN254 pairing differential fuzzing reached 184,220 inputs with 0 divergences between arkworks and blst.'],
+    [jxom, 'Add the KZG point evaluation edge-case corpus from consensus-specs next.'],
+    [null, 'Queued KZG corpus item on the board. Continuing active BN254 multi-pairing mutation pass.'],
+    [maya, 'Watching the Blake2f AVX2 rounds item too — curious if any SIMD lane masks leak on odd round counts.'],
+    [null, 'Turn 14 in progress on @jxom Claude plan; @maya standing by next in rotation.'],
+  ],
+}
+
 function seed(swarm: Live) {
-  if (swarm.chat.length || !talk[swarm.id]) return swarm
-  const settled = () => {
-    for (const [index, title] of items[swarm.id] ?? []) {
-      const item = swarm.chat[index - 1]
-      const node = grove.find((each) => each.title === title)
-      if (item && node) item.node = node.id
+  if (swarm.chat.length) return swarm
+  const custom = scenarioTalk[swarm.id]
+  if (!custom && !talk[swarm.id] && !swarm.boardSpec) return swarm
+  if (custom) {
+    for (const [index, [author, raw, minutes]] of custom.entries()) {
+      const text = author === null && !raw.startsWith('Update: ') ? 'Update: ' + raw : raw
+      swarm.chat.push({ artifact: null, at: at(minutes ?? custom.length - index), author, id: swarm.chat.length + 1, mentions: mentions(swarm, text), steer: null, text })
     }
-    for (const [parent, person, line, minutes] of threads[swarm.id] ?? []) swarm.chat.push({ artifact: null, at: at(minutes), author: person === null ? null : (people[person] ?? visitor), id: swarm.chat.length + 1, mentions: [], parent, steer: null, text: spoken(line) })
-    const known = reactionsOf(swarm)
-    for (const [message, emoji, who] of seededReactions[swarm.id] ?? []) known.set(message, [...(known.get(message) ?? []), { emoji, who: who.map((index) => people[index] ?? visitor) }])
-  }
-  for (const [person, line, minutes, amount] of talk[swarm.id] ?? []) {
-    const author = person === null ? null : (people[person] ?? visitor)
-    const text = spoken(line)
-    let steer: Said['steer'] = null
-    if (author && amount) {
-      swarm.steers.push({ amount, contributor: author, note: Mention.idea(text) })
-      settle(swarm)
-      steer = steering(swarm, amount, Mention.idea(text))
+  } else {
+    const settled = () => {
+      for (const [index, title] of items[swarm.id] ?? []) {
+        const item = swarm.chat[index - 1]
+        const node = grove.find((each) => each.title === title)
+        if (item && node) item.node = node.id
+      }
+      for (const [parent, person, line, minutes] of threads[swarm.id] ?? []) swarm.chat.push({ artifact: null, at: at(minutes), author: person === null ? null : (people[person] ?? visitor), id: swarm.chat.length + 1, mentions: [], parent, steer: null, text: spoken(line) })
+      const known = reactionsOf(swarm)
+      for (const [message, emoji, who] of seededReactions[swarm.id] ?? []) known.set(message, [...(known.get(message) ?? []), { emoji, who: who.map((index) => people[index] ?? visitor) }])
     }
-    const shown = person === null && line.startsWith('New artifact: ') ? (shelves[swarm.id] ?? []).find((item) => line.includes(item.title)) : undefined
-    swarm.chat.push({ artifact: shown ? { slug: shown.slug, title: shown.title } : null, at: at(minutes), author, id: swarm.chat.length + 1, mentions: mentions(swarm, text), steer, text })
+    for (const [person, line, minutes, amount] of talk[swarm.id] ?? []) {
+      const author = person === null ? null : (people[person] ?? visitor)
+      const text = spoken(line)
+      let steer: Said['steer'] = null
+      if (author && amount) {
+        swarm.steers.push({ amount, contributor: author, note: Mention.idea(text) })
+        settle(swarm)
+        steer = steering(swarm, amount, Mention.idea(text))
+      }
+      const shown = person === null && line.startsWith('New artifact: ') ? (shelves[swarm.id] ?? []).find((item) => line.includes(item.title)) : undefined
+      swarm.chat.push({ artifact: shown ? { slug: shown.slug, title: shown.title } : null, at: at(minutes), author, id: swarm.chat.length + 1, mentions: mentions(swarm, text), steer, text })
+    }
+    settled()
   }
-  settled()
-  const board = boardItems[swarm.id]
+  const board = swarm.boardSpec?.items ?? boardItems[swarm.id]
   if (board) {
     const root = swarm.chat.length + 1
     swarm.chat.push({ artifact: null, at: at(board.length * Limits.FixtureBoard.itemMinutes + 1), author: null, id: root, mentions: [], node: Drive.node, steer: null, text: 'Board: the goal, the plan and the backlog. The lead posts the next items here and works them without waiting for anyone. Reply in this thread to add an item or steer: your items go first.' })
     for (const [index, [title, , source]] of [...board.entries()].reverse())
       swarm.chat.push({ artifact: null, at: at((index + 1) * Limits.FixtureBoard.itemMinutes), author: source === 'human' ? (people[1] ?? visitor) : null, id: swarm.chat.length + 1, mentions: [], parent: root, steer: null, text: source === 'human' ? title : 'Next: ' + title })
-    const halt = haltOf()
+    const halt = boardHalt(swarm)
     if (halt) swarm.chat.push({ artifact: null, at: at(0), author: null, id: swarm.chat.length + 1, mentions: [], parent: root, steer: null, text: Drive.reason(halt) })
   }
   return swarm
@@ -1179,6 +1638,8 @@ function members(swarm: Live): Member[] {
     found.set(address, known)
   }
   for (const gift of swarm.contributions) add(gift.contributor, units(gift.amount), gift.note ? units(gift.amount) : 0n, 'transfer', gift.at)
+  for (const member of swarm.poolSpec?.members ?? []) add(member.rider, 0n, 0n, undefined, member.at)
+  for (const item of swarm.chat) if (item.author) add(item.author, 0n, 0n, undefined, item.at)
   for (const steer of swarm.steers) if (found.has(steer.contributor)) add(steer.contributor, 0n, units(steer.amount), undefined, Date.now())
   for (const put of planted.get(swarm.id) ?? []) if (found.has(put.contributor)) add(put.contributor, 0n, put.amount, undefined, Date.now())
   return [...found].sort((a, b) => a[1].since - b[1].since).map(([address, item]) => ({
@@ -1194,7 +1655,7 @@ function members(swarm: Live): Member[] {
 
 function me(swarm: Live, who: `0x${string}` | undefined): Me | null {
   if (!who) return null
-  const found = scene.has('outsider') ? undefined : members(swarm).find((member) => member.address === who)
+  const found = scene.has('outsider') ? undefined : members(swarm).find((member) => member.address.toLowerCase() === who.toLowerCase())
   if (found && scene.has('spent')) return { ...found, available: '0.000000', member: true, steered: found.backed }
   return found ? { ...found, member: true } : { address: who, available: '0.000000', backed: '0.000000', handle: called(who), member: false, since: 0, steered: '0.000000', ways: [] }
 }
@@ -1249,6 +1710,25 @@ function post(key: string, swarm: Live, message: Said) {
   return message
 }
 
+let liveUpdates = 0
+
+export function pushLiveMessage(key: string, text?: string): void {
+  const swarm = fixtures.find((item) => item.id === key.split('~')[0])
+  if (!swarm) return
+  seed(swarm)
+  liveUpdates++
+  const body = text?.trim() || `Update #${liveUpdates}: Completed latest verification pass on "${swarm.title}" with fresh metrics and zero regressions.`
+  post(key, swarm, {
+    artifact: null,
+    at: Date.now(),
+    author: null,
+    id: (swarm.chat.at(-1)?.id ?? 0) + 1,
+    mentions: mentions(swarm, body),
+    steer: null,
+    text: body,
+  })
+}
+
 export async function room(key: string, query: { after?: number; before?: number }, who: `0x${string}` | undefined): Promise<Room> {
   const swarm = seed(await find(key))
   if (scene.has('roomdown')) throw fail(Limits.Http.unavailable, 'unavailable', 'The room is not answering right now.')
@@ -1291,7 +1771,8 @@ export async function say(key: string, input: { artifact?: boolean; parent?: num
   if (!names.has(who.toLowerCase())) throw fail(Limits.Http.forbidden, 'username_required', 'Pick a username first.')
   const self = me(swarm, who) as Me
   const seated = swarm.steering === 'team' ? rostered(swarm).seats.find((found) => found.address === who.toLowerCase()) : undefined
-  if (!self?.member && !seated) throw fail(Limits.Http.forbidden, 'not_member', 'Ride this swarm first: money or a lent machine lets you post in its room.')
+  const owns = swarm.owner.toLowerCase() === who.toLowerCase()
+  if (!self?.member && !seated && !owns) throw fail(Limits.Http.forbidden, 'not_member', 'Ride this swarm first: money or a lent machine lets you post in its room.')
   const text = input.text.trim()
   if (input.topic !== undefined) {
     const root = swarm.chat.find((item) => item.node === Drive.node && item.parent === undefined)

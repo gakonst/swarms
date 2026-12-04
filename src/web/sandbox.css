@@ -1,0 +1,218 @@
+.sandbox {
+  position: fixed;
+  right: 14px;
+  bottom: 14px;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.sandbox-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  cursor: pointer;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
+  transition: background-color 140ms var(--ease), border-color 140ms var(--ease);
+}
+
+.sandbox-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--green);
+  border: 1px solid var(--green-line);
+}
+
+.sandbox-card {
+  width: 312px;
+  max-width: calc(100vw - 28px);
+  max-height: min(74vh, 540px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-medium);
+  background: var(--bg);
+  color: var(--fg);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.14);
+}
+
+.sandbox-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.sandbox-title {
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+
+.sandbox-close {
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
+  transition: background-color 140ms var(--ease), color 140ms var(--ease);
+}
+
+.sandbox-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sandbox-label {
+  color: var(--muted);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.sandbox-personas,
+.sandbox-scenarios {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sandbox-persona,
+.sandbox-scenario {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 140ms var(--ease), border-color 140ms var(--ease);
+}
+
+.sandbox-persona {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.sandbox-persona[data-active],
+.sandbox-scenario[data-active] {
+  border-color: var(--high);
+  background: var(--bg);
+}
+
+.sandbox-persona-name,
+.sandbox-scenario-name {
+  color: var(--fg);
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.sandbox-persona-note {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.3;
+}
+
+.sandbox-tag {
+  flex: none;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--pit);
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.sandbox-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.sandbox-action {
+  flex: 1;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--high);
+  border-radius: 8px;
+  background: var(--high);
+  color: var(--white);
+  font: inherit;
+  cursor: pointer;
+  transition: opacity 140ms var(--ease), background-color 140ms var(--ease);
+}
+
+.sandbox-action:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.sandbox-link {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--fg);
+  text-decoration: none;
+  transition: background-color 140ms var(--ease), border-color 140ms var(--ease);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .sandbox-pill:hover,
+  .sandbox-link:hover {
+    border-color: var(--edge);
+    background: var(--pit);
+  }
+
+  .sandbox-close:hover {
+    background: var(--pit);
+    color: var(--fg);
+  }
+
+  .sandbox-persona:hover,
+  .sandbox-scenario:hover {
+    border-color: var(--edge);
+    background: var(--bg);
+  }
+
+  .sandbox-action:not(:disabled):hover {
+    background: var(--high-hover);
+  }
+}

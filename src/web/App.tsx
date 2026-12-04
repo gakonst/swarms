@@ -29,6 +29,8 @@ const Swarm = page('swarm', () => import('./Swarm.tsx').then((module) => module.
 
 const TreePage = page('tree', () => import('./TreePage.tsx').then((module) => module.TreePage))
 
+const Sandbox = lazy(() => import('./Sandbox.tsx').then((module) => ({ default: module.Sandbox })))
+
 function warmDetail(swarm: string, tail = '') {
   Local.warm(swarm, () => Api.swarm(swarm, false))
   Local.warm(`room:${swarm}`, () => Api.room(swarm))
@@ -288,6 +290,11 @@ export function App() {
           </Shell>
         )}
       </main>
+      {Api.fixture && (
+        <Suspense fallback={null}>
+          <Sandbox />
+        </Suspense>
+      )}
     </div>
   )
 }
