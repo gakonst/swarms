@@ -39,11 +39,12 @@ export const opening =
 export type Order = { halt: Halt } | { items: Item[]; text: string }
 
 const selected =
-  'SELECT id, at, title, source, state, message, turn, why, attempts, holder, until, (SELECT name FROM peers WHERE peers.id = board_items.holder) AS holder_name FROM board_items'
+  'SELECT id, at, title, source, state, message, turn, why, attempts, holder, until, (SELECT name FROM peers WHERE peers.id = board_items.holder) AS holder_name, (SELECT author FROM chat WHERE chat.id = board_items.message) AS by_author FROM board_items'
 
 type Row = {
   at: number
   attempts: number
+  by_author: string | null
   holder: number | null
   holder_name: string | null
   id: number
@@ -67,6 +68,7 @@ function item(row: Row): Item & { attempts: number } {
   return {
     at: Number(row.at),
     attempts: Number(row.attempts),
+    ...(source === 'human' && row.by_author ? { by: String(row.by_author) } : {}),
     ...(state === 'held' && row.holder !== null && row.until !== null
       ? { holder: { agent: Number(row.holder), name: String(row.holder_name), until: Number(row.until) } }
       : {}),
@@ -266,7 +268,15 @@ export function order(self: Swarm, input: { choice: Machine.Choice; n: number; n
 
 export function ended(
   self: Swarm,
-  input: { creator: string | null; message: string | null; n: number; now: number; status: 'cancelled' | 'completed' | 'failed'; text: string },
+  input: {
+    creator: string | null
+    errors: readonly string[]
+    message: string | null
+    n: number
+    now: number
+    status: 'cancelled' | 'completed' | 'failed'
+    text: string
+  },
 ): Halt | null {
   const found = lifecycle(self)
   if (found.state === 'unboarded') return null
@@ -279,10 +289,11 @@ export function ended(
   if (input.status !== 'completed') {
     sql.exec("UPDATE board_items SET state = 'open', turn = NULL WHERE state = 'flying' AND turn = ?", input.n)
     const plan = fields.source === 'plan' ? fields.plan : null
-    if (plan && Machine.limited(input.message)) {
+    const cause = Machine.cause(input.message, input.errors)
+    if (plan && Machine.limited(cause)) {
       fields = { ...fields, limits: fields.limits + 1 }
-      halt = Machine.limit(input.message ?? '', input.now, fields.limits, plan)
-    } else if (plan && Machine.revoked(input.message)) halt = { plan, why: 'revoked' }
+      halt = Machine.limit(cause ?? '', input.now, fields.limits, plan)
+    } else if (plan && Machine.revoked(cause)) halt = { plan, why: 'revoked' }
   } else {
     let misses = fields.misses
     const said = Machine.outcomes(input.text)

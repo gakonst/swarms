@@ -813,6 +813,7 @@ export const Triage = {
 } as const
 
 export const Turns = {
+  callErrorsRead: 8,
   endSettleMs: 3_000,
   heldMs: 5 * 60_000,
   leaseMs: 30 * 60_000,

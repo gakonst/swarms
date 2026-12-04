@@ -745,6 +745,7 @@ async function ending(self: Swarm, row: Store.Row, n: number): Promise<number | 
   const { due, provider, refused } = facts()
   const drive = Drive.ended(self, {
     creator: fresh.creator ? Mention.short(fresh.creator) : null,
+    errors: status === 'completed' ? [] : called(self, run.from),
     message,
     n,
     now: Date.now(),
@@ -858,6 +859,17 @@ const crashes =
   /session was reset|restarted \d+ times without progress|host crash|moved to another host|request authority stopped|Durable Object reset|exceeded (?:its )?memory|memory limit/i
 
 const stalls = /made no model call or tool call/i
+
+function called(self: Swarm, from: number) {
+  return self.ctx.storage.sql
+    .exec<{ detail: string | null; text: string }>(
+      "SELECT text, detail FROM feed WHERE seq > ? AND kind = 'error' AND text LIKE 'A model call failed%' ORDER BY seq DESC LIMIT ?",
+      from,
+      Limits.Turns.callErrorsRead,
+    )
+    .toArray()
+    .map((row) => row.text + (row.detail ? '\n' + row.detail : ''))
+}
 
 export function crashed(message: string | null) {
   return !!message && crashes.test(message)

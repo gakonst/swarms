@@ -411,6 +411,7 @@ async function drive(seed: string, mode: 'day' | 'stuck' | 'steer'): Promise<Out
       let status: 'completed' | 'failed' = 'completed'
       let message: string | null = null
       let text = ''
+      let errors: string[] = []
       const limitedNow = mode === 'day' && random.chance(limits.limitChance)
       const revokedNow = mode === 'day' && now >= revokeAt && now - turnMs < revokeAt
       if (revokedNow) {
@@ -420,6 +421,10 @@ async function drive(seed: string, mode: 'day' | 'stuck' | 'steer'): Promise<Out
       } else if (limitedNow) {
         status = 'failed'
         message = limitMessage(random, now)
+        if (random.chance(0.5)) {
+          errors = ['A model call failed: rate limited\n' + message]
+          message = 'the turn restarted 4 times without progress'
+        }
       } else if (random.chance(limits.failChance)) {
         status = 'failed'
         message = 'vercel failed upstream'
@@ -452,8 +457,8 @@ async function drive(seed: string, mode: 'day' | 'stuck' | 'steer'): Promise<Out
       } else text = 'Kept going.'
       if (mode === 'steer' && now > end - limits.dayMs / 2 && random.chance(0.1)) text += '\nGoal met'
       const tries = Drive.lifecycle(self).state === 'unboarded' ? 0 : (Drive.lifecycle(self) as { board: Machine.Stored }).board.limits + 1
-      const found = Drive.ended(self, { creator: '@creator', message, n, now, status, text })
-      if (Drive.ended(self, { creator: '@creator', message, n, now, status, text }) !== null) fail(named.stuck, 'turn ' + n + ' settled twice')
+      const found = Drive.ended(self, { creator: '@creator', errors, message, n, now, status, text })
+      if (Drive.ended(self, { creator: '@creator', errors, message, n, now, status, text }) !== null) fail(named.stuck, 'turn ' + n + ' settled twice')
       n += 1
       const all = rows(world)
       const leads = all.filter((one) => one.source === 'lead')
@@ -468,9 +473,9 @@ async function drive(seed: string, mode: 'day' | 'stuck' | 'steer'): Promise<Out
         if (prior === undefined) keys.set(one.key, one.id)
       }
       if (limitedNow && !revokedNow && message) {
+        const said = errors[0] ?? message
         if (!found || found.why !== 'limited') fail(named.limit, 'a 429 turn did not pause on the limit: ' + JSON.stringify(found))
-        else if (found.until !== expected(message, now, tries))
-          fail(named.limit, 'until ' + found.until + ', want ' + expected(message, now, tries) + ' for ' + message)
+        else if (found.until !== expected(said, now, tries)) fail(named.limit, 'until ' + found.until + ', want ' + expected(said, now, tries) + ' for ' + said)
       }
       if (revokedNow && (!found || found.why !== 'revoked')) fail(named.revoke, 'a revoked turn did not pause: ' + JSON.stringify(found))
       const misses = Drive.lifecycle(self)
@@ -651,7 +656,7 @@ async function antigravity(seed: string): Promise<Outcome> {
         const refused = random.chance(0.5)
         const found = refused
           ? Drive.refused(self, { detail: gemini.replace(/^Chat HTTP 409: /, ''), now, status: Limits.Http.conflict })
-          : Drive.ended(self, { creator: '@creator', message: gemini, n, now, status: 'failed', text: '' })
+          : Drive.ended(self, { creator: '@creator', errors: [], message: gemini, n, now, status: 'failed', text: '' })
         if (!found || found.why !== 'revoked')
           fail(ag.revoke, 'a turn the gateway ' + (refused ? 'refused' : 'failed') + ' for no plan did not pause: ' + JSON.stringify(found))
         else halt(found, 'a turn with no plan')
@@ -1059,6 +1064,7 @@ export const canaries: Canary[] = [
   { flip: flip('dedupe'), invariant: named.dedupe, name: 'drive.dedupe', scenario: 'drive_day', seeds },
   { flip: flip('stuck'), invariant: named.stuck, name: 'drive.stuck', scenario: 'drive_stuck', seeds },
   { flip: flip('reset'), invariant: named.limit, name: 'drive.reset', scenario: 'drive_day', seeds },
+  { flip: flip('cause'), invariant: named.limit, name: 'drive.cause', scenario: 'drive_day', seeds },
   { flip: flip('priority'), invariant: named.priority, name: 'drive.priority', scenario: 'drive_steer', seeds },
   { flip: flip('fence'), invariant: named.fence, name: 'drive.fence', scenario: 'drive_day', seeds },
   { flip: flip('legal'), invariant: named.legal, name: 'drive.legal', scenario: 'drive_day', seeds },

@@ -43,7 +43,18 @@ export const next: Record<Kind, readonly Kind[]> = {
   unboarded: ['planning', 'driving'],
 }
 
-export const guards = { dedupe: true, fence: true, flight: true, hourly: true, legal: true, planOnly: true, priority: true, reset: true, stuck: true }
+export const guards = {
+  cause: true,
+  dedupe: true,
+  fence: true,
+  flight: true,
+  hourly: true,
+  legal: true,
+  planOnly: true,
+  priority: true,
+  reset: true,
+  stuck: true,
+}
 
 export class Refused extends Error {
   readonly kind: 'Illegal' | 'Stale'
@@ -216,6 +227,11 @@ export function met(text: string) {
 
 export function limited(message: string | null) {
   return !!message && /\bHTTP 429\b|\b429 Too Many Requests\b|rate[_ -]?limit|usage limit|too many requests/i.test(message)
+}
+
+export function cause(message: string | null, errors: readonly string[]) {
+  if (!guards.cause || limited(message) || revoked(message)) return message
+  return errors.find((one) => limited(one) || revoked(one)) ?? message
 }
 
 export function revoked(message: string | null) {
