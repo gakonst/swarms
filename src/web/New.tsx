@@ -229,6 +229,10 @@ export function StartSheet(props: { ask?: string | undefined; config: Config | u
           : form.priced && held < units(form.amount)
             ? 'You have ' + usd(decimal(held)) + '. Adds funds first.'
             : 'From your ' + usd(decimal(held)) + ' balance'
+  const short = form.way === 'money' && !locked && !!signed && held !== undefined && form.priced && held < units(form.amount)
+  useEffect(() => {
+    if (short && props.config) Wallet.primeFunds(props.config)
+  }, [short])
   const press = () => {
     if (now.at === 'choosing') return send({ type: 'start' })
     if (now.at !== 'failed') return

@@ -40,6 +40,9 @@ function Balance(props: { config: Config | undefined }) {
   const wallet = useWallet()
   const [funding, add] = useFunding(props.config)
   const failed = funding.at === 'failed' ? explain(funding.error) : undefined
+  useEffect(() => {
+    if (props.config && funding.at !== 'adding') Wallet.primeFunds(props.config)
+  }, [props.config, funding.at])
   return (
     <div className="plain-balance">
       <span className="plain-sum">{wallet.balance === undefined ? '…' : usd(decimal(wallet.balance))}</span>
