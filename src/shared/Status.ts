@@ -230,7 +230,8 @@ export function told(swarm: Stood) {
   const held = word === 'Stuck' ? waiting(swarm) : null
   if (held && held !== 'tempo') return swarm.reason ?? outage(held, false)
   if (held) return reasons.sponsor
-  return (word === 'Needs money' || word === 'Stuck' || word === 'Paused') && swarm.reason ? swarm.reason : line(word)
+  if (word === 'Needs money') return starved(swarm.reason) && swarm.reason ? swarm.reason : line(word)
+  return (word === 'Stuck' || word === 'Paused') && swarm.reason ? swarm.reason : line(word)
 }
 
 export function badge(swarm: Stood, word = standing(swarm).word) {

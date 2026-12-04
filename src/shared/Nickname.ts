@@ -51,6 +51,7 @@ export const reserved: ReadonlySet<string> = new Set([
   'swarms',
   'telegram',
   'tg',
+  'traces',
   'u',
   'v1',
   'x',
@@ -90,7 +91,7 @@ export function path(swarm: { id: string; nickname?: string | null }) {
   return swarm.nickname ? `/${swarm.nickname}` : `/s/${encodeURIComponent(swarm.id)}`
 }
 
-const route = /^\/([a-z0-9-]+)(\/chat|\/code|\/results|\/board|\/about|\/[ntc]\/[0-9a-z]+)?\/?$/
+const route = /^\/([a-z0-9-]+)(\/chat|\/code|\/results|\/board|\/about|\/traces|\/[ntc]\/[0-9a-z]+)?\/?$/
 
 export function parse(path: string): { name: string; tail: string } | undefined {
   const [, name = '', tail = ''] = route.exec(path) ?? []

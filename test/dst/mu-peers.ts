@@ -2,6 +2,7 @@ import { registerHooks } from 'node:module'
 import { DatabaseSync } from 'node:sqlite'
 import type * as ChatModule from '../../src/worker/Chat.ts'
 import type * as DriveModule from '../../src/worker/Drive.ts'
+import type * as FollowModule from '../../src/worker/Follow.ts'
 import type * as PeersModule from '../../src/worker/Peers.ts'
 import { applied, limits as kit, load, mutant, pin, recorder, rng, type Canary, type Outcome } from './mh-kit.ts'
 
@@ -30,6 +31,7 @@ const named = {
   lapse: 'an item whose lease ran out is back on the Board after the next call',
   backoff: 'an agent is not handed an item it handed back within the backoff',
   hosted: 'a hosted turn never takes an item a connected agent holds',
+  crewKv: 'the Board crew setting and the subagent name cache never overwrite each other in KV',
 }
 
 function hooked() {
@@ -271,7 +273,74 @@ async function peers(seed: string): Promise<Outcome> {
   return { steps, violations }
 }
 
-export const scenarios: Record<string, (seed: string) => Promise<Outcome>> = { peers }
+async function crewKv(seed: string): Promise<Outcome> {
+  const random = rng('peers', 'crew-kv', seed)
+  const { fail, violations } = recorder()
+  hooked()
+  const restore = pin(random, kit.start)
+  let steps = 0
+  try {
+    const Chat = await load<typeof ChatModule>('src/worker/Chat.ts')
+    const Drive = await load<typeof DriveModule>('src/worker/Drive.ts')
+    const Follow = await load<typeof FollowModule>('src/worker/Follow.ts')
+    const Peers = await load<typeof PeersModule>('src/worker/Peers.ts')
+    applied()
+    const world = host(Drive, Chat)
+    const self = world.self as unknown as Record<string, unknown>
+    self['agent'] = () => ({ id: 'agt_1' })
+    self['changed'] = () => undefined
+    self['log'] = () => undefined
+    self['watchers'] = new Set()
+    self['ring'] = { bytes: 0, frames: [] }
+    const chosen = random.pick(['hosted', 'connected'] as const)
+    Peers.crew(world.self, chosen)
+    steps++
+    if (Drive.crew(world.self) !== chosen) fail(named.crewKv, 'Drive.crew read ' + Drive.crew(world.self) + ' right after setting ' + chosen)
+    Follow.digest(
+      world.self,
+      {
+        created_at: kit.start,
+        event: {
+          root_session_id: 'agt_1',
+          source: 'subagent',
+          update: { agent: { id: 7, role: 'researcher' }, id: 7, type: 'added' },
+        },
+        request_id: 'turn_1',
+        seq: 1,
+      } as never,
+      'turn_1',
+    )
+    steps++
+    if (Drive.crew(world.self) !== chosen) fail(named.crewKv, 'subagent digest overwrote Drive.crew from ' + chosen + ' to ' + Drive.crew(world.self))
+    const deltas = Follow.deltas(
+      world.self,
+      {
+        event: {
+          root_session_id: 'agt_1',
+          source: 'subagent',
+          update: { event: { payload: { item_id: 'm1', text: 'hi' }, type: 'assistant.delta' }, id: 7, type: 'event' },
+        },
+        seq: 2,
+      } as never,
+      'agt_1',
+    )
+    steps++
+    if (!deltas.length || deltas[0]?.type !== 'delta' || !deltas[0].who) fail(named.crewKv, 'subagent delta lost its name: ' + JSON.stringify(deltas))
+    const nextCrew = chosen === 'hosted' ? 'connected' : 'hosted'
+    Peers.crew(world.self, nextCrew)
+    steps++
+    if (Drive.crew(world.self) !== nextCrew) fail(named.crewKv, 'Drive.crew failed to update to ' + nextCrew)
+    if (!Follow.crewed(world.self).names['agt_1:7'])
+      fail(named.crewKv, 'Peers.crew overwrote Follow.crewed names: ' + JSON.stringify(Follow.crewed(world.self)))
+  } catch (error) {
+    fail(named.crewKv, String((error as Error)?.stack ?? error).slice(0, 400))
+  } finally {
+    restore()
+  }
+  return { steps, violations }
+}
+
+export const scenarios: Record<string, (seed: string) => Promise<Outcome>> = { peers, peers_crew: crewKv }
 
 const seeds = ['1', '2', '3', '4', '5', '6']
 
@@ -325,5 +394,12 @@ export const canaries: Canary[] = [
     name: 'peers.lapse',
     scenario: 'peers',
     seeds,
+  },
+  {
+    flip: mutant('peers.crew.kv', 'src/worker/Peers.ts', "self.kv.put('board:crew', value)", "self.kv.put('crew', value)"),
+    invariant: named.crewKv,
+    name: 'peers.crew.kv',
+    scenario: 'peers_crew',
+    seeds: ['1', '2', '3'],
   },
 ]

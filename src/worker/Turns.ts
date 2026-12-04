@@ -432,11 +432,14 @@ export async function advance(self: Swarm, found: Store.Row) {
   const sent = await Gateway.prompt(self.env, row.id, agent.id, { ...(credentials ? { credentials } : {}), id: claim, prompt, steer: false })
   if (rider && sent.ok) Pool.used(self.kv, rider)
   const turned = lender && !sent.ok ? Drive.refusal({ detail: sent.detail, now: Date.now(), plan: lender.plan, status: sent.status }) : null
-  if (rider && turned && Pool.spare(self.kv, money.row, rider, Store.setup(money.row)?.harness ?? 'claude', Date.now())) {
+  if (rider && turned) {
+    const spared = Pool.spare(self.kv, money.row, rider, Store.setup(money.row)?.harness ?? 'claude', Date.now())
     Pool.rest(self.kv, rider, turned.why === 'limited' ? turned.until : Date.now() + Limits.Drive.revokedReadMs)
-    self.log('status', Pool.rested(rider, turned), redact(sent.ok ? '' : sent.detail))
-    await self.move(money.row, { sent: { id: claim, prompt, told: start.told }, since, state: 'waiting', until: Date.now() }, Run.rev(begun))
-    return Date.now()
+    if (spared) {
+      self.log('status', Pool.rested(rider, turned), redact(sent.ok ? '' : sent.detail))
+      await self.move(money.row, { sent: { id: claim, prompt, told: start.told }, since, state: 'waiting', until: Date.now() }, Run.rev(begun))
+      return Date.now()
+    }
   }
   const stopped = !sent.ok && planned ? Drive.refused(self, { detail: sent.detail, now: Date.now(), status: sent.status }) : null
   if (stopped) {
@@ -452,6 +455,7 @@ export async function advance(self: Swarm, found: Store.Row) {
   }
   if (!sent.ok && money.row.ai && sent.status === Limits.Http.invalid) {
     await unhost(self, money.row, sent.detail)
+    await self.move(money.row, { sent: { id: claim, prompt, told: start.told }, since, state: 'waiting', until: Date.now() }, Run.rev(begun))
     return Date.now()
   }
   if (!sent.ok && sent.status !== Limits.Http.conflict) {
@@ -753,16 +757,11 @@ async function ending(self: Swarm, row: Store.Row, n: number): Promise<number | 
     text: status === 'completed' ? (message ?? '') : '',
   })
   const runner = self.kv.get<string>('pool:last')
-  const shifted =
-    drive &&
-    runner &&
-    (drive.why === 'limited' || drive.why === 'revoked') &&
-    Pool.riders(self.kv, fresh).includes(runner as `0x${string}`) &&
-    Pool.spare(self.kv, fresh, runner, Store.setup(fresh)?.harness ?? 'claude', Date.now())
-      ? runner
-      : null
+  const pooled =
+    drive && runner && (drive.why === 'limited' || drive.why === 'revoked') && Pool.riders(self.kv, fresh).includes(runner as `0x${string}`) ? runner : null
+  const shifted = pooled && Pool.spare(self.kv, fresh, pooled, Store.setup(fresh)?.harness ?? 'claude', Date.now()) ? pooled : null
+  if (drive && pooled) Pool.rest(self.kv, pooled, drive.why === 'limited' ? drive.until : Date.now() + Limits.Drive.revokedReadMs)
   if (drive && shifted) {
-    Pool.rest(self.kv, shifted, drive.why === 'limited' ? drive.until : Date.now() + Limits.Drive.revokedReadMs)
     self.log('status', Pool.rested(shifted, drive), null)
     Drive.unhalt(self)
   } else if (drive && !provider) {
@@ -930,7 +929,7 @@ export function spent(): Board.Halt {
     question:
       "Paused: the agent's session became unusable again (its turns keep failing with restarts or host crashes), and the swarm already started " +
       Limits.Session.rotationsPerDay +
-      ' fresh sessions in the last 24 hours, its daily limit. Reply in this thread to start it again.',
+      ' fresh sessions in the last 24 hours, its daily limit. Send a message to the AI to start it again.',
     why: 'stuck',
   }
 }
@@ -1004,7 +1003,10 @@ export async function hold(self: Swarm, row: Store.Row, pause: Phase.Pause, expe
   self.set({ at, pause, ...(pause.why === 'unfunded' ? { settled: at } : {}), state: 'paused' }, expect)
   const drive = Phase.driven(pause)
   if (drive) Drive.halted(self, drive)
-  else if ((shown ? Phase.halt(shown) : undefined) !== Phase.halt(pause)) Drive.noted(self, text)
+  else {
+    Drive.unhalt(self, pause.why === 'money' || pause.why === 'unfunded')
+    if ((shown ? Phase.halt(shown) : undefined) !== Phase.halt(pause)) Drive.noted(self, text)
+  }
   if (telling && self.turned() && !(Phase.again(run) && Phase.refused(pause))) Chat.announce(self, text)
   if ((shown ? Phase.halt(shown) : undefined) !== Phase.halt(pause)) self.log('status', text)
   if (Phase.outaged(pause)) self.kv.delete('provider')
@@ -1059,9 +1061,15 @@ async function choose(self: Swarm, row: Store.Row, left: bigint): Promise<Machin
   const now = Date.now()
   const lent = await Pool.pick(self.kv, self.env, row, harness, now)
   if (lent && 'rider' in lent) return { plan: lent.plan, rider: lent.rider, source: 'plan' }
-  if (lent && left < Store.reserveOf(row)) return { halt: { from: 'reset', plan: lent.plan, tries: 1, until: lent.resting, why: 'limited' } }
+  if (lent) {
+    if (!Machine.credited(lent.plan) || left < Store.reserveOf(row))
+      return { halt: { from: 'reset', plan: lent.plan, tries: 1, until: lent.resting, why: 'limited' } }
+    return { lost: null, source: 'credit' }
+  }
   const plans = row.ai ? undefined : await Drive.plans(self, row)
-  return Machine.choose({ funded: left >= Store.reserveOf(row), harness: Store.setup(row)?.harness ?? 'claude', hosted: !!row.ai, last: board.source, plans })
+  const lastRider = self.kv.get<string>('pool:last')
+  const last = lastRider && lastRider !== row.creator?.toLowerCase() ? null : board.source
+  return Machine.choose({ funded: left >= Store.reserveOf(row), harness, hosted: !!row.ai, last, plans })
 }
 
 async function halting(self: Swarm, row: Store.Row, run: Phase.Run, halt: Board.Halt) {
@@ -1080,9 +1088,13 @@ async function driven(self: Swarm, row: Store.Row, run: Run.At<'paused'>, halt: 
   }
   const plans = halt.why === 'revoked' ? await Drive.plans(self, row, true) : undefined
   const money = halt.why === 'revoked' ? await Money.refresh(self, row, { credit: true, hands: false }) : undefined
+  const pooled =
+    halt.why === 'revoked' && Machine.credited(halt.plan) ? await Pool.pick(self.kv, self.env, row, Store.setup(row)?.harness ?? 'claude', Date.now()) : null
   const paused = self.run()
   if (Run.rev(paused) !== Run.rev(run) || paused.state !== 'paused') return null
-  const resumed = Machine.resumes(halt, { funded: !!money && money.left >= Store.reserveOf(money.row), now: Date.now(), plans })
+  const resumed =
+    Machine.resumes(halt, { funded: !!money && money.left >= Store.reserveOf(money.row), now: Date.now(), plans }) ??
+    (pooled && 'rider' in pooled ? 'plan' : null)
   if (!resumed) {
     self.set({ ...paused, settled: Date.now() }, Run.rev(paused))
     return Machine.due(halt, Date.now())

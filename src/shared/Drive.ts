@@ -126,7 +126,7 @@ export function reason(halt: Halt): string {
         return `Paused: this swarm runs only on its creator's Antigravity plan, and none is connected. It starts again on the plan within ${Limits.Drive.revokedReadMs / Limits.SharedDrive.minuteMs} minutes of [connecting it on ${ownAi}](${ownAi}), and never runs on credit.`
       return `Paused: the creator's ${planName(halt.plan)} plan is signed out. Reconnect it on /me/ai, or ride the swarm so it runs on credit.`
     case 'met':
-      return 'Paused: the lead says the goal is met. Add an item in this thread to keep going.'
+      return 'Paused: the lead says the goal is met. Send a message to the AI to keep going.'
     case 'capped':
       return `Paused at the creator's cap of ${halt.cap} turns. The creator raises the cap to keep going.`
     case 'stuck':

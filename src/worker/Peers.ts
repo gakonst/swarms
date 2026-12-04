@@ -144,7 +144,7 @@ function seen(self: Swarm, id: number, now: number) {
 }
 
 export function crew(self: Swarm, value: Crew) {
-  self.kv.put('crew', value)
+  self.kv.put('board:crew', value)
   Drive.ensure(self)
   return Drive.crew(self)
 }
