@@ -164,7 +164,7 @@ async function peers(seed: string): Promise<Outcome> {
         const order = Drive.order(self, { choice: { lost: null, source: 'credit' }, n: turn, now })
         if (!('halt' in order))
           for (const item of order.items) if (held.has(item.id)) fail(named.hosted, 'turn ' + turn + ' took item ' + item.id + ', which an agent holds')
-        Drive.ended(self, { creator: null, message: null, n: turn, now, status: 'cancelled', text: '' })
+        Drive.ended(self, { creator: null, errors: [], message: null, n: turn, now, status: 'cancelled', text: '' })
         lapsed()
         check('hosted turn')
         continue

@@ -690,7 +690,7 @@ async function antigravity(seed: string): Promise<Outcome> {
         const count = random.int(1, limits.proposeMost)
         text = 'Planned.\n\nNext items:\n' + Array.from({ length: count }, () => '- ' + freshTitle(random, ++counter)).join('\n')
       } else text = 'Kept going.'
-      const found = Drive.ended(self, { creator: '@creator', message, n, now, status, text })
+      const found = Drive.ended(self, { creator: '@creator', errors: [], message, n, now, status, text })
       n += 1
       if (revokedNow && (!found || found.why !== 'revoked')) fail(ag.revoke, 'a turn the revoke failed did not pause: ' + JSON.stringify(found))
       if (found) halt(found, 'a turn')
