@@ -4,7 +4,7 @@ import { AgentRuntime, type Contracts } from 'nanocode-ts'
 import { Sql } from 'nanocode-ts/node'
 import { recorder, rng, type Canary, type Outcome } from './mh-kit.ts'
 
-const limits = { promptMost: 2048, reopenChance: 0.05, scopeMost: 200, turnsLeast: 60, turnsMost: 120, valueLimits: [1 << 14, 1 << 15, 1 << 16] }
+const limits = { promptMost: 200000, reopenChance: 0.05, replyMost: 2048, scopeMost: 200, turnsLeast: 60, turnsMost: 120, valueLimits: [1 << 14, 1 << 15, 1 << 16] }
 
 const encoder = new TextEncoder()
 
@@ -94,7 +94,7 @@ async function rows(seed: string): Promise<Outcome> {
         subscription: false,
         tools: [],
       },
-      { dispatch: async () => reply(words(random, random.int(1, limits.promptMost)), step++) },
+      { dispatch: async () => reply(words(random, random.int(1, limits.replyMost)), step++) },
     )
     return runtime
   }
