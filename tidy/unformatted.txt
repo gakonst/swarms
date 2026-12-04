@@ -9,7 +9,6 @@ cli/src/commands/swarms.ts 1 pre-existing hand formatting
 cli/src/commands/watch.ts 1 pre-existing hand formatting
 cli/src/context.ts 1 pre-existing hand formatting
 cli/src/run.ts 1 pre-existing hand formatting
-src/shared/Api.ts 1 pre-existing hand formatting
 src/shared/Boot.ts 1 pre-existing hand formatting
 src/shared/Brief.ts 1 pre-existing hand formatting
 src/shared/Chatter.ts 1 pre-existing hand formatting
@@ -85,7 +84,6 @@ src/worker/Mp4.ts 1 pre-existing hand formatting
 src/worker/Nodes.ts 1 pre-existing hand formatting
 src/worker/Og.ts 1 pre-existing hand formatting
 src/worker/OpenApi.ts 1 pre-existing hand formatting
-src/worker/Operations.ts 1 pre-existing hand formatting
 src/worker/Page.ts 1 pre-existing hand formatting
 src/worker/Paint.ts 1 pre-existing hand formatting
 src/worker/Posters.ts 1 pre-existing hand formatting

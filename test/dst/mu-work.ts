@@ -232,7 +232,12 @@ export const canaries: Canary[] = [
     seeds,
   },
   {
-    flip: mutant('work.passed', 'src/worker/Operations.ts', 'limit: query.limit, turn: query.turn, who: query.who })', 'limit: query.limit, who: query.who })'),
+    flip: mutant(
+      'work.passed',
+      'src/worker/Operations.ts',
+      'limit: query.limit,\n    turn: query.turn,\n    who: query.who,',
+      'limit: query.limit,\n    who: query.who,',
+    ),
     invariant: named.only,
     name: 'work.passed',
     scenario: 'work_world',

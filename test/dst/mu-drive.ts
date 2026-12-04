@@ -925,9 +925,9 @@ export const canaries: Canary[] = [
   {
     flip: mutant(
       'drive.antigravity.spare',
-      'src/worker/Pool.ts',
-      '(one) => one !== lower(rider) && resting(kv, one, now) === null',
-      '(one) => one === one && resting(kv, one, now) === null',
+      'src/worker/Turns.ts',
+      "if (next && 'rider' in next) {\n      self.log('status', Pool.rested(pooled.rider, pooled.halt), null)",
+      "if (next || pooled) {\n      self.log('status', Pool.rested(pooled.rider, pooled.halt), null)",
     ),
     invariant: ag.revoke,
     name: 'drive.antigravity.spare',

@@ -56,7 +56,7 @@ export const scenarios: Record<string, (seed: string) => Promise<Outcome>> = { p
 
 export const canaries: { flip: () => () => void; invariant: string; name: string; scenario: string; seeds: string[] }[] = [
   {
-    flip: mutant('plans.page', 'src/shared/Api.ts', 'return url && live ?', 'return live ?'),
+    flip: mutant('plans.page', 'src/shared/Api.ts', 'return url && live\n        ?', 'return live\n        ?'),
     invariant: 'a pending plan sign-in has a page to open',
     name: 'plans.page',
     scenario: 'plans',

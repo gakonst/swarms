@@ -263,7 +263,7 @@ export const canaries: Canary[] = [
     flip: mutant(
       'now.pool.rotate',
       'src/web/now.ts',
-      "    const cta: Now['cta'] = !lending && canLend\n      ? { action: 'lend', label: 'Lend my ' + plan + ' to rotate' }\n      : hosted\n        ? { action: 'back', label: 'Back from $1' }\n        : { action: 'connect', label: 'Connect agent' }",
+      "    const cta: Now['cta'] =\n      !lending && canLend\n        ? { action: 'lend', label: 'Lend my ' + plan + ' to rotate' }\n        : hosted\n          ? { action: 'back', label: 'Back from $1' }\n          : { action: 'connect', label: 'Connect agent' }",
       "    const cta: Now['cta'] = canLend\n      ? lending\n        ? { action: 'unlend', label: 'Take my ' + plan + ' back' }\n        : { action: 'lend', label: 'Lend my ' + plan }\n      : { action: 'back', label: 'Back from $1' }",
     ),
     invariant: named.pool,
