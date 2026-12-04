@@ -73,7 +73,9 @@ export function signing(plan: PlanState | undefined, now: number): Signing {
     case 'pending': {
       const url = plan.verification_url
       const live = plan.expires_at === undefined || plan.expires_at > now
-      return url && live ? { at: 'pending', code: plan.user_code ?? null, expires: plan.expires_at ?? null, pollMs: plan.poll_after_ms ?? null, url } : { at: 'signed-out' }
+      return url && live
+        ? { at: 'pending', code: plan.user_code ?? null, expires: plan.expires_at ?? null, pollMs: plan.poll_after_ms ?? null, url }
+        : { at: 'signed-out' }
     }
     case 'unavailable':
       return { at: 'unavailable' }
@@ -209,9 +211,21 @@ export type Live =
   | { entry: Entry; type: 'entry' }
   | { type: 'end' | 'idle' }
 
+export type PoolMember = {
+  at: number
+  resting: number | null
+  rider: `0x${string}`
+}
+
+export type PoolView = {
+  last: `0x${string}` | null
+  members: PoolMember[]
+}
+
 export type Detail = Summary & {
   about: string | null
   lenders?: `0x${string}`[]
+  lenderPool?: PoolView
   board?: Board | null
   cause?: Cause | null | undefined
   code: Code | null
@@ -298,7 +312,6 @@ export type Waited = {
 }
 
 export type Contributed = { contribution: Contribution; swarm: Summary }
-
 
 export type Problem = { code: string; detail: string; status: number }
 
@@ -420,7 +433,16 @@ export type Bucket = { amount: string; node: string; title: string }
 
 export type Standing = { buckets: Bucket[]; committed: string; free: string; refundable: string; spent: string; swarm: string }
 
-export type Ledgered = { drift: string; gateway: { deposited: string; left: string; spent: string } | null; held: string; live: string; ok: boolean; pledged: string; spent: string; swarm: string }
+export type Ledgered = {
+  drift: string
+  gateway: { deposited: string; left: string; spent: string } | null
+  held: string
+  live: string
+  ok: boolean
+  pledged: string
+  spent: string
+  swarm: string
+}
 
 export type Lobby = { swarm: Summary; type: 'swarm' } | { type: 'welcome' }
 
@@ -430,7 +452,17 @@ export type Shouted = { message: Said; name: string }
 
 export type Heard = { message: Said; name: string; type: 'said' } | { type: 'welcome' }
 
-export type Rode = { balance: string; form: SwarmForm; id: string; nickname: string | null; ridden: string; riders: number; since: number; started: boolean; title: string }
+export type Rode = {
+  balance: string
+  form: SwarmForm
+  id: string
+  nickname: string | null
+  ridden: string
+  riders: number
+  since: number
+  started: boolean
+  title: string
+}
 
 export type RodeItem = { created: boolean; node: string; ridden: string; status: Tree.Status; swarm: string; title: string }
 

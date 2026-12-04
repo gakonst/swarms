@@ -12,6 +12,7 @@ import type {
   Live,
   Note,
   Part,
+  PoolView,
   Roster,
   Said,
   Snapshot,
@@ -84,6 +85,7 @@ export type View = {
   about: string | null
   board?: Board | null
   lenders?: `0x${string}`[]
+  lenderPool?: PoolView
   cause: Cause | null
   code: Code | null
   failure: Failure | null
@@ -691,6 +693,7 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
       board: Drive.view(this),
       cause: this.cause(),
       lenders: Pool.lenders(this.kv).map((one) => one.rider),
+      lenderPool: Pool.view(this.kv, Date.now()),
       code:
         id && repo && owner
           ? { app: Gateway.app(id), clone: `${this.env.GATEWAY_URL}/p/${owner}/${Gateway.app(id)}/git/${repo}.git`, name: repo, owner }

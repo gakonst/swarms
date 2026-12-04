@@ -29,6 +29,9 @@ const named = {
   shown: 'the swarm page counts every subscription that runs it, the host and each lender, once',
   recoverJoin: 'a new lender joining a rate-limited swarm wakes it onto their subscription without retrying the resting lender',
   recoverLeave: 'a lender taking back a rate-limited subscription wakes the swarm onto backers money or clears the stale limit',
+  rotateUncached: 'a resting lender rotates immediately to a ready lender even when pool:read is uncached',
+  fallbackCredit: 'a sole resting lender falls back to swarm credit immediately when balance meets reserve',
+  drivenCredit: 'a limited swarm with balance meeting reserve resumes on credit without waiting for reset',
 }
 
 function address(n: number) {
@@ -227,12 +230,13 @@ async function recover(seed: string): Promise<Outcome> {
   const mode = random.pick(['join', 'leave-funded', 'leave-unfunded'] as const)
   const sent: { credentials: string | undefined; ok: boolean }[] = []
   let now = 0
+  let funded = false
   const w = Run.world(async (request, url) => {
     now = Date.now()
     if (url.pathname === '/v1/models')
       return Response.json({ data: [{ capabilities: { tools: true }, id: Setup.fable, kind: 'generate', pricing: { input: 1, output: 1 } }] })
     if (url.pathname === '/api/keys/credit') {
-      const has = mode === 'leave-funded' ? '5' : '0'
+      const has = funded ? '5' : '0'
       return Response.json({ deposited: has, left: has, spent: '0' })
     }
     if (url.pathname.startsWith('/v1/credentials/')) {
@@ -257,7 +261,7 @@ async function recover(seed: string): Promise<Outcome> {
   })
   try {
     ;(w.env as unknown as Record<string, unknown>)['SWARMS'] = { get: () => w.swarm, idFromName: (name: string) => name }
-    await w.seed(mode === 'leave-funded' ? '5000000' : '0')
+    await w.seed('0')
     const lentA = await Operations.hostAi(w.env, { on: true, swarm: Run.id }, lenderA)
     if (!lentA.ok) fail(named.recoverJoin, 'lender A could not lend: ' + JSON.stringify(lentA))
     await w.swarm.wake('money')
@@ -272,10 +276,13 @@ async function recover(seed: string): Promise<Outcome> {
     if (mode === 'join') {
       const lentB = await Operations.hostAi(w.env, { on: true, swarm: Run.id }, lenderB)
       if (!lentB.ok) fail(named.recoverJoin, 'lender B could not lend: ' + JSON.stringify(lentB))
+      if (w.swarm.run().state === 'paused') fail(named.recoverJoin, 'lender B joined a limited swarm but it stayed paused')
       for (let k = 0; k < 4; k++) {
         steps++
         w.pass(60_000)
         await w.ring()
+        if (k === 0 && !sent.slice(before).some((one) => one.credentials === 'rider:' + lenderB && one.ok))
+          fail(named.recoverJoin, 'lender B did not immediately take a turn after joining: ' + JSON.stringify(sent.slice(before)))
       }
       const after = sent.slice(before)
       if (!after.some((one) => one.credentials === 'rider:' + lenderB && one.ok))
@@ -283,6 +290,10 @@ async function recover(seed: string): Promise<Outcome> {
       if (after.some((one) => one.credentials === 'rider:' + lenderA))
         fail(named.recoverJoin, 'resting lender A was retried after lender B joined: ' + JSON.stringify(after))
     } else {
+      if (mode === 'leave-funded') {
+        funded = true
+        await w.give('5000000')
+      }
       const left = await Operations.hostAi(w.env, { on: false, swarm: Run.id }, lenderA)
       if (!left.ok) fail(named.recoverLeave, 'lender A could not unlend: ' + JSON.stringify(left))
       for (let k = 0; k < 4; k++) {
@@ -309,9 +320,205 @@ async function recover(seed: string): Promise<Outcome> {
   return { steps, violations }
 }
 
+async function rotateUncached(seed: string): Promise<Outcome> {
+  const random = rng('pool', 'rotateUncached', seed)
+  const { fail, violations } = recorder()
+  let steps = 0
+  const Run = await load<typeof RunModule>('test/run.ts')
+  const Operations = await load<typeof OperationsModule>('src/worker/Operations.ts')
+  const Setup = await load<typeof SetupModule>('src/shared/Setup.ts')
+  applied()
+  const lenderA = address(random.int(0, 1))
+  const lenderB = address(random.int(2, 3))
+  const sent: { credentials: string | undefined; ok: boolean }[] = []
+  let now = 0
+  const w = Run.world(async (request, url) => {
+    now = Date.now()
+    if (url.pathname === '/v1/models')
+      return Response.json({ data: [{ capabilities: { tools: true }, id: Setup.fable, kind: 'generate', pricing: { input: 1, output: 1 } }] })
+    if (url.pathname.startsWith('/v1/credentials/')) {
+      const rider = decodeURIComponent(url.pathname.split('/')[3] ?? '').replace('rider:', '')
+      const ok = rider === lenderA || rider === lenderB
+      return Response.json({ keys: [], plans: { claude: { state: ok ? 'authenticated' : 'signed_out' } }, subject: 'rider:' + rider })
+    }
+    if (url.pathname === '/v1/agents/agt_1/turns' && request.method === 'POST') {
+      const body = (await request.clone().json()) as Record<string, unknown>
+      const credentials = typeof body['credentials'] === 'string' ? body['credentials'] : undefined
+      if (credentials === 'rider:' + lenderA) {
+        w.swarm.kv.delete('pool:read:' + lenderB)
+        const until = Math.ceil((now + 2 * 60 * 60_000) / 1000)
+        sent.push({ credentials, ok: false })
+        return Response.json({ detail: 'Claude plan rate limit reached; resets_at: ' + until, status: 429 }, { status: 429 })
+      }
+      sent.push({ credentials, ok: true })
+      return Response.json({ request_id: String(body['id']), status: 'queued' })
+    }
+    const turned = /^\/v1\/agents\/agt_1\/turns\/([^/]+)$/.exec(url.pathname)
+    if (turned) return Response.json({ ok: { message: 'Worked on it.' }, request_id: turned[1], status: 'completed' })
+    return undefined
+  })
+  try {
+    ;(w.env as unknown as Record<string, unknown>)['SWARMS'] = { get: () => w.swarm, idFromName: (name: string) => name }
+    await w.seed('0')
+    const lentA = await Operations.hostAi(w.env, { on: true, swarm: Run.id }, lenderA)
+    const lentB = await Operations.hostAi(w.env, { on: true, swarm: Run.id }, lenderB)
+    if (!lentA.ok || !lentB.ok) fail(named.rotateUncached, 'lenders could not lend')
+    await w.swarm.wake('money')
+    for (let k = 0; k < 6; k++) {
+      steps++
+      w.pass(60_000)
+      await w.ring()
+      const halted = w.swarm.kv.get<{ halt?: { why?: string } | null }>('board')?.halt
+      if (halted?.why === 'limited') fail(named.rotateUncached, 'halted on limited instead of rotating to uncached lender B')
+    }
+    if (!sent.some((one) => one.credentials === 'rider:' + lenderB && one.ok))
+      fail(named.rotateUncached, 'lender B never took over after lender A hit 429: ' + JSON.stringify(sent))
+  } catch (error) {
+    fail(named.rotateUncached, String((error as Error)?.stack ?? error).slice(0, 400))
+  } finally {
+    w.restore()
+  }
+  return { steps, violations }
+}
+
+async function fallbackCredit(seed: string): Promise<Outcome> {
+  const random = rng('pool', 'fallbackCredit', seed)
+  const { fail, violations } = recorder()
+  let steps = 0
+  const Run = await load<typeof RunModule>('test/run.ts')
+  const Operations = await load<typeof OperationsModule>('src/worker/Operations.ts')
+  const Setup = await load<typeof SetupModule>('src/shared/Setup.ts')
+  applied()
+  const lenderA = address(random.int(0, 1))
+  const sent: { credentials: string | undefined; ok: boolean }[] = []
+  let now = 0
+  const w = Run.world(async (request, url) => {
+    now = Date.now()
+    if (url.pathname === '/v1/models')
+      return Response.json({ data: [{ capabilities: { tools: true }, id: Setup.fable, kind: 'generate', pricing: { input: 1, output: 1 } }] })
+    if (url.pathname === '/api/keys/credit') return Response.json({ deposited: '5', left: '5', spent: '0' })
+    if (url.pathname.startsWith('/v1/credentials/')) {
+      const rider = decodeURIComponent(url.pathname.split('/')[3] ?? '').replace('rider:', '')
+      return Response.json({ keys: [], plans: { claude: { state: rider === lenderA ? 'authenticated' : 'signed_out' } }, subject: 'rider:' + rider })
+    }
+    if (url.pathname === '/v1/agents/agt_1/turns' && request.method === 'POST') {
+      const body = (await request.clone().json()) as Record<string, unknown>
+      const credentials = typeof body['credentials'] === 'string' ? body['credentials'] : undefined
+      if (credentials === 'rider:' + lenderA) {
+        const until = Math.ceil((now + 2 * 60 * 60_000) / 1000)
+        sent.push({ credentials, ok: false })
+        return Response.json({ detail: 'Claude plan rate limit reached; resets_at: ' + until, status: 429 }, { status: 429 })
+      }
+      sent.push({ credentials, ok: true })
+      return Response.json({ request_id: String(body['id']), status: 'queued' })
+    }
+    const turned = /^\/v1\/agents\/agt_1\/turns\/([^/]+)$/.exec(url.pathname)
+    if (turned) return Response.json({ ok: { message: 'Worked on it.' }, request_id: turned[1], status: 'completed' })
+    return undefined
+  })
+  try {
+    ;(w.env as unknown as Record<string, unknown>)['SWARMS'] = { get: () => w.swarm, idFromName: (name: string) => name }
+    await w.seed('5000000')
+    const lentA = await Operations.hostAi(w.env, { on: true, swarm: Run.id }, lenderA)
+    if (!lentA.ok) fail(named.fallbackCredit, 'lender A could not lend')
+    await w.swarm.wake('money')
+    for (let k = 0; k < 6; k++) {
+      steps++
+      w.pass(60_000)
+      await w.ring()
+      const halted = w.swarm.kv.get<{ halt?: { why?: string } | null }>('board')?.halt
+      if (halted?.why === 'limited') fail(named.fallbackCredit, 'halted on limited instead of falling back to credit')
+    }
+    if (!sent.some((one) => one.credentials === undefined && one.ok))
+      fail(named.fallbackCredit, 'swarm never fell back to credit after sole lender hit 429: ' + JSON.stringify(sent))
+  } catch (error) {
+    fail(named.fallbackCredit, String((error as Error)?.stack ?? error).slice(0, 400))
+  } finally {
+    w.restore()
+  }
+  return { steps, violations }
+}
+
+async function drivenCredit(seed: string): Promise<Outcome> {
+  const random = rng('pool', 'drivenCredit', seed)
+  const { fail, violations } = recorder()
+  let steps = 0
+  const Run = await load<typeof RunModule>('test/run.ts')
+  const Operations = await load<typeof OperationsModule>('src/worker/Operations.ts')
+  const Setup = await load<typeof SetupModule>('src/shared/Setup.ts')
+  applied()
+  const lenderA = address(random.int(0, 1))
+  const sent: { credentials: string | undefined; ok: boolean }[] = []
+  let now = 0
+  let funded = false
+  const w = Run.world(async (request, url) => {
+    now = Date.now()
+    if (url.pathname === '/v1/models')
+      return Response.json({ data: [{ capabilities: { tools: true }, id: Setup.fable, kind: 'generate', pricing: { input: 1, output: 1 } }] })
+    if (url.pathname === '/api/keys/credit') {
+      const has = funded ? '5' : '0'
+      return Response.json({ deposited: has, left: has, spent: '0' })
+    }
+    if (url.pathname.startsWith('/v1/credentials/')) {
+      const rider = decodeURIComponent(url.pathname.split('/')[3] ?? '').replace('rider:', '')
+      return Response.json({ keys: [], plans: { claude: { state: rider === lenderA ? 'authenticated' : 'signed_out' } }, subject: 'rider:' + rider })
+    }
+    if (url.pathname === '/v1/agents/agt_1/turns' && request.method === 'POST') {
+      const body = (await request.clone().json()) as Record<string, unknown>
+      const credentials = typeof body['credentials'] === 'string' ? body['credentials'] : undefined
+      if (credentials === 'rider:' + lenderA) {
+        const until = Math.ceil((now + 2 * 60 * 60_000) / 1000)
+        sent.push({ credentials, ok: false })
+        return Response.json({ detail: 'Claude plan rate limit reached; resets_at: ' + until, status: 429 }, { status: 429 })
+      }
+      sent.push({ credentials, ok: true })
+      return Response.json({ request_id: String(body['id']), status: 'queued' })
+    }
+    const turned = /^\/v1\/agents\/agt_1\/turns\/([^/]+)$/.exec(url.pathname)
+    if (turned) return Response.json({ ok: { message: 'Worked on it.' }, request_id: turned[1], status: 'completed' })
+    return undefined
+  })
+  try {
+    ;(w.env as unknown as Record<string, unknown>)['SWARMS'] = { get: () => w.swarm, idFromName: (name: string) => name }
+    await w.seed('0')
+    const lentA = await Operations.hostAi(w.env, { on: true, swarm: Run.id }, lenderA)
+    if (!lentA.ok) fail(named.drivenCredit, 'lender A could not lend')
+    await w.swarm.wake('money')
+    for (let k = 0; k < 4; k++) {
+      steps++
+      w.pass(60_000)
+      await w.ring()
+      if (w.swarm.kv.get<{ halt?: { why?: string } | null }>('board')?.halt?.why === 'limited') break
+    }
+    const halted = w.swarm.kv.get<{ halt?: { why?: string } | null }>('board')?.halt
+    if (halted?.why !== 'limited') fail(named.drivenCredit, 'expected limited pause while unfunded, got ' + JSON.stringify(halted))
+    const before = sent.length
+    funded = true
+    await w.give('5000000')
+    for (let k = 0; k < 4; k++) {
+      steps++
+      w.pass(60_000)
+      await w.ring()
+    }
+    const after = sent.slice(before)
+    if (!after.some((one) => one.credentials === undefined && one.ok))
+      fail(named.drivenCredit, 'limited swarm did not resume on credit after receiving funds: ' + JSON.stringify(after))
+    const board = w.swarm.kv.get<{ halt?: { why?: string } | null }>('board')
+    if (board?.halt) fail(named.drivenCredit, 'limited swarm kept stale board halt after resuming on credit: ' + JSON.stringify(board))
+  } catch (error) {
+    fail(named.drivenCredit, String((error as Error)?.stack ?? error).slice(0, 400))
+  } finally {
+    w.restore()
+  }
+  return { steps, violations }
+}
+
 export const scenarios: Record<string, (seed: string) => Promise<Outcome>> = {
+  pool_driven_credit: drivenCredit,
+  pool_fallback_credit: fallbackCredit,
   pool_picks: picks,
   pool_recover: recover,
+  pool_rotate_uncached: rotateUncached,
   pool_world: world,
 }
 
@@ -412,12 +619,48 @@ export const canaries: Canary[] = [
     flip: mutant(
       'pool.rest.alone',
       'src/worker/Turns.ts',
-      "    Pool.rest(self.kv, rider, turned.why === 'limited' ? turned.until : Date.now() + Limits.Drive.revokedReadMs)\n    if (spared) {",
-      "    if (spared) {\n      Pool.rest(self.kv, rider, turned.why === 'limited' ? turned.until : Date.now() + Limits.Drive.revokedReadMs)",
+      "    Pool.rest(self.kv, rider, turned.why === 'limited' ? turned.until : Date.now() + Limits.Drive.revokedReadMs)\n    const next = await Pool.pick(self.kv, self.env, money.row, Store.setup(money.row)?.harness ?? 'claude', Date.now())\n    if (next && 'rider' in next) {",
+      "    const next = await Pool.pick(self.kv, self.env, money.row, Store.setup(money.row)?.harness ?? 'claude', Date.now())\n    if (next && 'rider' in next && next.rider !== rider) {\n      Pool.rest(self.kv, rider, turned.why === 'limited' ? turned.until : Date.now() + Limits.Drive.revokedReadMs)",
     ),
     invariant: named.recoverJoin,
     name: 'pool.rest.alone',
     scenario: 'pool_recover',
     seeds: ['1', '2', '3', '4', '5', '6'],
+  },
+  {
+    flip: mutant(
+      'pool.rotate.uncached',
+      'src/worker/Turns.ts',
+      "const next = await Pool.pick(self.kv, self.env, money.row, Store.setup(money.row)?.harness ?? 'claude', Date.now())",
+      "const next = Pool.spare(self.kv, money.row, rider, Store.setup(money.row)?.harness ?? 'claude', Date.now()) ? { plan: lender.plan, rider } : null",
+    ),
+    invariant: named.rotateUncached,
+    name: 'pool.rotate.uncached',
+    scenario: 'pool_rotate_uncached',
+    seeds,
+  },
+  {
+    flip: mutant(
+      'pool.fallback.credit',
+      'src/worker/Turns.ts',
+      'if (Machine.credited(lender.plan) && money.left >= Store.reserveOf(money.row)) {',
+      'if (false && Machine.credited(lender.plan) && money.left >= Store.reserveOf(money.row)) {',
+    ),
+    invariant: named.fallbackCredit,
+    name: 'pool.fallback.credit',
+    scenario: 'pool_fallback_credit',
+    seeds,
+  },
+  {
+    flip: mutant(
+      'pool.driven.credit',
+      'src/worker/Turns.ts',
+      "  if (halt.why === 'limited' && now < halt.until) {",
+      "  if (halt.why === 'limited' && now < halt.until) return halt.until\n  if (false) {",
+    ),
+    invariant: named.drivenCredit,
+    name: 'pool.driven.credit',
+    scenario: 'pool_driven_credit',
+    seeds,
   },
 ]

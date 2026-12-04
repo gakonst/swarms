@@ -1,5 +1,5 @@
 import type { Address } from 'viem'
-import type { Plan } from '../shared/Api.ts'
+import type { Plan, PoolView } from '../shared/Api.ts'
 import type { Halt } from '../shared/Drive.ts'
 import * as Setup from '../shared/Setup.ts'
 import * as Gateway from './Gateway.ts'
@@ -75,6 +75,18 @@ export function resting(kv: Kv, rider: string, now: number) {
 
 export function used(kv: Kv, rider: string) {
   kv.put('pool:last', lower(rider))
+}
+
+export function view(kv: Kv, now: number): PoolView {
+  const members = lenders(kv).map((lender) => ({
+    at: lender.at,
+    resting: resting(kv, lender.rider, now),
+    rider: lender.rider,
+  }))
+  return {
+    last: (kv.get<string>('pool:last') as Address | undefined) ?? null,
+    members,
+  }
 }
 
 export function riders(kv: Kv, row: Pick<Store.Row, 'ai' | 'creator'>): Address[] {

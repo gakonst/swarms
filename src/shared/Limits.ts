@@ -1565,6 +1565,27 @@ export const WebNow = {
   titleChars: 72,
 } as const
 
+export const WebScroll = {
+  excerptChars: 96,
+  flashMs: 1400,
+  followPx: 64,
+  maxNewBadge: 99,
+  minRailWidthPx: 860,
+  railPeekPx: 24,
+  replyChars: 140,
+  scrollTopPadPx: 18,
+} as const
+
+export const WebSandbox = {
+  backerBalance: 25_000_000n,
+  longMessages: 24,
+  maxRestMinutes: 55,
+  minRestMinutes: 18,
+  ownerBalance: 50_000_000n,
+  rateResetMinutes: 42,
+  rotationTurn: 14,
+} as const
+
 export const WebSwarm = {
   chips: 2,
   headFacts: 3,
