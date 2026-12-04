@@ -1,12 +1,40 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "lib": ["es2023"],
-    "types": ["../../worker-configuration.d.ts", "node", "vite/client"],
+    "lib": [
+      "es2023"
+    ],
+    "types": [
+      "../../worker-configuration.d.ts",
+      "node",
+      "vite/client"
+    ],
     "paths": {
-      "#ssr": ["../../src/worker/Ssr.d.ts"]
+      "#ssr": [
+        "../../src/worker/Ssr.d.ts"
+      ]
     }
   },
-  "include": [".", "../load", "../../src/worker/Bindings.d.ts", "../../src/shared/Boot.ts"],
-  "exclude": ["mu-cli.ts", "mu-pay.ts", "mu-wire.ts", "mu-ride.ts", "mu-feed.ts", "mu-wallet.ts", "mu-link.ts", "mu-webux.ts", "mu-start.ts", "mu-back.ts", "mu-door.ts", "mu-now.ts", "mu-stream.ts"]
+  "include": [
+    ".",
+    "../load",
+    "../../src/worker/Bindings.d.ts",
+    "../../src/shared/Boot.ts"
+  ],
+  "exclude": [
+    "mu-cli.ts",
+    "mu-pay.ts",
+    "mu-wire.ts",
+    "mu-ride.ts",
+    "mu-feed.ts",
+    "mu-wallet.ts",
+    "mu-link.ts",
+    "mu-webux.ts",
+    "mu-start.ts",
+    "mu-back.ts",
+    "mu-door.ts",
+    "mu-now.ts",
+    "mu-stream.ts",
+    "mu-scroll.ts"
+  ]
 }

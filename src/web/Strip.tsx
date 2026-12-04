@@ -92,59 +92,61 @@ export function Head(props: {
     : []
   return (
     <header aria-label="The swarm" className="head" data-nav={nav ? '' : undefined}>
-      <div className="head-top">
-        <div className="head-name">
-          <h1 className="head-title">
-            <Inline text={swarm.title} />
-          </h1>
-          <p className="head-line" data-out={out || undefined}>
-            <span className="head-state" data-mood={described.mood}>
-              <i aria-hidden="true" />
-              {described.badge}
-            </span>
-            {facts(swarm, Date.now())
-              .slice(0, Limits.WebSwarm.headFacts)
-              .map((fact) => (
-                <span className="head-fact" key={fact}>
-                  {fact}
-                </span>
-              ))}
-          </p>
-        </div>
-        <div className="head-more" ref={more}>
-          <button aria-expanded={open} aria-haspopup="menu" aria-label="More" className="head-dots" onClick={() => setOpen(!open)} type="button">
-            ⋯
-          </button>
-          <div className="head-menu" hidden={!open} onClick={() => setOpen(false)} role="menu">
-            {props.onBack && (
-              <button className="head-item" onClick={(event) => props.onBack?.(event.currentTarget)} role="menuitem" type="button">
-                Back it
-              </button>
-            )}
-            {props.children}
+      <div className="head-inner">
+        <div className="head-top">
+          <div className="head-name">
+            <h1 className="head-title">
+              <Inline text={swarm.title} />
+            </h1>
+            <p className="head-line" data-out={out || undefined}>
+              <span className="head-state" data-mood={described.mood}>
+                <i aria-hidden="true" />
+                {described.badge}
+              </span>
+              {facts(swarm, Date.now())
+                .slice(0, Limits.WebSwarm.headFacts)
+                .map((fact) => (
+                  <span className="head-fact" key={fact}>
+                    {fact}
+                  </span>
+                ))}
+            </p>
+          </div>
+          <div className="head-more" ref={more}>
+            <button aria-expanded={open} aria-haspopup="menu" aria-label="More" className="head-dots" onClick={() => setOpen(!open)} type="button">
+              ⋯
+            </button>
+            <div className="head-menu" hidden={!open} onClick={() => setOpen(false)} role="menu">
+              {props.onBack && (
+                <button className="head-item" onClick={(event) => props.onBack?.(event.currentTarget)} role="menuitem" type="button">
+                  Back it
+                </button>
+              )}
+              {props.children}
+            </div>
           </div>
         </div>
+        {nav && (
+          <nav aria-label="Swarm views" className="head-nav">
+            {items.map(([key, label, count]) => (
+              <a
+                aria-current={nav.view === key ? 'page' : undefined}
+                className="head-tab"
+                href={href(at(nav.base, key))}
+                key={key}
+                onClick={(event: MouseEvent<HTMLAnchorElement>) => {
+                  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+                  event.preventDefault()
+                  nav.onShow(key)
+                }}
+              >
+                {label}
+                {count !== undefined && <span className="head-tab-count">{count}</span>}
+              </a>
+            ))}
+          </nav>
+        )}
       </div>
-      {nav && (
-        <nav aria-label="Swarm views" className="head-nav">
-          {items.map(([key, label, count]) => (
-            <a
-              aria-current={nav.view === key ? 'page' : undefined}
-              className="head-tab"
-              href={href(at(nav.base, key))}
-              key={key}
-              onClick={(event: MouseEvent<HTMLAnchorElement>) => {
-                if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-                event.preventDefault()
-                nav.onShow(key)
-              }}
-            >
-              {label}
-              {count !== undefined && <span className="head-tab-count">{count}</span>}
-            </a>
-          ))}
-        </nav>
-      )}
     </header>
   )
 }

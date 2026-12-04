@@ -10,6 +10,7 @@ const named = {
   money: 'a swarm that needs money never shows a stale session-unusable pause message and offers backing on hosted swarms',
   working: 'a working swarm names its active board item when one is in flight and links to live traces',
   actionable: 'every blocked or halted non-archived swarm says what happened and offers a valid next action when one exists',
+  pool: 'a resting solo lender never gets unlend as the primary CTA and rotating pools report rotation clearly',
 }
 
 function makeDetail(parts: Partial<Detail>): Detail {
@@ -137,9 +138,76 @@ async function describe(seed: string): Promise<Outcome> {
       if (out.cta?.action !== 'traces') fail(named.working, 'working phase lacks traces cta')
     }
     if (out.phase === 'rate-limited' && !out.cta) fail(named.actionable, 'rate-limited has no cta')
+    if (out.phase === 'rate-limited' && out.cta?.action === 'unlend') fail(named.pool, 'rate-limited offered unlend as primary cta: ' + JSON.stringify(out.cta))
     if (out.phase === 'stuck' && !out.cta) fail(named.actionable, 'stuck has no cta')
     if (out.phase === 'archived' && out.cta !== null) fail(named.actionable, 'archived offers a cta')
   }
+  const me: `0x${string}` = '0x00000000000000000000000000000000000000a1'
+  const peer: `0x${string}` = '0x00000000000000000000000000000000000000b2'
+  const future = Date.now() + 3600 * 1000
+  const soloSwarm = makeDetail({
+    board: {
+      cap: null,
+      counts: { dead: 0, done: 2, flying: 0, held: 0, open: 1 },
+      crew: 'both',
+      halt: { from: 'reset', plan: 'claude', tries: 1, until: future, why: 'limited' },
+      items: [],
+      peers: [],
+      plan: 'claude',
+      root: 1,
+      source: 'plan',
+      state: 'paused',
+      turns: 6,
+    },
+    lenders: [me],
+    lenderPool: { last: me, members: [{ at: 1_700_000_000_000, resting: future, rider: me }] },
+    status: 'paused',
+  })
+  const soloOut = Now.describe(soloSwarm, { canSteer: true, me, ownAi: true })
+  if (soloOut.cta?.action === 'unlend') fail(named.pool, 'solo resting lender got unlend as primary cta')
+  if (soloOut.secondaryCta?.action !== 'unlend') fail(named.pool, 'solo resting lender missing secondary unlend cta')
+  if (!soloOut.pool || soloOut.pool.length !== 1 || soloOut.pool[0]?.state !== 'resting')
+    fail(named.pool, 'solo resting lender missing resting pool slot: ' + JSON.stringify(soloOut.pool))
+  const rotatingSwarm = makeDetail({
+    board: {
+      cap: null,
+      counts: { dead: 0, done: 3, flying: 1, held: 0, open: 0 },
+      crew: 'both',
+      halt: null,
+      items: [
+        {
+          at: 1_700_000_000_000,
+          id: 21,
+          message: 10,
+          source: 'lead',
+          state: 'flying',
+          title: 'Move scanner to bytes',
+          turn: 10,
+          why: null,
+        },
+      ],
+      peers: [],
+      plan: 'claude',
+      root: 1,
+      source: 'plan',
+      state: 'driving',
+      turns: 14,
+    },
+    lenders: [me, peer],
+    lenderPool: {
+      last: peer,
+      members: [
+        { at: 1_700_000_000_000, resting: future, rider: me },
+        { at: 1_700_000_000_000, resting: null, rider: peer },
+      ],
+    },
+    status: 'running',
+  })
+  const rotatingOut = Now.describe(rotatingSwarm, { canSteer: true, me, ownAi: true })
+  if (!/rotating/i.test(rotatingOut.runsOn)) fail(named.pool, 'rotating pool runsOn did not mention rotating: ' + rotatingOut.runsOn)
+  if (!rotatingOut.pool || rotatingOut.pool.length !== 2) fail(named.pool, 'rotating pool missing 2 slots: ' + JSON.stringify(rotatingOut.pool))
+  if (rotatingOut.pool?.[0]?.state !== 'resting' || rotatingOut.pool?.[1]?.state !== 'active')
+    fail(named.pool, 'rotating pool slot states wrong: ' + JSON.stringify(rotatingOut.pool))
   return { steps, violations }
 }
 
@@ -188,6 +256,18 @@ export const canaries: Canary[] = [
     ),
     invariant: named.actionable,
     name: 'now.archived',
+    scenario: 'now_describe',
+    seeds,
+  },
+  {
+    flip: mutant(
+      'now.pool.rotate',
+      'src/web/now.ts',
+      "    const cta: Now['cta'] = !lending && canLend\n      ? { action: 'lend', label: 'Lend my ' + plan + ' to rotate' }\n      : hosted\n        ? { action: 'back', label: 'Back from $1' }\n        : { action: 'connect', label: 'Connect agent' }",
+      "    const cta: Now['cta'] = canLend\n      ? lending\n        ? { action: 'unlend', label: 'Take my ' + plan + ' back' }\n        : { action: 'lend', label: 'Lend my ' + plan }\n      : { action: 'back', label: 'Back from $1' }",
+    ),
+    invariant: named.pool,
+    name: 'now.pool.rotate',
     scenario: 'now_describe',
     seeds,
   },

@@ -16,6 +16,10 @@ import * as Feed from './feed.ts'
 import * as Now from './now.ts'
 import * as Outbox from './outbox.ts'
 import * as Stream from './stream.ts'
+import * as Scroll from './scroll.ts'
+import { PromptRail, type RailItem } from './PromptRail.tsx'
+import { NavigatorPill } from './NavigatorPill.tsx'
+import './rail.css'
 import { code } from './pay.ts'
 import { ago, day, minute, spent } from './format.ts'
 import { message as reason, useNow, useVisible, useWallet } from './hooks.ts'
@@ -395,12 +399,18 @@ export const Room = memo(function Room(props: {
   const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(() => new Set())
   const [problem, setProblem] = useState<{ text: string }>()
   const [fresh, setFresh] = useState(0)
-  const [far, setFar] = useState(false)
+  const [scrolledUp, setScrolledUp] = useState(false)
+  const [railIndex, setRailIndex] = useState(-1)
+  const [flashed, setFlashed] = useState<string | null>(null)
+  const [firstNewId, setFirstNewId] = useState<string | null>(null)
   const [picking, setPicking] = useState<{ anchor: HTMLElement; id: number }>()
   const list = useRef<HTMLDivElement>(null)
   const sender = useRef<HTMLButtonElement>(null)
   const area = useRef<HTMLTextAreaElement>(null)
-  const stick = useRef(props.board === undefined)
+  const intent = useRef<Scroll.IntentKind>(props.board === undefined ? 'following' : 'reading')
+  const metrics = useRef<Scroll.Metrics>({ client: 0, height: 0, top: 0 })
+  const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const glideTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const primed = useRef(false)
   const last = useRef(0)
   const typed = useRef(0)
@@ -536,28 +546,49 @@ export const Room = memo(function Room(props: {
   const pendingAi = aiDrafts.filter((entry) => !landedAiSet.has(entry.client))
   const newestAi = pendingAi.at(-1)?.client
 
+  const measure = (element: HTMLElement): Scroll.Metrics => ({ client: element.clientHeight, height: element.scrollHeight, top: element.scrollTop })
+
+  const followBottom = () => {
+    const element = list.current
+    if (!element) return
+    element.scrollTop = element.scrollHeight
+    metrics.current = measure(element)
+  }
+
+  useEffect(() => {
+    return () => {
+      if (flashTimer.current) clearTimeout(flashTimer.current)
+      if (glideTimer.current) clearTimeout(glideTimer.current)
+    }
+  }, [])
+
   useLayoutEffect(() => {
     const element = list.current
     if (!element || (newest === undefined && newestAi === undefined)) return
-    if (stick.current) element.scrollTop = element.scrollHeight
-    else if (primed.current) setFresh((count) => count + 1)
+    if (intent.current === 'following') followBottom()
+    else if (primed.current) {
+      setFresh((count) => count + 1)
+      const arrived = newest !== undefined ? String(newest) : newestAi ? 'ai:' + newestAi : null
+      if (arrived) setFirstNewId((previous) => previous ?? arrived)
+    }
     primed.current = true
   }, [newest, newestAi])
 
   useLayoutEffect(() => {
     const element = list.current
-    if (element && props.visible && stick.current) element.scrollTop = element.scrollHeight
+    if (element && props.visible && intent.current === 'following') followBottom()
   }, [props.visible, props.agents?.length, props.swarm.board?.items.length])
 
   useEffect(() => {
     const element = list.current
     if (!element) return
     const observer = new ResizeObserver(() => {
-      if (stick.current) element.scrollTop = element.scrollHeight
+      if (intent.current === 'following') followBottom()
+      else metrics.current = measure(element)
     })
     observer.observe(element)
     void document.fonts?.ready.then(() => {
-      if (stick.current) element.scrollTop = element.scrollHeight
+      if (intent.current === 'following') followBottom()
     })
     return () => observer.disconnect()
   }, [])
@@ -661,7 +692,7 @@ export const Room = memo(function Room(props: {
     if (!mine) return false
     setProblem(undefined)
     setAll(true)
-    stick.current = true
+    intent.current = 'following'
     setFresh(0)
     setText('')
     setCaret(0)
@@ -693,7 +724,7 @@ export const Room = memo(function Room(props: {
     if (steering && board && props.board === undefined) {
       if (idea.length < Limits.Operations.steerLeastChars) return setProblem({ text: 'Say what the AI should do.' })
       setProblem(undefined)
-      stick.current = true
+      intent.current = 'following'
       setFresh(0)
       setText('')
       setCaret(0)
@@ -792,6 +823,96 @@ export const Room = memo(function Room(props: {
   const folded = props.board !== undefined && !all && props.thread === undefined && cutAt > 0
   const latest = folded ? listed.slice(cutAt) : listed
   const collapsed = Stream.collapse<Row, { first: boolean }>(latest)
+  const railElementId = useCallback((key: string) => 'room-row-' + key.replace(/[^a-zA-Z0-9_-]/g, '_'), [])
+  const railItems: RailItem[] = []
+  for (const row of collapsed) {
+    if (row.kind === 'todo') {
+      const lead = row.item.source === 'lead'
+      const by = row.item.by
+      const who = lead ? 'AI' : by ? (handleOf(by).startsWith('0x') ? Mention.short(by) : handleOf(by)) : 'Agent'
+      railItems.push({
+        id: row.key,
+        kind: row.item.source === 'human' ? 'prompt' : 'ai',
+        queued: row.item.source === 'human' && row.item.state === 'open',
+        text: row.item.title,
+        when: minute(row.at),
+        who,
+      })
+    } else if (row.kind === 'ai') {
+      railItems.push({ id: row.key, kind: 'ai', text: row.item.text, when: minute(row.at), who: 'AI' })
+    } else if (row.kind === 'said' && row.first) {
+      const author = row.item.author ?? ''
+      const handle = author ? handleOf(author) : 'AI'
+      railItems.push({
+        id: row.key,
+        kind: directed(row.item) ? 'prompt' : 'chat',
+        text: row.item.text,
+        when: minute(row.item.at),
+        who: author && handle.startsWith('0x') ? Mention.short(author) : handle,
+      })
+    }
+  }
+  for (let i = 0; i < railItems.length - 1; i++) {
+    const current = railItems[i]!
+    const next = railItems[i + 1]!
+    if (current.kind === 'prompt' && next.kind === 'ai') current.reply = next.text
+  }
+  const jumpToKey = useCallback(
+    (key: string) => {
+      const element = list.current
+      const node = document.getElementById(railElementId(key))
+      if (!element || !node) return
+      intent.current = 'gliding'
+      const top = node.getBoundingClientRect().top - element.getBoundingClientRect().top + element.scrollTop - Limits.WebScroll.scrollTopPadPx
+      const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+      element.scrollTo({ behavior: reduce ? 'auto' : 'smooth', top: Math.max(0, top) })
+      setFlashed(key)
+      if (flashTimer.current) clearTimeout(flashTimer.current)
+      flashTimer.current = setTimeout(() => setFlashed((current) => (current === key ? null : current)), Limits.WebScroll.flashMs)
+      if (glideTimer.current) clearTimeout(glideTimer.current)
+      glideTimer.current = setTimeout(() => {
+        if (intent.current === 'gliding') intent.current = 'reading'
+      }, Limits.WebScroll.flashMs)
+    },
+    [railElementId],
+  )
+  const jumpToRail = useCallback(
+    (item: RailItem, index: number) => {
+      setRailIndex(index)
+      jumpToKey(item.id)
+    },
+    [jumpToKey],
+  )
+  const jumpToIndex = useCallback(
+    (index: number) => {
+      const target = railItems[index]
+      if (target) jumpToRail(target, index)
+    },
+    [railItems, jumpToRail],
+  )
+  const jumpLatest = useCallback(() => {
+    const element = list.current
+    if (!element) return
+    intent.current = 'following'
+    const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+    element.scrollTo({ behavior: reduce ? 'auto' : 'smooth', top: element.scrollHeight })
+    setScrolledUp(false)
+    setFresh(0)
+    setFirstNewId(null)
+    if (railItems.length) setRailIndex(railItems.length - 1)
+  }, [railItems.length])
+  const jumpFirstNew = useCallback(() => {
+    if (firstNewId) {
+      const at = railItems.findIndex((item) => item.id === firstNewId || item.id.endsWith(':' + firstNewId))
+      if (at >= 0) {
+        jumpToIndex(at)
+        setFresh(0)
+        setFirstNewId(null)
+        return
+      }
+    }
+    jumpLatest()
+  }, [firstNewId, railItems, jumpToIndex, jumpLatest])
   const toggleGroup = (key: string) =>
     setOpenGroups((current) => {
       const next = new Set(current)
@@ -865,7 +986,15 @@ export const Room = memo(function Room(props: {
     const by = row.item.by
     const count = row.item.replies ?? 0
     return (
-      <div className="msg msg-todo-row" data-first={row.first} data-last="true" data-lit={props.item === row.item.id || undefined} key={row.key}>
+      <div
+        className="msg msg-todo-row"
+        data-first={row.first}
+        data-flash={flashed === row.key || undefined}
+        data-last="true"
+        data-lit={props.item === row.item.id || undefined}
+        id={railElementId(row.key)}
+        key={row.key}
+      >
         {!row.first ? (
           <span className="avatar-gap" />
         ) : lead ? (
@@ -1003,301 +1132,365 @@ export const Room = memo(function Room(props: {
     <section aria-label="Chat" className="chat">
       {props.now && props.now.phase !== 'archived' && (
         <div className="nowbar" data-mood={props.now.mood} role="status">
-          <div className="nowbar-row">
-            <i aria-hidden="true" className="nowbar-dot" />
-            <p className="nowbar-text">{props.now.headline}</p>
-            <div className="nowbar-acts">
-              {props.now.detail && (
-                <button aria-expanded={detailOpen} className="nowbar-more" onClick={() => setDetailOpen((open) => !open)} type="button">
-                  {detailOpen ? 'Hide' : 'Details'}
-                </button>
-              )}
-              {props.now.cta && (
+          <div className="nowbar-shell">
+            <div className="nowbar-row">
+              <i aria-hidden="true" className="nowbar-dot" />
+              <p className="nowbar-text">{props.now.headline}</p>
+              <div className="nowbar-acts">
+                {(props.now.detail || props.now.secondaryCta) && (
+                  <button aria-expanded={detailOpen} className="nowbar-more" onClick={() => setDetailOpen((open) => !open)} type="button">
+                    {detailOpen ? 'Hide' : 'Details'}
+                  </button>
+                )}
+                {props.now.cta && (
+                  <button
+                    className="nowbar-cta"
+                    onClick={(event) => {
+                      const action = props.now?.cta?.action
+                      if (!action) return
+                      if (action === 'ai') {
+                        setAi(true)
+                        focus(text.length)
+                      } else props.onAction?.(action, event.currentTarget)
+                    }}
+                    type="button"
+                  >
+                    {props.now.cta.label}
+                  </button>
+                )}
+              </div>
+            </div>
+            {props.now.pool && props.now.pool.length > 0 && (
+              <div aria-label="Subscription pool" className="nowbar-pool">
+                {props.now.pool.map((slot) => (
+                  <span className="nowbar-slot" data-state={slot.state} key={slot.rider}>
+                    <i aria-hidden="true" />
+                    {slot.label === 'You' ? 'You' : named(slot.rider)}
+                    {' · '}
+                    {slot.state === 'resting' && slot.until ? 'resets ' + minute(slot.until) : slot.state === 'active' ? 'running now' : 'ready next'}
+                  </span>
+                ))}
+                {detailOpen && props.now.secondaryCta && (
+                  <button
+                    className="nowbar-cta-secondary"
+                    onClick={(event) => {
+                      const action = props.now?.secondaryCta?.action
+                      if (action) props.onAction?.(action, event.currentTarget)
+                    }}
+                    type="button"
+                  >
+                    {props.now.secondaryCta.label}
+                  </button>
+                )}
+              </div>
+            )}
+            {detailOpen && !props.now.pool?.length && props.now.secondaryCta && (
+              <div className="nowbar-pool">
                 <button
-                  className="nowbar-cta"
+                  className="nowbar-cta-secondary"
                   onClick={(event) => {
-                    const action = props.now?.cta?.action
-                    if (!action) return
-                    if (action === 'ai') {
-                      setAi(true)
-                      focus(text.length)
-                    } else props.onAction?.(action, event.currentTarget)
+                    const action = props.now?.secondaryCta?.action
+                    if (action) props.onAction?.(action, event.currentTarget)
                   }}
                   type="button"
                 >
-                  {props.now.cta.label}
+                  {props.now.secondaryCta.label}
                 </button>
-              )}
-            </div>
+              </div>
+            )}
+            {detailOpen && props.now.detail && <pre className="nowbar-detail">{props.now.detail}</pre>}
           </div>
-          {detailOpen && props.now.detail && <pre className="nowbar-detail">{props.now.detail}</pre>}
         </div>
       )}
-      <div
-        aria-live="polite"
-        className="chat-list"
-        data-folded={folded || undefined}
-        onScroll={(event) => {
-          const element = event.currentTarget
-          const gap = element.scrollHeight - element.scrollTop - element.clientHeight
-          stick.current = gap < 60
-          setFar(gap > element.clientHeight)
-          if (stick.current) setFresh(0)
-        }}
-        ref={list}
-      >
-        {props.board}
-        {feed.at === 'stale' && (
-          <p className="chat-empty" role="status">
-            Can't reach the chat. Trying again…
-          </p>
-        )}
-        {folded && (
-          <button aria-label="Earlier messages" className="chat-earlier chat-fold" onClick={() => setAll(true)} type="button">
-            ↑ Earlier
-          </button>
-        )}
-        {!folded && (earlier || moreItems) && (
-          <button
-            aria-busy={Feed.paging(feed) || undefined}
-            className="chat-earlier"
-            disabled={Feed.paging(feed)}
-            onClick={() => void earliest()}
-            type="button"
-          >
-            {Feed.paging(feed) ? 'Loading earlier…' : 'Earlier messages'}
-          </button>
-        )}
-        {!loaded && <p className="chat-empty">{failed ? `Couldn't load the chat. ${failed}` : 'Loading…'}</p>}
-        {loaded && !listed.length && !pendingAi.length && !archived && <p className="chat-empty">No messages yet.</p>}
-        {collapsed.map((row, index) => {
-          if (row.kind === 'done-group') {
-            const open = openGroups.has(row.key)
-            return (
-              <div className="done-group" data-open={open || undefined} key={row.key}>
-                <button aria-expanded={open} className="done-group-toggle" onClick={() => toggleGroup(row.key)} type="button">
-                  <span aria-hidden="true" className="done-group-mark">
-                    {row.done > 0 ? '✓' : '·'}
-                  </span>
-                  <span className="done-group-label">{Stream.label(row)}</span>
-                  <span className="done-group-act">{open ? 'Hide tasks' : 'Show tasks'}</span>
-                </button>
-                {open && (
-                  <div className="done-group-list">
-                    {row.items.map((itemRow, itemIndex) => renderTodo(itemIndex === 0 ? { ...itemRow, first: true } : itemRow))}
-                  </div>
-                )}
-              </div>
-            )
-          }
-          if (row.kind === 'day')
-            return (
-              <p className="chat-day" key={row.key}>
-                <span>{row.label}</span>
-              </p>
-            )
-          if (row.kind === 'backed')
-            return (
-              <div className="chat-event" key={row.key}>
-                <p>
-                  <span aria-hidden="true">♥</span> <Words handles={handles} me={myNames} text={row.text} />
-                </p>
-              </div>
-            )
-          if (row.kind === 'idle')
-            return (
-              <div className="chat-event chat-idle" key={row.key}>
-                <p>
-                  <span aria-hidden="true">✦</span> {Chatter.clause(row.text)}
-                  {row.count > 1 && <b>×{row.count}</b>}
-                  <time dateTime={new Date(row.at).toISOString()}>{minute(row.at)}</time>
-                </p>
-              </div>
-            )
-          if (row.kind === 'todo') {
-            const afterGroup = collapsed[index - 1]?.kind === 'done-group'
-            return renderTodo(afterGroup ? { ...row, first: true } : row)
-          }
-          if (row.kind === 'ai')
-            return (
-              <div className="msg msg-ai" data-first="true" data-last="true" data-lit={props.thread === row.item.id || undefined} key={row.key} tabIndex={-1}>
-                {props.onLead ? (
-                  <button aria-label="See every step the AI takes" className="avatar avatar-ai avatar-open" onClick={props.onLead} type="button">
-                    ✦
+      <div className="chat-frame">
+        <PromptRail current={railIndex} elementId={railElementId} items={railItems} onCurrent={setRailIndex} onJump={jumpToRail} scroller={list} />
+        <div
+          aria-live="polite"
+          className="chat-list"
+          data-folded={folded || undefined}
+          onScroll={(event) => {
+            const element = event.currentTarget
+            const nextMetrics = measure(element)
+            const next = Scroll.nextIntent(intent.current, metrics.current, nextMetrics, 'scroll')
+            metrics.current = nextMetrics
+            if (next) intent.current = next
+            const distance = Scroll.distanceToEnd(nextMetrics)
+            const away = distance > Limits.WebScroll.followPx
+            setScrolledUp(away)
+            if (!away) {
+              intent.current = 'following'
+              setFresh(0)
+              setFirstNewId(null)
+            }
+          }}
+          onWheel={(event) => {
+            if (Scroll.wheelsUp(event.deltaX, event.deltaY, event.ctrlKey)) {
+              intent.current = 'reading'
+              setScrolledUp(true)
+            }
+          }}
+          ref={list}
+        >
+          {props.board}
+          {feed.at === 'stale' && (
+            <p className="chat-empty" role="status">
+              Can't reach the chat. Trying again…
+            </p>
+          )}
+          {folded && (
+            <button aria-label="Earlier messages" className="chat-earlier chat-fold" onClick={() => setAll(true)} type="button">
+              ↑ Earlier
+            </button>
+          )}
+          {!folded && (earlier || moreItems) && (
+            <button
+              aria-busy={Feed.paging(feed) || undefined}
+              className="chat-earlier"
+              disabled={Feed.paging(feed)}
+              onClick={() => void earliest()}
+              type="button"
+            >
+              {Feed.paging(feed) ? 'Loading earlier…' : 'Earlier messages'}
+            </button>
+          )}
+          {!loaded && <p className="chat-empty">{failed ? `Couldn't load the chat. ${failed}` : 'Loading…'}</p>}
+          {loaded && !listed.length && !pendingAi.length && !archived && <p className="chat-empty">No messages yet.</p>}
+          {collapsed.map((row, index) => {
+            if (row.kind === 'done-group') {
+              const open = openGroups.has(row.key)
+              return (
+                <div className="done-group" data-open={open || undefined} key={row.key}>
+                  <button aria-expanded={open} className="done-group-toggle" onClick={() => toggleGroup(row.key)} type="button">
+                    <span aria-hidden="true" className="done-group-mark">
+                      {row.done > 0 ? '✓' : '·'}
+                    </span>
+                    <span className="done-group-label">{Stream.label(row)}</span>
+                    <span className="done-group-act">{open ? 'Hide tasks' : 'Show tasks'}</span>
                   </button>
-                ) : (
-                  <span aria-hidden="true" className="avatar avatar-ai">
-                    ✦
-                  </span>
-                )}
-                <div className="msg-col">
-                  <p className="msg-who">
-                    {props.onLead ? (
-                      <button className="msg-who-open" onClick={props.onLead} type="button">
-                        <b>AI</b>
-                      </button>
-                    ) : (
-                      <b>AI</b>
-                    )}
-                    <span>lead</span>
-                    <time dateTime={new Date(row.at).toISOString()}>{minute(row.at)}</time>
-                    {row.count > 1 && <small className="msg-count">×{row.count}</small>}
-                  </p>
-                  {row.artifact ? (
-                    <button className="msg-card" onClick={() => row.artifact && props.onArtifact(row.artifact.slug)} type="button">
-                      <small>New result</small>
-                      <b>
-                        <Inline text={row.artifact.title} />
-                      </b>
-                      <span>Open →</span>
-                    </button>
-                  ) : (
-                    <div className="msg-bubble">
-                      <Fold>
-                        <Inline text={row.text} />
-                      </Fold>
+                  {open && (
+                    <div className="done-group-list">
+                      {row.items.map((itemRow, itemIndex) => renderTodo(itemIndex === 0 ? { ...itemRow, first: true } : itemRow))}
                     </div>
                   )}
-                  {under(row.item)}
                 </div>
-                <Acts onReact={react?.(row.item)} onReply={reply?.(row.item)} />
+              )
+            }
+            if (row.kind === 'day')
+              return (
+                <p className="chat-day" key={row.key}>
+                  <span>{row.label}</span>
+                </p>
+              )
+            if (row.kind === 'backed')
+              return (
+                <div className="chat-event" key={row.key}>
+                  <p>
+                    <span aria-hidden="true">♥</span> <Words handles={handles} me={myNames} text={row.text} />
+                  </p>
+                </div>
+              )
+            if (row.kind === 'idle')
+              return (
+                <div className="chat-event chat-idle" key={row.key}>
+                  <p>
+                    <span aria-hidden="true">✦</span> {Chatter.clause(row.text)}
+                    {row.count > 1 && <b>×{row.count}</b>}
+                    <time dateTime={new Date(row.at).toISOString()}>{minute(row.at)}</time>
+                  </p>
+                </div>
+              )
+            if (row.kind === 'todo') {
+              const afterGroup = collapsed[index - 1]?.kind === 'done-group'
+              return renderTodo(afterGroup ? { ...row, first: true } : row)
+            }
+            if (row.kind === 'ai')
+              return (
+                <div
+                  className="msg msg-ai"
+                  data-first="true"
+                  data-flash={flashed === row.key || undefined}
+                  data-last="true"
+                  data-lit={props.thread === row.item.id || undefined}
+                  id={railElementId(row.key)}
+                  key={row.key}
+                  tabIndex={-1}
+                >
+                  {props.onLead ? (
+                    <button aria-label="See every step the AI takes" className="avatar avatar-ai avatar-open" onClick={props.onLead} type="button">
+                      ✦
+                    </button>
+                  ) : (
+                    <span aria-hidden="true" className="avatar avatar-ai">
+                      ✦
+                    </span>
+                  )}
+                  <div className="msg-col">
+                    <p className="msg-who">
+                      {props.onLead ? (
+                        <button className="msg-who-open" onClick={props.onLead} type="button">
+                          <b>AI</b>
+                        </button>
+                      ) : (
+                        <b>AI</b>
+                      )}
+                      <span>lead</span>
+                      <time dateTime={new Date(row.at).toISOString()}>{minute(row.at)}</time>
+                      {row.count > 1 && <small className="msg-count">×{row.count}</small>}
+                    </p>
+                    {row.artifact ? (
+                      <button className="msg-card" onClick={() => row.artifact && props.onArtifact(row.artifact.slug)} type="button">
+                        <small>New result</small>
+                        <b>
+                          <Inline text={row.artifact.title} />
+                        </b>
+                        <span>Open →</span>
+                      </button>
+                    ) : (
+                      <div className="msg-bubble">
+                        <Fold>
+                          <Inline text={row.text} />
+                        </Fold>
+                      </div>
+                    )}
+                    {under(row.item)}
+                  </div>
+                  <Acts onReact={react?.(row.item)} onReply={reply?.(row.item)} />
+                </div>
+              )
+            const item = row.item
+            const author = item.author ?? ''
+            const handle = handleOf(author)
+            const self = !!author && author.toLowerCase() === (me?.address ?? mine?.address ?? '').toLowerCase()
+            const aimed = directed(item)
+            return (
+              <div
+                className="msg"
+                data-directed={aimed || undefined}
+                data-first={row.first}
+                data-last={row.last}
+                data-lit={props.thread === item.id || undefined}
+                data-me={self}
+                data-mentioned={!!me && item.mentions.includes(me.address)}
+                data-flash={flashed === row.key || undefined}
+                data-sending={item.sending}
+                id={row.first ? railElementId(row.key) : undefined}
+                key={row.key}
+                tabIndex={-1}
+              >
+                {row.first ? <Avatar address={author} handle={handle} /> : <span className="avatar-gap" />}
+                <div className="msg-col">
+                  {row.first && (
+                    <p className="msg-who">
+                      <b style={{ color: tint(author) }}>{handle.startsWith('0x') ? Mention.short(author) : handle}</b>
+                      {role(author) && <span>{role(author)}</span>}
+                      <time dateTime={new Date(item.at).toISOString()}>{minute(item.at)}</time>
+                      {aimed && <span className="msg-aimed">{item.node ? 'on the board' : 'to the AI'}</span>}
+                    </p>
+                  )}
+                  <div className="msg-bubble">
+                    <Fold>
+                      <Markdown compact marks text={marked(item.text, handles, myNames)} />
+                    </Fold>
+                  </div>
+                  {under(item)}
+                </div>
+                <Acts onReact={react?.(item)} onReply={reply?.(item)} />
               </div>
             )
-          const item = row.item
-          const author = item.author ?? ''
-          const handle = handleOf(author)
-          const self = !!author && author.toLowerCase() === (me?.address ?? mine?.address ?? '').toLowerCase()
-          const aimed = directed(item)
-          return (
-            <div
-              className="msg"
-              data-directed={aimed || undefined}
-              data-first={row.first}
-              data-last={row.last}
-              data-lit={props.thread === item.id || undefined}
-              data-me={self}
-              data-mentioned={!!me && item.mentions.includes(me.address)}
-              data-sending={item.sending}
-              key={row.key}
-              tabIndex={-1}
-            >
-              {row.first ? <Avatar address={author} handle={handle} /> : <span className="avatar-gap" />}
-              <div className="msg-col">
-                {row.first && (
+          })}
+          {pendingAi.map((entry) => {
+            const author = entry.author
+            const handle = handleOf(author)
+            const sending = entry.state === 'failed' ? 'failed' : 'sending'
+            return (
+              <div className="msg msg-todo-row" data-first="true" data-last="true" data-sending={sending} key={`ai:${entry.client}`}>
+                <Avatar address={author} handle={handle} />
+                <div className="msg-col">
                   <p className="msg-who">
                     <b style={{ color: tint(author) }}>{handle.startsWith('0x') ? Mention.short(author) : handle}</b>
-                    {role(author) && <span>{role(author)}</span>}
-                    <time dateTime={new Date(item.at).toISOString()}>{minute(item.at)}</time>
-                    {aimed && <span className="msg-aimed">{item.node ? 'on the board' : 'to the AI'}</span>}
+                    <span className="msg-aimed">to the AI</span>
+                    <time dateTime={new Date(entry.at).toISOString()}>{minute(entry.at)}</time>
                   </p>
-                )}
-                <div className="msg-bubble">
-                  <Fold>
-                    <Markdown compact marks text={marked(item.text, handles, myNames)} />
-                  </Fold>
+                  <div className="msg-todo" data-sending={sending} data-state="open">
+                    <span className="msg-todo-title">
+                      <Inline text={entry.text.trim()} />
+                    </span>
+                    <small className="msg-todo-tag">
+                      <b>{entry.state === 'failed' ? 'Not sent' : entry.state === 'queued' ? 'Waiting for connection…' : 'Sending to AI…'}</b>
+                    </small>
+                  </div>
+                  {entry.state === 'failed' && <Unsent client={entry.client} error={entry.error} />}
                 </div>
-                {under(item)}
               </div>
-              <Acts onReact={react?.(item)} onReply={reply?.(item)} />
-            </div>
-          )
-        })}
-        {pendingAi.map((entry) => {
-          const author = entry.author
-          const handle = handleOf(author)
-          const sending = entry.state === 'failed' ? 'failed' : 'sending'
-          return (
-            <div className="msg msg-todo-row" data-first="true" data-last="true" data-sending={sending} key={`ai:${entry.client}`}>
-              <Avatar address={author} handle={handle} />
+            )
+          })}
+          {crew.map((member) => (
+            <div className="msg msg-agent" data-first="true" data-last="true" data-lit={props.agent === member.id || undefined} key={`a${member.id}`}>
+              <Avatar address={`agent:${member.id}`} handle={member.title} />
               <div className="msg-col">
-                <p className="msg-who">
-                  <b style={{ color: tint(author) }}>{handle.startsWith('0x') ? Mention.short(author) : handle}</b>
-                  <span className="msg-aimed">to the AI</span>
-                  <time dateTime={new Date(entry.at).toISOString()}>{minute(entry.at)}</time>
-                </p>
-                <div className="msg-todo" data-sending={sending} data-state="open">
-                  <span className="msg-todo-title">
-                    <Inline text={entry.text.trim()} />
+                <button
+                  className="msg-todo msg-agent-open"
+                  data-state={member.state}
+                  disabled={!props.onAgent}
+                  onClick={() => props.onAgent?.(member.id)}
+                  type="button"
+                >
+                  <span className="msg-agent-who">
+                    <span className="msg-who">
+                      <b>{member.title}</b>
+                      <span>{agentWords[member.state]}</span>
+                      <span>{spent(String(member.spent))} spent</span>
+                    </span>
                   </span>
-                  <small className="msg-todo-tag">
-                    <b>{entry.state === 'failed' ? 'Not sent' : entry.state === 'queued' ? 'Waiting for connection…' : 'Sending to AI…'}</b>
-                  </small>
-                </div>
-                {entry.state === 'failed' && <Unsent client={entry.client} error={entry.error} />}
+                  {member.summary && (
+                    <span className="msg-todo-title">
+                      <Inline text={member.summary} />
+                    </span>
+                  )}
+                </button>
               </div>
             </div>
-          )
-        })}
-        {crew.map((member) => (
-          <div className="msg msg-agent" data-first="true" data-last="true" data-lit={props.agent === member.id || undefined} key={`a${member.id}`}>
-            <Avatar address={`agent:${member.id}`} handle={member.title} />
-            <div className="msg-col">
-              <button
-                className="msg-todo msg-agent-open"
-                data-state={member.state}
-                disabled={!props.onAgent}
-                onClick={() => props.onAgent?.(member.id)}
-                type="button"
-              >
-                <span className="msg-agent-who">
-                  <span className="msg-who">
-                    <b>{member.title}</b>
-                    <span>{agentWords[member.state]}</span>
-                    <span>{spent(String(member.spent))} spent</span>
+          ))}
+          {peers.map((one) => (
+            <div className="msg msg-agent msg-peer" data-first="true" data-last="true" data-lit={props.peer === one.id || undefined} key={`p${one.id}`}>
+              <Avatar address={`peer:${one.id}`} handle={one.name} />
+              <div className="msg-col">
+                <button
+                  className="msg-todo msg-agent-open"
+                  data-state={one.state === 'working' ? 'working' : 'done'}
+                  disabled={!props.onPeer}
+                  onClick={() => props.onPeer?.(one.id)}
+                  type="button"
+                >
+                  <span className="msg-agent-who">
+                    <span className="msg-who">
+                      <b>{one.name}</b>
+                      <span>connected</span>
+                      <span>{one.model}</span>
+                      <span>{peerWords[one.state]}</span>
+                    </span>
                   </span>
-                </span>
-                {member.summary && (
                   <span className="msg-todo-title">
-                    <Inline text={member.summary} />
+                    {one.item !== null ? `On #${one.item}` : one.done ? `${one.done} ${one.done === 1 ? 'item' : 'items'} done` : 'Waiting for an open item'}
+                    {' · '}
+                    {named(one.owner)}
                   </span>
-                )}
-              </button>
+                </button>
+              </div>
             </div>
-          </div>
-        ))}
-        {peers.map((one) => (
-          <div className="msg msg-agent msg-peer" data-first="true" data-last="true" data-lit={props.peer === one.id || undefined} key={`p${one.id}`}>
-            <Avatar address={`peer:${one.id}`} handle={one.name} />
-            <div className="msg-col">
-              <button
-                className="msg-todo msg-agent-open"
-                data-state={one.state === 'working' ? 'working' : 'done'}
-                disabled={!props.onPeer}
-                onClick={() => props.onPeer?.(one.id)}
-                type="button"
-              >
-                <span className="msg-agent-who">
-                  <span className="msg-who">
-                    <b>{one.name}</b>
-                    <span>connected</span>
-                    <span>{one.model}</span>
-                    <span>{peerWords[one.state]}</span>
-                  </span>
-                </span>
-                <span className="msg-todo-title">
-                  {one.item !== null ? `On #${one.item}` : one.done ? `${one.done} ${one.done === 1 ? 'item' : 'items'} done` : 'Waiting for an open item'}
-                  {' · '}
-                  {named(one.owner)}
-                </span>
-              </button>
-            </div>
-          </div>
-        ))}
+          ))}
+        </div>
+        <NavigatorPill
+          current={railIndex}
+          currentWho={railItems[railIndex]?.who}
+          newCount={fresh}
+          onFirstNew={jumpFirstNew}
+          onJumpIndex={jumpToIndex}
+          onLatest={jumpLatest}
+          scrolledUp={scrolledUp}
+          total={railItems.length}
+        />
       </div>
-      {(fresh > 0 || far) && (
-        <button
-          className="chat-jump"
-          onClick={() => {
-            list.current?.scrollTo({ behavior: 'smooth', top: list.current.scrollHeight })
-            stick.current = true
-            setFresh(0)
-            setFar(false)
-          }}
-          type="button"
-        >
-          {fresh > 0 ? 'New messages ↓' : 'Jump to latest ↓'}
-        </button>
-      )}
       <footer className="chat-foot">
         <p className="chat-typing" data-on={typers.length > 0}>
           {typers.length ? (

@@ -1,10 +1,10 @@
-import type { Detail, Plan, Summary } from '../shared/Api.ts'
+import type { Detail, Plan, PoolView, Summary } from '../shared/Api.ts'
 import * as Drive from '../shared/Drive.ts'
 import * as Limits from '../shared/Limits.ts'
 import * as Setup from '../shared/Setup.ts'
 import * as Status from '../shared/Status.ts'
 import type * as Tree from '../shared/Tree.ts'
-import { usd } from './format.ts'
+import { short, usd } from './format.ts'
 
 export type Phase =
   'archived' | 'capped' | 'goal-met' | 'needs-money' | 'not-started' | 'paused' | 'plan-signed-out' | 'rate-limited' | 'starting' | 'stuck' | 'working'
@@ -13,6 +13,13 @@ export type Mood = 'done' | 'idle' | 'live' | 'money' | 'stuck'
 
 export type Action = 'ai' | 'back' | 'connect' | 'lend' | 'own-ai' | 'traces' | 'unlend'
 
+export type PoolSlot = {
+  label: string
+  rider: string
+  state: 'active' | 'ready' | 'resting'
+  until: number | null
+}
+
 export type Now = {
   badge: string
   cta: { action: Action; label: string } | null
@@ -20,7 +27,9 @@ export type Now = {
   headline: string
   mood: Mood
   phase: Phase
+  pool?: readonly PoolSlot[]
   runsOn: string
+  secondaryCta?: { action: Action; label: string } | null
 }
 
 export type Brief = {
@@ -59,6 +68,26 @@ function clock(until: number) {
   return new Date(until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 }
 
+function poolView(swarm: { lenderPool?: PoolView }): PoolView | null {
+  const view = swarm.lenderPool
+  return view && Array.isArray(view.members) ? view : null
+}
+
+function buildPoolSlots(view: PoolView | null, me: string | undefined, now: number): PoolSlot[] {
+  if (!view || !view.members.length) return []
+  return view.members.map((member) => {
+    const resting = member.resting !== null && member.resting > now
+    const active = !resting && !!view.last && member.rider.toLowerCase() === view.last.toLowerCase()
+    const label = me && member.rider.toLowerCase() === me ? 'You' : short(member.rider)
+    return {
+      label,
+      rider: member.rider,
+      state: resting ? 'resting' : active ? 'active' : 'ready',
+      until: resting ? member.resting : null,
+    }
+  })
+}
+
 function clean(raw: string) {
   return Drive.plain(raw)
     .replace(/^(Paused|Stuck)(?:,\s*here's why)?:\s*/i, '')
@@ -79,7 +108,7 @@ function explainStuck(raw: string | null | undefined, waiting: ReturnType<typeof
   return cleaned ? clipped(cleaned, Limits.WebNow.headlineChars) : 'Hit a snag and needs direction to continue.'
 }
 
-export function runsOn(swarm: Pick<Detail, 'board' | 'lenders' | 'remaining' | 'setup'>) {
+export function runsOn(swarm: Pick<Detail, 'board' | 'lenderPool' | 'lenders' | 'remaining' | 'setup'>, now = Date.now()) {
   const crew = swarm.board?.crew ?? 'both'
   if (crew === 'connected') {
     const count = (swarm.board?.peers ?? []).length
@@ -91,6 +120,22 @@ export function runsOn(swarm: Pick<Detail, 'board' | 'lenders' | 'remaining' | '
   const left = Math.max(0, Number(swarm.remaining))
   const purse = left > 0 ? usd(swarm.remaining) + ' left' : 'Out of money'
   if (Setup.planned(swarm.setup)) return "Creator's " + plan + ' plan'
+  const view = poolView(swarm)
+  if (view && view.members.length > 0) {
+    const total = view.members.length
+    const ready = view.members.filter((member) => member.resting === null || member.resting <= now).length
+    if (total > 1) {
+      const summaryText =
+        ready > 0 ? String(total) + ' ' + plan + ' plans rotating (' + String(ready) + ' ready)' : 'All ' + String(total) + ' ' + plan + ' plans resting'
+      return left > 0 ? summaryText + ' · ' + purse : summaryText
+    }
+    const only = view.members[0]!
+    if (only.resting !== null && only.resting > now) {
+      const solo = '1 ' + plan + ' plan (limit resets ' + clock(only.resting) + ')'
+      return left > 0 ? solo + ' · ' + purse : solo
+    }
+    return left > 0 ? '1 ' + plan + ' plan · ' + purse : '1 ' + plan + ' plan · $0 for tools'
+  }
   if (lenders > 0) {
     const pool = lenders === 1 ? '1 ' + plan + ' plan' : String(lenders) + ' ' + plan + ' plans'
     return left > 0 ? pool + ' · ' + purse : pool + ' · $0 for tools'
@@ -124,7 +169,10 @@ export function describe(swarm: Detail, ctx: Context = {}): Now {
   const canLend = hosted && swarm.form !== 'tree' && ctx.ownAi !== false && !Setup.planned(swarm.setup)
   const waiting = ctx.waiting ?? (board?.items ?? []).filter((item) => item.source === 'human' && item.state === 'open').length
   const tail = queued(waiting)
-  const compute = runsOn(swarm)
+  const now = Date.now()
+  const poolSlots = buildPoolSlots(poolView(swarm), me, now)
+  const poolField = poolSlots.length > 0 ? { pool: poolSlots } : {}
+  const compute = runsOn(swarm, now)
   const raw = swarm.reason?.trim() || (halt?.why === 'stuck' ? halt.question.trim() : null) || null
 
   if (swarm.archivedAt || stood.word === 'Stopped') {
@@ -151,6 +199,7 @@ export function describe(swarm: Detail, ctx: Context = {}): Now {
       headline,
       mood: 'live',
       phase: 'working',
+      ...poolField,
       runsOn: compute,
     }
   }
@@ -172,14 +221,27 @@ export function describe(swarm: Detail, ctx: Context = {}): Now {
 
   if (halt?.why === 'limited') {
     const limitedPlan = planNames[halt.plan]
-    const headline = limitedPlan + ' hit its usage limit — retries automatically at ' + clock(halt.until) + '.' + tail
-    const cta: Now['cta'] = canLend
-      ? lending
-        ? { action: 'unlend', label: 'Take my ' + plan + ' back' }
-        : { action: 'lend', label: 'Lend my ' + plan }
-      : hosted
-        ? { action: 'back', label: 'Back from $1' }
-        : { action: 'connect', label: 'Connect agent' }
+    const left = Math.max(0, Number(swarm.remaining))
+    const totalLenders = Math.max(lenders.length, poolSlots.length)
+    const headline =
+      totalLenders > 1
+        ? 'All ' + String(totalLenders) + ' lent ' + limitedPlan + ' plans hit their usage limits — earliest resets at ' + clock(halt.until) + '.' + tail
+        : limitedPlan +
+          ' hit its usage limit — resets at ' +
+          clock(halt.until) +
+          '. Add another ' +
+          limitedPlan +
+          ' plan to rotate past limits' +
+          (left > 0 ? ' or it will fall back to ' + usd(swarm.remaining) : ', or back from $1') +
+          '.' +
+          tail
+    const cta: Now['cta'] =
+      !lending && canLend
+        ? { action: 'lend', label: 'Lend my ' + plan + ' to rotate' }
+        : hosted
+          ? { action: 'back', label: 'Back from $1' }
+          : { action: 'connect', label: 'Connect agent' }
+    const secondaryCta: Now['secondaryCta'] = lending && canLend ? { action: 'unlend', label: 'Stop lending my ' + plan } : null
     return {
       badge: 'Rate limited',
       cta,
@@ -187,7 +249,9 @@ export function describe(swarm: Detail, ctx: Context = {}): Now {
       headline,
       mood: 'money',
       phase: 'rate-limited',
+      ...poolField,
       runsOn: compute,
+      secondaryCta,
     }
   }
 
@@ -246,8 +310,10 @@ export function describe(swarm: Detail, ctx: Context = {}): Now {
     const cta: Now['cta'] =
       rate && canLend
         ? lending
-          ? { action: 'unlend', label: 'Take my ' + plan + ' back' }
-          : { action: 'lend', label: 'Lend my ' + plan }
+          ? hosted
+            ? { action: 'back', label: 'Back from $1' }
+            : { action: 'connect', label: 'Connect agent' }
+          : { action: 'lend', label: 'Lend my ' + plan + ' to rotate' }
         : ctx.canSteer !== false
           ? { action: 'ai', label: 'Tell AI what to try' }
           : canLend && !lenders.length
@@ -255,6 +321,7 @@ export function describe(swarm: Detail, ctx: Context = {}): Now {
             : hosted
               ? { action: 'back', label: 'Back from $1' }
               : null
+    const secondaryCta: Now['secondaryCta'] = rate && canLend && lending ? { action: 'unlend', label: 'Stop lending my ' + plan } : null
     return {
       badge: 'Stuck',
       cta,
@@ -262,7 +329,9 @@ export function describe(swarm: Detail, ctx: Context = {}): Now {
       headline,
       mood: 'stuck',
       phase: 'stuck',
+      ...poolField,
       runsOn: compute,
+      ...(secondaryCta ? { secondaryCta } : {}),
     }
   }
 
@@ -321,6 +390,7 @@ export function describe(swarm: Detail, ctx: Context = {}): Now {
     headline: 'Spinning up the agent…' + tail,
     mood: 'live',
     phase: 'starting',
+    ...poolField,
     runsOn: compute,
   }
 }

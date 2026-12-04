@@ -1,4 +1,4 @@
-.home { flex:1; display:flex; flex-direction:column; min-height:0; width:100%; max-width:820px; margin:0 auto; }
+.home { flex:1; display:flex; flex-direction:column; min-height:0; width:100%; max-width:920px; margin:0 auto; }
 .home-top { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:56px; padding:10px 16px 10px var(--hub-inset, 16px); border-bottom:1px solid var(--line); }
 .home-brand { display:inline-flex; align-items:center; gap:8px; font:var(--title); color:var(--fg); text-decoration:none; }
 .home-brand .dock-mark { width:22px; height:24px; }
@@ -60,7 +60,7 @@
 .home-thinking { animation:breathe 1.2s ease-in-out infinite alternate; }
 @media (prefers-reduced-motion:reduce) { .home-thinking { animation:none; } }
 .home-hero { flex:1; min-height:0; display:flex; flex-direction:column; overflow-x:hidden; overflow-y:auto; overscroll-behavior:contain; padding:24px 16px calc(24px + env(safe-area-inset-bottom)); }
-.home-center { display:grid; gap:20px; width:100%; max-width:720px; margin:auto; }
+.home-center { display:grid; gap:20px; width:100%; max-width:920px; margin:auto; }
 .home-head { display:grid; gap:8px; text-align:center; }
 .home-title { margin:0; font:var(--title); font-size:28px; line-height:1.15; letter-spacing:-.02em; color:var(--fg); }
 .home-lede { margin:0 auto; max-width:54ch; font:var(--body); color:var(--muted); }
