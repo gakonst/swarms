@@ -4,7 +4,15 @@ import { AgentRuntime, type Contracts } from 'nanocode-ts'
 import { Sql } from 'nanocode-ts/node'
 import { recorder, rng, type Canary, type Outcome } from './mh-kit.ts'
 
-const limits = { promptMost: 200000, reopenChance: 0.05, replyMost: 2048, scopeMost: 200, turnsLeast: 60, turnsMost: 120, valueLimits: [1 << 14, 1 << 15, 1 << 16] }
+const limits = {
+  promptMost: 200000,
+  reopenChance: 0.05,
+  replyMost: 2048,
+  scopeMost: 200,
+  turnsLeast: 60,
+  turnsMost: 120,
+  valueLimits: [1 << 14, 1 << 15, 1 << 16],
+}
 
 const encoder = new TextEncoder()
 
@@ -69,6 +77,7 @@ async function rows(seed: string): Promise<Outcome> {
   const scope = 's' + 'x'.repeat(random.int(0, limits.scopeMost))
   const host = Sql.open(':memory:', { valueLimit })
   const sql: Contracts.SqlHost = {
+    ...(host.dialect === undefined ? {} : { dialect: host.dialect }),
     ...(unreported ? {} : { value_limit: valueLimit }),
     transaction(kind, operation, statements, access) {
       for (const [query, ...values] of statements) {
