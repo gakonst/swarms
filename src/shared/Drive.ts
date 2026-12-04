@@ -28,6 +28,7 @@ export type Peer = { at: number; done: number; id: number; item: number | null; 
 
 export type Item = {
   at: number
+  by?: string
   holder?: Holder
   id: number
   message: number | null
@@ -119,7 +120,7 @@ export function card(halt: Halt): string {
 export function reason(halt: Halt): string {
   switch (halt.why) {
     case 'limited':
-      return `Paused: the creator's ${planName(halt.plan)} plan hit its rate limit. It resumes by itself at ${new Date(halt.until).toISOString().slice(Limits.SharedDrive.clockFrom, Limits.SharedDrive.clockTo)} UTC${halt.from === 'backoff' ? ', a backoff since the provider named no reset' : ''}.`
+      return `Paused: the ${planName(halt.plan)} plan it runs on hit its limit. It tries again by itself at ${new Date(halt.until).toISOString().slice(Limits.SharedDrive.clockFrom, Limits.SharedDrive.clockTo)} UTC${halt.from === 'backoff' ? ', a backoff since the provider named no reset' : ''}.`
     case 'revoked':
       if (halt.plan === 'antigravity')
         return `Paused: this swarm runs only on its creator's Antigravity plan, and none is connected. It starts again on the plan within ${Limits.Drive.revokedReadMs / Limits.SharedDrive.minuteMs} minutes of [connecting it on ${ownAi}](${ownAi}), and never runs on credit.`

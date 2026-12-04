@@ -6,6 +6,7 @@ import * as Crew from '../shared/Crew.ts'
 import * as Drive from '../shared/Drive.ts'
 import { units } from '../shared/Memo.ts'
 import * as Mention from '../shared/Mention.ts'
+import * as Status from '../shared/Status.ts'
 import type * as Tree from '../shared/Tree.ts'
 import * as Limits from '../shared/Limits.ts'
 import * as Api from './api.ts'
@@ -157,7 +158,7 @@ type Row =
 
 type Entry = { at: number; said: Outbox.Shown } | { at: number; todo: Drive.Item }
 
-const todoWords: Record<Drive.ItemState, string> = { dead: 'Dead end', done: 'Done', flying: 'Working', held: 'Taken', open: 'Open' }
+const todoWords: Record<Drive.ItemState, string> = { dead: 'Dead end', done: 'Done', flying: 'Working', held: 'Taken', open: 'Next' }
 
 const peerWords: Record<Drive.PeerState, string> = { away: 'away', idle: 'idle', working: 'working' }
 
@@ -736,6 +737,10 @@ export const Room = memo(function Room(props: {
   const picked = picking ? messages.find((item) => item.id === picking.id) : undefined
 
   const steerable = !!mine && !archived && (props.steer !== false || asks)
+  const stood = Status.standing(props.swarm)
+  const resting = !archived && props.board === undefined && (stood.word === 'Stuck' || stood.word === 'Paused' || stood.word === 'Needs money')
+  const waiting = shownItems.filter((item) => item.source === 'human' && item.state === 'open').length
+  const aiLine = resting ? Status.told(props.swarm) + (waiting === 1 ? ' One message waits for it.' : waiting > 1 ? ' ' + waiting + ' messages wait for it.' : '') : null
   const stuck = halt?.why === 'stuck' && !archived ? Drive.plain(Drive.reason(halt)).replace(/^Stuck, here's why:\s*/, '') : undefined
   const toAi = ai ? (
     <div className="chat-to">
@@ -846,15 +851,17 @@ export const Room = memo(function Room(props: {
           if (row.kind === 'todo') {
             const lead = row.item.source === 'lead'
             const agented = row.item.source === 'agent'
+            const by = row.item.by
             const count = row.item.replies ?? 0
             return (
               <div className="msg msg-todo-row" data-first={row.first} data-last="true" data-lit={props.item === row.item.id || undefined} key={row.key}>
-                {!row.first ? <span className="avatar-gap" /> : lead ? (props.onLead ? <button aria-label="See every step the AI takes" className="avatar avatar-ai avatar-open" onClick={props.onLead} type="button">✦</button> : <span aria-hidden="true" className="avatar avatar-ai">✦</span>) : <Avatar address={agented ? 'agent' : 'backer'} handle={agented ? 'Agent' : 'Backer'} />}
+                {!row.first ? <span className="avatar-gap" /> : lead ? (props.onLead ? <button aria-label="See every step the AI takes" className="avatar avatar-ai avatar-open" onClick={props.onLead} type="button">✦</button> : <span aria-hidden="true" className="avatar avatar-ai">✦</span>) : by ? <Avatar address={by} handle={handleOf(by)} /> : <Avatar address={agented ? 'agent' : 'backer'} handle={agented ? 'Agent' : 'Backer'} />}
                 <div className="msg-col">
                   {row.first && (
                     <p className="msg-who">
-                      {lead && props.onLead ? <button className="msg-who-open" onClick={props.onLead} type="button"><b>AI</b></button> : <b>{lead ? 'AI' : agented ? 'Agent' : 'Backer'}</b>}
+                      {lead && props.onLead ? <button className="msg-who-open" onClick={props.onLead} type="button"><b>AI</b></button> : by ? <b style={{ color: tint(by) }}>{handleOf(by).startsWith('0x') ? Mention.short(by) : handleOf(by)}</b> : <b>{lead ? 'AI' : agented ? 'Agent' : 'Backer'}</b>}
                       {lead && <span>lead</span>}
+                      {by && <span className="msg-aimed">to the AI</span>}
                       <time dateTime={new Date(row.at).toISOString()}>{minute(row.at)}</time>
                     </p>
                   )}
@@ -863,7 +870,7 @@ export const Room = memo(function Room(props: {
                       <Inline text={row.item.title} />
                     </span>
                     <small className="msg-todo-tag">
-                      <b>{todoWords[row.item.state]}</b>
+                      <b>{row.item.source === 'human' && row.item.state === 'open' ? (resting ? 'Waiting for the AI' : 'Next for the AI') : todoWords[row.item.state]}</b>
                       {row.item.holder && ` · ${row.item.holder.name}`}
                       {row.item.why && ` · ${row.item.why}`}
                     </small>
@@ -988,6 +995,11 @@ export const Room = memo(function Room(props: {
           </p>
         )}
         {props.out}
+        {aiLine && (
+          <p className="room-ai" role="status">
+            <span aria-hidden="true">✦</span> {aiLine}
+          </p>
+        )}
         {!archived && spoken.line && door.at !== 'loading' && (
           <p className="door-say" data-door={door.at} role="status">
             <span>{spoken.line}</span>

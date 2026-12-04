@@ -1695,3 +1695,5 @@ html {
 .door-act[data-quiet] { min-height:32px; padding:0 4px; background:none; color:var(--fg); text-decoration:underline; text-underline-offset:3px; }
 @media (hover: hover) and (pointer: fine) { .door-act:hover { opacity:.85; } }
 .chat-foot .chat-compose .username { padding:0; border:0; background:none; }
+.room-ai { display:flex; gap:8px; margin:0 4px 8px; font-size:13.5px; line-height:1.45; color:var(--soft); }
+.room-ai > span { color:var(--muted); }
