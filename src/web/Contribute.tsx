@@ -15,11 +15,19 @@ import * as Wallet from './wallet.ts'
 
 const preferred: readonly Currency[] = ['mach', 'ousd', 'usdce', 'pathusd']
 
+const defaultBuys = 'Pays for machines, repos, and model calls when no plan is lent.'
+
 export { valid } from './amount.ts'
 
 export const dollars = Amount.dollars
 
-export type Target = { id: string; nickname?: string | undefined; node?: string | undefined; parent?: string | undefined; title?: string | undefined }
+export type Target = {
+  id: string
+  nickname?: string | undefined
+  node?: string | undefined
+  parent?: string | undefined
+  title?: string | undefined
+}
 
 export type Prefill = { amount: string; note: string; token: Currency | undefined }
 
@@ -47,7 +55,12 @@ export function choose(amount: string, balances: Partial<Record<Currency, bigint
 async function payment(config: Config, target: Target, amount: bigint, note: string, token: Currency) {
   if (!config.credit) throw new Error('Paying is not available right now.')
   const { memo } = await import('../shared/Credit.ts')
-  return { amount, memo: memo(config.credit.owner, target.id, target.node ? `n:${target.node}` : note), to: config.credit.recipient, token }
+  return {
+    amount,
+    memo: memo(config.credit.owner, target.id, target.node ? `n:${target.node}` : note),
+    to: config.credit.recipient,
+    token,
+  }
 }
 
 function prime(config: Config, target: Target, amount: bigint, note: string, token: Currency) {
@@ -108,7 +121,11 @@ export type Run = {
 
 export async function pay(run: Run) {
   const config = run.config
-  const start = { creates: run.creates, signed: !!Wallet.snapshot().session, type: 'start' } as const
+  const start = {
+    creates: run.creates,
+    signed: !!Wallet.snapshot().session,
+    type: 'start',
+  } as const
   if (!config || !Pay.can(run.slot, start)) return
   Pay.move(run.slot, start)
   try {
@@ -135,13 +152,13 @@ export async function pay(run: Run) {
   }
 }
 
-function Backed(props: { chip?: ReactNode; onDone: () => void; title: string }) {
+function Backed(props: { buys: string; chip?: ReactNode; onDone: () => void; title: string }) {
   return (
     <div className="backed" role="status">
       <h3>{props.title}</h3>
       {props.chip}
-      <p className="fuel-buys">{Back.buys}</p>
-      <button className="btn btn-high fuel-go" onClick={props.onDone} type="button">
+      <p className="fuel-buys">{props.buys}</p>
+      <button autoFocus className="btn btn-high fuel-go" onClick={props.onDone} type="button">
         Done
       </button>
     </div>
@@ -197,11 +214,14 @@ export function Fuel(props: {
     Wallet.warm(props.config)
     void import('../shared/Credit.ts')
   }, [props.config])
+  const minimum = Amount.floor(props.least)
   const token = picked ?? choose(amount, wallet.balances)
-  const ok = Amount.valid(amount, Amount.floor(props.least))
+  const ok = Amount.valid(amount, minimum)
   const signed = !!wallet.session
   const held = wallet.balances[token]
   const low = signed && ok && held !== undefined && held < units(amount)
+  const told = act.at === 'failed' ? explain(act.error) : undefined
+  const buys = props.buys ?? defaultBuys
   const seen = Back.screen({
     act,
     adding: funding.at === 'adding',
@@ -211,7 +231,7 @@ export function Fuel(props: {
     ok,
     ready: !!props.config && !props.locked,
     signed,
-    told: act.at === 'failed' ? explain(act.error) : undefined,
+    told,
     verb: props.first ? 'Start' : (props.verb ?? 'Back'),
     wants: props.wants,
   })
@@ -230,6 +250,7 @@ export function Fuel(props: {
   if (act.at === 'counted' && seen.note)
     return (
       <Backed
+        buys={buys}
         chip={props.chip}
         onDone={() => {
           Pay.forget(props.slot)
@@ -276,10 +297,14 @@ export function Fuel(props: {
 
   return (
     <div className="fuel" data-at={seen.at} data-size={props.compact ? 'compact' : undefined}>
-      <AmountPick disabled={!seen.edits} onChange={setAmount} value={amount} />
-      <p className="fuel-buys">{props.buys ?? Back.buys}</p>
+      <AmountPick disabled={!seen.edits} least={Number(minimum)} onChange={setAmount} value={amount} />
+      <p className="fuel-buys">{buys}</p>
       {props.extra}
-      {seen.note && <Alert title={seen.note.title} tone={seen.note.tone} />}
+      {seen.note && (
+        <Alert title={seen.note.title} tone={seen.note.tone}>
+          {act.at === 'failed' && told?.detail && told.detail !== seen.note.title ? told.detail : undefined}
+        </Alert>
+      )}
       {seen.button.do === 'receipt' && owed && props.config ? (
         <a className="btn btn-high fuel-go" href={props.config.explorer + '/tx/' + owed.hash} rel="noreferrer" target="_blank">
           {seen.button.label} ↗

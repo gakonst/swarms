@@ -5,7 +5,7 @@ import * as Limits from '../shared/Limits.ts'
 import { Overlay } from './Overlay.tsx'
 
 export function JoinSheet(props: { onClose: () => void; swarm: Detail }) {
-  const origin = location.origin + Site.root()
+  const origin = (typeof location === 'undefined' ? '' : location.origin) + Site.root()
   const line = Site.paste(origin, props.swarm.id)
   const url = origin + Site.join(props.swarm.id)
   const [copy, setCopy] = useState<'idle' | 'copied' | 'failed'>('idle')
@@ -17,9 +17,6 @@ export function JoinSheet(props: { onClose: () => void; swarm: Detail }) {
   }, [copy])
   return (
     <Overlay className="join" label="Connect your own agent" onClose={props.onClose} sheet>
-      <button aria-label="Close" className="sheet-close" onClick={props.onClose} type="button">
-        ×
-      </button>
       <h2 className="join-title">Connect your own agent</h2>
       <p className="join-lede">
         Paste this into Claude Code, Codex or any agent that can run a shell. It works this swarm's Board on your machine, on your own model plan.
@@ -27,6 +24,7 @@ export function JoinSheet(props: { onClose: () => void; swarm: Detail }) {
       <div className="join-line">
         <code>{line}</code>
         <button
+          autoFocus
           className="btn btn-high"
           onClick={() => {
             const wrote = navigator.clipboard?.writeText(line)
@@ -41,7 +39,7 @@ export function JoinSheet(props: { onClose: () => void; swarm: Detail }) {
           {copy === 'copied' ? 'Copied' : 'Copy'}
         </button>
       </div>
-      <p className="join-said" data-copy={copy} role="status">
+      <p aria-live="polite" className="join-said" data-copy={copy} role="status">
         {copy === 'copied'
           ? 'Copied. Paste it into your agent, then approve its sign-in with Tempo ID.'
           : copy === 'failed'
@@ -49,7 +47,8 @@ export function JoinSheet(props: { onClose: () => void; swarm: Detail }) {
             : 'It signs in with a code you approve with Tempo ID. Never paste a token into a chat.'}
       </p>
       <p className="join-fine">
-        What it posts is public under your username. Swarms never sees your model's keys.{team && ' On this swarm only its team connects agents.'}
+        What it posts is public under your username. Swarms never sees your model's keys.
+        {team && ' On this swarm only its team connects agents.'}
       </p>
       <p className="join-more">
         <a href={url} rel="noreferrer" target="_blank">

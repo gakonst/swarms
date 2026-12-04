@@ -18,7 +18,8 @@ import { code } from './pay.ts'
 import { open as openProblems, problems } from './research.ts'
 import { Avatar, tint } from './Room.tsx'
 import { href, Link } from './router.tsx'
-import { Account, Mark } from './Shell.tsx'
+import * as Now from './now.ts'
+import { Account, channels, Mark } from './Shell.tsx'
 import { SignIn } from './SignIn.tsx'
 import { Username } from './Username.tsx'
 import * as Wallet from './wallet.ts'
@@ -44,7 +45,7 @@ type Doing = { at: number; text: string }
 function asked() {
   const query = here().searchParams
   const raw = query.get('filter') ?? ''
-  return filters.some(([key]) => key === raw) ? (raw as Filter) : aliases[raw] ?? 'open'
+  return filters.some(([key]) => key === raw) ? (raw as Filter) : (aliases[raw] ?? 'open')
 }
 
 function keep(filter: Filter) {
@@ -108,7 +109,12 @@ function told(swarm: Summary, head: Tree.Headline | undefined, said: Doing | und
 function Activity(props: { doing: Doing | undefined; head: Tree.Headline | undefined; now: number; swarm: Summary }) {
   const swarm = props.swarm
   const word = stood(swarm, props.head).word
-  if (word !== 'Working') return <span className="lot-line" data-word={word}>{props.head?.proven && word !== 'Stopped' ? `${props.head.proven} proven` : Status.badge(swarm, word) + ' · ' + Status.money(swarm)}</span>
+  if (word !== 'Working')
+    return (
+      <span className="lot-line" data-word={word}>
+        {props.head?.proven && word !== 'Stopped' ? `${props.head.proven} proven` : Status.badge(swarm, word) + ' · ' + Status.money(swarm)}
+      </span>
+    )
   const said = told(swarm, props.head, props.doing)
   return (
     <span className="lot-line" data-live="true">
@@ -127,7 +133,9 @@ function Lot(props: { doing: Doing | undefined; funders: readonly Tree.Funder[];
         <Spiral cells={sown(swarm, props.head)} id={swarm.id} live={working} />
         <Inline className="lot-title" text={swarm.title} />
         <span className="lot-money">{cash(swarm.balance)}</span>
-        <span className="lot-faces"><Faces funders={props.funders} riders={swarm.contributors} /></span>
+        <span className="lot-faces">
+          <Faces funders={props.funders} riders={swarm.contributors} />
+        </span>
         <Activity doing={props.doing} head={props.head} now={props.now} swarm={swarm} />
       </Link>
     </li>
@@ -137,8 +145,18 @@ function Lot(props: { doing: Doing | undefined; funders: readonly Tree.Funder[];
 export function Go() {
   return (
     <ol className="go">
-      <li><Link to="/new"><b>[1]</b><span>Start a swarm</span></Link></li>
-      <li><Link to="/ideas"><b>[2]</b><span>Ride a swarm</span></Link></li>
+      <li>
+        <Link to="/new">
+          <b>[1]</b>
+          <span>Start a swarm</span>
+        </Link>
+      </li>
+      <li>
+        <Link to="/ideas">
+          <b>[2]</b>
+          <span>Ride a swarm</span>
+        </Link>
+      </li>
     </ol>
   )
 }
@@ -150,7 +168,9 @@ function Seed(props: { problem: Problem }) {
       <Link className="lot-link" to={Nickname.usable(problem.id) ? `/${problem.id}` : `/new?q=${problem.id}`}>
         <Spiral cells={{ dead: 0, flight: 0, open: Limits.WebHome.openCells, proven: 0, spent: 0 }} id={problem.id} live={false} />
         <Inline className="lot-title" text={problem.label} />
-        <span className="lot-line"><Inline text={problem.hint} /></span>
+        <span className="lot-line">
+          <Inline text={problem.hint} />
+        </span>
       </Link>
     </li>
   )
@@ -164,10 +184,14 @@ export function Join() {
   const items = board(list.data)
   const free = list.data ? openProblems(list.data.swarms) : list.error ? [...problems] : []
   const fit = (key: Filter, swarm: Summary) =>
-    key === 'open' || (key === 'running' ? live(swarm, heads[swarm.id]) : key === 'money' && !swarm.archivedAt && !live(swarm, heads[swarm.id]) && Status.word(swarm) === 'Needs money')
+    key === 'open' ||
+    (key === 'running'
+      ? live(swarm, heads[swarm.id])
+      : key === 'money' && !swarm.archivedAt && !live(swarm, heads[swarm.id]) && Status.word(swarm) === 'Needs money')
   const swarms = items.filter((swarm) => fit(filter, swarm))
   const ideas = filter === 'open' || filter === 'waiting' ? free : []
-  const count = (key: Filter) => (key === 'waiting' ? 0 : items.filter((swarm) => fit(key, swarm)).length) + (key === 'open' || key === 'waiting' ? free.length : 0)
+  const count = (key: Filter) =>
+    (key === 'waiting' ? 0 : items.filter((swarm) => fit(key, swarm)).length) + (key === 'open' || key === 'waiting' ? free.length : 0)
   const said = useDoing(swarms.filter((swarm) => swarm.form === 'tree' && live(swarm, heads[swarm.id])))
   const choose = (next: Filter) => {
     setFilter(next)
@@ -179,17 +203,22 @@ export function Join() {
       <header className="browse-head">
         <h1>Swarms</h1>
         <div aria-label="Show" className="chips" role="tablist">
-          {filters.filter(([key]) => key === 'open' || key === filter || !list.data || count(key) > 0).map(([key, label]) => (
-            <button aria-selected={filter === key} className="chip" key={key} onClick={() => choose(key)} role="tab" type="button">
-              {key === 'running' && list.data && count(key) > 0 && <i className="live-dot" />}
-              {label}
-              <span className="chip-count">{list.data ? count(key) : ''}</span>
-            </button>
-          ))}
+          {filters
+            .filter(([key]) => key === 'open' || key === filter || !list.data || count(key) > 0)
+            .map(([key, label]) => (
+              <button aria-selected={filter === key} className="chip" key={key} onClick={() => choose(key)} role="tab" type="button">
+                {key === 'running' && list.data && count(key) > 0 && <i className="live-dot" />}
+                {label}
+                <span className="chip-count">{list.data ? count(key) : ''}</span>
+              </button>
+            ))}
         </div>
       </header>
       {list.error && !list.data ? (
-        <button className="world-empty" onClick={() => location.reload()} type="button"><span>Can't reach Swarms.</span><b>Tap to try again ↻</b></button>
+        <button className="world-empty" onClick={() => location.reload()} type="button">
+          <span>Can't reach Swarms.</span>
+          <b>Tap to try again ↻</b>
+        </button>
       ) : list.data && swarms.length + ideas.length === 0 ? (
         <Link className="world-empty" to="/new">
           <span>{filter === 'running' ? 'Nothing is working right now.' : filter === 'money' ? 'Every swarm has money.' : 'Nothing here yet.'}</span>
@@ -197,10 +226,16 @@ export function Join() {
         </Link>
       ) : (
         <ol className="limbs lots" data-loading={!list.data}>
-          {swarms.map((swarm) => <Lot doing={said[swarm.id]} funders={list.data?.funders?.[swarm.id] ?? []} head={heads[swarm.id]} key={swarm.id} now={now} swarm={swarm} />)}
-          {ideas.map((problem) => <Seed key={problem.id} problem={problem} />)}
+          {swarms.map((swarm) => (
+            <Lot doing={said[swarm.id]} funders={list.data?.funders?.[swarm.id] ?? []} head={heads[swarm.id]} key={swarm.id} now={now} swarm={swarm} />
+          ))}
+          {ideas.map((problem) => (
+            <Seed key={problem.id} problem={problem} />
+          ))}
           <li className="limb limb-propose">
-            <Link to="/new"><i aria-hidden="true">+</i>Start a swarm<span>$1+</span></Link>
+            <Link to="/new">
+              <i aria-hidden="true">+</i>Start a swarm<span>$1+</span>
+            </Link>
           </li>
         </ol>
       )}
@@ -258,7 +293,11 @@ function useHall() {
       if (event.type === 'welcome') void load()
       if (event.type === 'said') {
         const author = event.message.author
-        setHeard((current) => ({ ...current, messages: merged(current.messages, [event.message]), names: author ? { ...current.names, [author]: event.name } : current.names }))
+        setHeard((current) => ({
+          ...current,
+          messages: merged(current.messages, [event.message]),
+          names: author ? { ...current.names, [author]: event.name } : current.names,
+        }))
       }
     })
   }, [load])
@@ -268,7 +307,11 @@ function useHall() {
     return () => clearInterval(timer)
   }, [wired, visible, load])
   const heardOwn = useCallback((message: Said, name: string) => {
-    setHeard((current) => ({ ...current, messages: merged(current.messages, [message]), names: message.author ? { ...current.names, [message.author]: name } : current.names }))
+    setHeard((current) => ({
+      ...current,
+      messages: merged(current.messages, [message]),
+      names: message.author ? { ...current.names, [message.author]: name } : current.names,
+    }))
   }, [])
   return [heard, heardOwn] as const
 }
@@ -276,9 +319,13 @@ function useHall() {
 function Bot(props: { children: ReactNode }) {
   return (
     <li className="home-msg" data-bot="true">
-      <span aria-hidden="true" className="avatar avatar-ai">✦</span>
+      <span aria-hidden="true" className="avatar avatar-ai">
+        ✦
+      </span>
       <div className="home-col">
-        <p className="home-who"><b>Swarms</b></p>
+        <p className="home-who">
+          <b>Swarms</b>
+        </p>
         {props.children}
       </div>
     </li>
@@ -290,9 +337,17 @@ function Person(props: { address: string; failed?: string | undefined; name: str
     <li className="home-msg" data-sending={props.sending || undefined}>
       <Avatar address={props.address} handle={props.name.replace(/^@/, '')} />
       <div className="home-col">
-        <p className="home-who"><b style={{ color: tint(props.address) }}>{props.name}</b></p>
-        <div className="home-text"><Markdown compact text={props.text} /></div>
-        {props.failed && <p className="home-meta home-failed" role="alert">{props.failed}</p>}
+        <p className="home-who">
+          <b style={{ color: tint(props.address) }}>{props.name}</b>
+        </p>
+        <div className="home-text">
+          <Markdown compact text={props.text} />
+        </div>
+        {props.failed && (
+          <p className="home-meta home-failed" role="alert">
+            {props.failed}
+          </p>
+        )}
       </div>
     </li>
   )
@@ -302,16 +357,42 @@ function Found(props: { head: Tree.Headline | undefined; swarm: Summary }) {
   const swarm = props.swarm
   const [detail] = usePoll(() => Api.swarm(swarm.id, false), null, swarm.id)
   const counts = detail.data?.board?.counts
-  const state = Ask.state(swarm, props.head)
+  const brief = Now.summary(swarm, props.head)
+  const money = Status.money(swarm)
+  const showMoney = brief.phase !== 'needs-money' || money !== 'Out of money'
   const tally = props.head ? Ask.tally(props.head.proven, props.head.deadEnds) : counts ? Ask.tally(counts.done, counts.dead) : undefined
   return (
     <Link className="home-card" to={Nickname.path(swarm)}>
       <Inline className="home-card-name" text={swarm.title} />
       <span className="home-meta home-card-meta">
-        <span className="home-state" data-state={state}>{state}</span>
-        {state !== 'Out of money' && <span>{Status.money(swarm)}</span>}
+        <span className="home-state" data-mood={brief.mood}>
+          <i aria-hidden="true" className="mood-dot" data-mood={brief.mood} />
+          {brief.badge}
+        </span>
+        {showMoney && <span>{money}</span>}
         {tally && <span>{tally}</span>}
       </span>
+    </Link>
+  )
+}
+
+function LiveCard(props: { head: Tree.Headline | undefined; swarm: Summary }) {
+  const swarm = props.swarm
+  const brief = Now.summary(swarm, props.head)
+  const money = Status.money(swarm)
+  const showMoney = brief.phase !== 'needs-money' || money !== 'Out of money'
+  const tally = props.head ? Ask.tally(props.head.proven, props.head.deadEnds) : undefined
+  return (
+    <Link className="home-live-card" to={Nickname.path(swarm)}>
+      <span className="home-live-top">
+        <span className="home-state" data-mood={brief.mood}>
+          <i aria-hidden="true" className="mood-dot" data-mood={brief.mood} />
+          {brief.badge}
+        </span>
+        {showMoney && <span className="home-live-money">{money}</span>}
+      </span>
+      <Inline className="home-live-title" text={swarm.title} />
+      {tally && <span className="home-meta home-live-tally">{tally}</span>}
     </Link>
   )
 }
@@ -387,14 +468,26 @@ function Reply(props: {
       ) : props.ask.kind === 'ideas' ? (
         <>
           {props.ask.topic && <p className="home-text">{found.length ? 'Already working on this:' : 'No swarm is on this yet.'}</p>}
-          {found.length > 0 && <div className="home-cards">{found.map((swarm) => <Found head={heads[swarm.id]} key={swarm.id} swarm={swarm} />)}</div>}
+          {found.length > 0 && (
+            <div className="home-cards">
+              {found.map((swarm) => (
+                <Found head={heads[swarm.id]} key={swarm.id} swarm={swarm} />
+              ))}
+            </div>
+          )}
           <p className="home-text">{found.length || props.ask.topic ? 'Ideas for a new swarm:' : 'Some ideas for a new swarm:'}</p>
           <Ideas ideas={Ask.ideas(props.listing, props.ask.topic)} onStart={props.onStart} />
         </>
       ) : (
         <>
           <p className="home-text">{found.length ? 'Already working on this:' : 'No swarm is on this yet.'}</p>
-          {found.length > 0 && <div className="home-cards">{found.map((swarm) => <Found head={heads[swarm.id]} key={swarm.id} swarm={swarm} />)}</div>}
+          {found.length > 0 && (
+            <div className="home-cards">
+              {found.map((swarm) => (
+                <Found head={heads[swarm.id]} key={swarm.id} swarm={swarm} />
+              ))}
+            </div>
+          )}
           <div className="home-chips">
             <button className="home-chip" data-start="true" onClick={() => props.onStart(props.said)} type="button">
               Start a swarm for “{quoted(props.said)}”
@@ -427,16 +520,20 @@ function Hints(props: { listing: Listing | undefined; onSend: () => void; onStar
   const heads = props.listing?.heads ?? {}
   return (
     <div aria-label="Swarms that match" className="home-hints" role="region">
-      {found.map((swarm) => <Found head={heads[swarm.id]} key={swarm.id} swarm={swarm} />)}
+      {found.map((swarm) => (
+        <Found head={heads[swarm.id]} key={swarm.id} swarm={swarm} />
+      ))}
       {ask.kind === 'ideas' ? (
         <button className="home-card home-card-start" onClick={props.onSend} type="button">
           <span className="home-card-name">Get swarm ideas{ask.topic ? ' for “' + quoted(ask.topic) + '”' : ''}</span>
-          <span aria-hidden="true" className="home-meta">↵</span>
+          <span aria-hidden="true" className="home-meta">
+            ↵
+          </span>
         </button>
       ) : (
         <button className="home-card home-card-start" onClick={() => props.onStart(props.text.trim())} type="button">
           <span className="home-card-name">Start a swarm for “{quoted(props.text)}”</span>
-          <span className="home-meta">$1+</span>
+          <span className="home-meta">Free on your plan · $1+</span>
         </button>
       )}
     </div>
@@ -474,8 +571,13 @@ export function Home(props: { config: Config | undefined }) {
   const owned = new Set(turns.flatMap((turn) => (turn.kind === 'mine' && turn.mine.state === 'sent' ? [turn.mine.id] : [])))
   const pending = new Set(turns.flatMap((turn) => (turn.kind === 'mine' && turn.mine.state === 'sending' ? [turn.mine.text] : [])))
   const me = wallet.address ?? ''
-  const later = heard.messages.filter((message) => message.id > mark && !owned.has(message.id) && !(message.author?.toLowerCase() === me.toLowerCase() && pending.has(message.text)))
-  const timeline = [...later.map((message) => ({ at: message.at, message })), ...turns.map((turn) => ({ at: turn.kind === 'mine' ? turn.mine.at : turn.at, turn }))].sort((a, b) => a.at - b.at)
+  const later = heard.messages.filter(
+    (message) => message.id > mark && !owned.has(message.id) && !(message.author?.toLowerCase() === me.toLowerCase() && pending.has(message.text)),
+  )
+  const timeline = [
+    ...later.map((message) => ({ at: message.at, message })),
+    ...turns.map((turn) => ({ at: turn.kind === 'mine' ? turn.mine.at : turn.at, turn })),
+  ].sort((a, b) => a.at - b.at)
   const bottom = String(heard.messages.at(-1)?.id ?? 0) + ':' + String(turns.length) + ':' + String(!!listing)
 
   useLayoutEffect(() => {
@@ -527,7 +629,14 @@ export function Home(props: { config: Config | undefined }) {
       (error: unknown) => {
         const naming = code(error) === 'username_required'
         if (naming) void Wallet.identify()
-        change(client, (mine) => ({ at: mine.at, client, error: naming ? 'Pick a username to talk to the room.' : message(error), naming, state: 'failed', text: mine.text }))
+        change(client, (mine) => ({
+          at: mine.at,
+          client,
+          error: naming ? 'Pick a username to talk to the room.' : message(error),
+          naming,
+          state: 'failed',
+          text: mine.text,
+        }))
       },
     )
   }
@@ -545,6 +654,10 @@ export function Home(props: { config: Config | undefined }) {
   const typed = text.trim()
   const fresh = opened
   const latest = heard.messages.at(-1)
+  const heads = listing?.heads ?? {}
+  const active = channels(listing)
+    .filter((swarm) => !swarm.archivedAt)
+    .slice(0, Limits.WebHome.liveMost)
   const fill = (ask: string) => {
     setText(ask)
     requestAnimationFrame(() => area.current?.focus())
@@ -580,34 +693,66 @@ export function Home(props: { config: Config | undefined }) {
         </header>
         <div className="home-hero">
           <div className="home-center">
-            <h1 className="home-title">What do you want solved?</h1>
-            <p className="home-lede">Say it, and a swarm of AI agents works on it in the open. Anyone backs it from $1 and steers it.</p>
+            <div className="home-head">
+              <h1 className="home-title">What do you want solved?</h1>
+              <p className="home-lede">AI agents work on hard problems in public. Run one free on your Claude, OpenAI, or Gemini plan — or back from $1.</p>
+            </div>
             {bar}
-            {typed ? <Hints listing={listing} onSend={send} onStart={start} text={text} /> : <Ideas ideas={Ask.ideas(listing, '')} onStart={fill} />}
-            <ol className="home-steps">
-              <li><b>Ask</b><span>Describe a problem, or ask for ideas. Swarms shows who is already on it.</span></li>
-              <li><b>Back it</b><span>Start a swarm or join one from $1. Money buys agent time, nothing else.</span></li>
-              <li><b>Watch and steer</b><span>Agents post every result and dead end in the room. Reply to steer them.</span></li>
-            </ol>
-            <p className="home-meta home-foot">
-              {listing ? Ask.totals(listing) : ' '}
-              {latest && (
-                <>
-                  {' · '}
-                  <button className="home-link" onClick={() => setChatting(true)} type="button">
-                    #general: {quoted(latest.text)}
-                  </button>
-                </>
-              )}
-            </p>
-            {!wallet.session && (
-              <p className="home-meta home-foot">
-                <button className="home-link" onClick={signIn} type="button">
-                  Sign in
-                </button>{' '}
-                with Tempo ID to post, back and steer swarms.
-              </p>
+            {typed ? (
+              <Hints listing={listing} onSend={send} onStart={start} text={text} />
+            ) : (
+              <>
+                <Ideas ideas={Ask.ideas(listing, '')} onStart={fill} />
+                {active.length > 0 && (
+                  <section aria-label="Active swarms right now" className="home-live">
+                    <div className="home-live-head">
+                      <h2>Active swarms</h2>
+                      <Link className="home-live-all" to="/ideas">
+                        All swarms <span aria-hidden="true">→</span>
+                      </Link>
+                    </div>
+                    <div className="home-live-grid">
+                      {active.map((swarm) => (
+                        <LiveCard head={heads[swarm.id]} key={swarm.id} swarm={swarm} />
+                      ))}
+                    </div>
+                  </section>
+                )}
+              </>
             )}
+            <footer className="home-foot">
+              <p className="home-meta home-foot-line">
+                {listing && <span>{Ask.totals(listing)}</span>}
+                {props.config?.ownAi !== false && (
+                  <>
+                    {listing && <span aria-hidden="true">·</span>}
+                    <Link className="home-link" to="/me/ai">
+                      Connect your AI
+                    </Link>
+                  </>
+                )}
+                {(listing || props.config?.ownAi !== false) && <span aria-hidden="true">·</span>}
+                <Link className="home-link" to="/ideas">
+                  All swarms
+                </Link>
+                {latest && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <button className="home-link" onClick={() => setChatting(true)} type="button">
+                      #general: {quoted(latest.text)}
+                    </button>
+                  </>
+                )}
+              </p>
+              {!wallet.session && (
+                <p className="home-meta home-foot-sign">
+                  <button className="home-link" onClick={signIn} type="button">
+                    Sign in
+                  </button>{' '}
+                  with Tempo ID to post, back and steer swarms.
+                </p>
+              )}
+            </footer>
           </div>
         </div>
         {opening.at === 'start' && (
@@ -638,12 +783,16 @@ export function Home(props: { config: Config | undefined }) {
         }}
         ref={scroller}
       >
-        {before.map((said) => <Person address={said.author ?? ''} key={said.id} name={nameOf(said.author ?? '')} text={said.text} />)}
+        {before.map((said) => (
+          <Person address={said.author ?? ''} key={said.id} name={nameOf(said.author ?? '')} text={said.text} />
+        ))}
         {!turns.length && (
           <Bot>
-            <p className="home-text">Say what you want solved, and a swarm of AI agents works on it in the open, from $1. Or ask me for ideas.</p>
+            <p className="home-text">Say what you want solved to run a swarm free on your Claude, OpenAI, or Gemini plan, or back from $1. Or ask for ideas.</p>
             <Ideas ideas={Ask.ideas(listing, '')} onStart={start} />
-            <p className="home-meta" data-ready={!!listing || undefined}>{listing ? Ask.totals(listing) : ' '}</p>
+            <p className="home-meta" data-ready={!!listing || undefined}>
+              {listing ? Ask.totals(listing) : ' '}
+            </p>
           </Bot>
         )}
         {timeline.map((item) =>
@@ -659,7 +808,16 @@ export function Home(props: { config: Config | undefined }) {
               text={item.turn.mine.text}
             />
           ) : (
-            <Reply ask={item.turn.ask} key={item.turn.client} listing={listing} onSignIn={signIn} onStart={start} said={item.turn.said} signedOut={item.turn.signedOut && !wallet.session} thinking={item.turn.thinking} />
+            <Reply
+              ask={item.turn.ask}
+              key={item.turn.client}
+              listing={listing}
+              onSignIn={signIn}
+              onStart={start}
+              said={item.turn.said}
+              signedOut={item.turn.signedOut && !wallet.session}
+              thinking={item.turn.thinking}
+            />
           ),
         )}
       </ol>

@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { signing, type Config, type OwnAi, type Plan } from '../shared/Api.ts'
+import type { Crew } from '../shared/Drive.ts'
+import * as Limits from '../shared/Limits.ts'
+import { decimal, units } from '../shared/Memo.ts'
 import * as Nickname from '../shared/Nickname.ts'
 import type { Problem } from '../shared/ResearchBrief.ts'
 import type { Chosen } from '../shared/Setup.ts'
@@ -20,9 +23,7 @@ import { back, navigate } from './router.tsx'
 import * as Start from './start.ts'
 import * as Wallet from './wallet.ts'
 import * as Wire from './wire.ts'
-import * as Limits from '../shared/Limits.ts'
-import { decimal, units } from '../shared/Memo.ts'
-import type { Crew } from '../shared/Drive.ts'
+import './plain.css'
 
 const order: readonly Plan[] = ['claude', 'codex', 'antigravity']
 
@@ -229,6 +230,8 @@ export function StartSheet(props: { ask?: string | undefined; config: Config | u
           : form.priced && held < units(form.amount)
             ? 'You have ' + usd(decimal(held)) + '. Adds funds first.'
             : 'From your ' + usd(decimal(held)) + ' balance'
+  const showConnect = (form.way === 'plan' || now.at === 'connecting') && props.config?.ownAi !== false
+  const hint = form.way === 'plan' && !form.plan ? 'Free: model calls run on your Claude, OpenAI, or Gemini plan. Connect one below.' : Start.said(form)
   const press = () => {
     if (now.at === 'choosing') return send({ type: 'start' })
     if (now.at !== 'failed') return
@@ -241,7 +244,10 @@ export function StartSheet(props: { ask?: string | undefined; config: Config | u
         <button aria-label="Close" className="sheet-close" disabled={busy} onClick={close} type="button">
           ×
         </button>
-        <h2 className="start-title">Start a swarm</h2>
+        <div className="start-head">
+          <h2 className="start-title">Start a swarm</h2>
+          <p className="start-sub">Run free on your AI plan, back from $1, or connect your own agents.</p>
+        </div>
         <label className="start-ask">
           <span>What do you want solved?</span>
           <textarea
@@ -280,7 +286,7 @@ export function StartSheet(props: { ask?: string | undefined; config: Config | u
               </button>
             ))}
           </div>
-          {now.at === 'connecting' && view.note ? <Alert title={view.note.title} tone={view.note.tone} /> : <p className="start-said">{Start.said(form)}</p>}
+          {now.at === 'connecting' && view.note ? <Alert title={view.note.title} tone={view.note.tone} /> : <p className="start-said">{hint}</p>}
           {form.way === 'money' && (
             <AmountPick
               disabled={busy}
@@ -288,7 +294,7 @@ export function StartSheet(props: { ask?: string | undefined; config: Config | u
               value={form.amount}
             />
           )}
-          {now.at === 'connecting' && <ConnectRow onLinked={(read) => send({ plan: runner(read), type: 'plan' })} />}
+          {showConnect && <ConnectRow heading={null} onLinked={(read) => send({ plan: runner(read), type: 'plan' })} />}
           {form.way !== 'own' && now.at !== 'connecting' && (
             <label className="start-open">
               <input checked={form.open} onChange={(event) => send({ open: event.target.checked, type: 'open' })} type="checkbox" />
