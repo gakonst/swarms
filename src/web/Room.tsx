@@ -6,7 +6,6 @@ import * as Crew from '../shared/Crew.ts'
 import * as Drive from '../shared/Drive.ts'
 import { units } from '../shared/Memo.ts'
 import * as Mention from '../shared/Mention.ts'
-import * as Status from '../shared/Status.ts'
 import type * as Tree from '../shared/Tree.ts'
 import * as Limits from '../shared/Limits.ts'
 import * as Api from './api.ts'
@@ -14,7 +13,9 @@ import { SignIn } from './SignIn.tsx'
 import { seeded } from './boot.ts'
 import * as Local from './local.ts'
 import * as Feed from './feed.ts'
+import * as Now from './now.ts'
 import * as Outbox from './outbox.ts'
+import * as Stream from './stream.ts'
 import { code } from './pay.ts'
 import { ago, day, minute, spent } from './format.ts'
 import { message as reason, useNow, useVisible, useWallet } from './hooks.ts'
@@ -28,7 +29,6 @@ import { Username } from './Username.tsx'
 import * as Wallet from './wallet.ts'
 import * as Wire from './wire.ts'
 import { Capped } from './capped.ts'
-
 
 const seatSteer = '1'
 
@@ -61,7 +61,11 @@ function idle(element: Element | null) {
 
 function say(draft: Outbox.Draft) {
   const swarm = draft.place.split(':')[1] ?? ''
-  return Api.say(swarm, { text: draft.text.trim(), ...(draft.topic !== undefined ? { topic: draft.topic } : draft.parent !== undefined ? { parent: draft.parent } : {}), ...(draft.steer ? { steer: draft.steer.amount } : {}) }).then(
+  return Api.say(swarm, {
+    text: draft.text.trim(),
+    ...(draft.topic !== undefined ? { topic: draft.topic } : draft.parent !== undefined ? { parent: draft.parent } : {}),
+    ...(draft.steer ? { steer: draft.steer.amount } : {}),
+  }).then(
     (posted) => posted.message,
     (error: unknown) => {
       if (code(error) === 'username_required') void Wallet.identify()
@@ -82,8 +86,12 @@ export function Unsent(props: { client: string; error: string | undefined }) {
   return (
     <p className="msg-unsent" role="alert">
       <span>Not sent{props.error ? `: ${props.error}` : '.'}</span>
-      <button onClick={() => Outbox.retry(props.client)} type="button">Retry</button>
-      <button onClick={() => Outbox.forget(props.client)} type="button">Discard</button>
+      <button onClick={() => Outbox.retry(props.client)} type="button">
+        Retry
+      </button>
+      <button onClick={() => Outbox.forget(props.client)} type="button">
+        Discard
+      </button>
     </p>
   )
 }
@@ -166,7 +174,9 @@ const agentWords: Record<Crew.State, string> = { done: 'done', failed: 'failed',
 
 function rows(messages: readonly Outbox.Shown[], now: number, todos: readonly Drive.Item[] = [], hidden: (item: Said) => boolean = () => false): Row[] {
   const shown = messages.filter((item) => !hidden(item) && (item.author || item.artifact || item.text.startsWith('Update: ') || backing(item.text)))
-  const entries: Entry[] = [...shown.map((said) => ({ at: said.at, said })), ...todos.map((todo) => ({ at: todo.at, todo }))].sort((a, b) => a.at - b.at || ('todo' in a && 'todo' in b ? a.todo.id - b.todo.id : 0))
+  const entries: Entry[] = [...shown.map((said) => ({ at: said.at, said })), ...todos.map((todo) => ({ at: todo.at, todo }))].sort(
+    (a, b) => a.at - b.at || ('todo' in a && 'todo' in b ? a.todo.id - b.todo.id : 0),
+  )
   const out: Row[] = []
   let label = ''
   entries.forEach((entry, index) => {
@@ -183,20 +193,38 @@ function rows(messages: readonly Outbox.Shown[], now: number, todos: readonly Dr
     }
     const item = entry.said
     if (item.artifact || !item.author) {
-      if (item.artifact) out.push({ artifact: item.artifact, at: item.at, count: 1, item, key: Outbox.key(item), kind: 'ai', text: item.text.replace(/^New artifact: /, '') })
+      if (item.artifact)
+        out.push({ artifact: item.artifact, at: item.at, count: 1, item, key: Outbox.key(item), kind: 'ai', text: item.text.replace(/^New artifact: /, '') })
       else if (item.text.startsWith('Update: ')) {
         const text = item.text.slice(Limits.WebRoom.updatePrefixChars)
         const before = out.at(-1)
-        if (before && before.kind === 'idle' && Chatter.gist(before.text) === Chatter.gist(text)) out[out.length - 1] = { ...before, at: item.at, count: before.count + 1, text }
-        else if (before && before.kind === 'ai' && !before.artifact && !before.item.reactions && !before.item.replies && !item.reactions && !item.replies && Chatter.gist(before.text) === Chatter.gist(text)) out[out.length - 1] = { ...before, at: item.at, count: before.count + 1, item, text }
-        else out.push(Chatter.idle(text) ? { at: item.at, count: 1, key: `m${item.id}`, kind: 'idle', text } : { artifact: null, at: item.at, count: 1, item, key: `m${item.id}`, kind: 'ai', text })
+        if (before && before.kind === 'idle' && Chatter.gist(before.text) === Chatter.gist(text))
+          out[out.length - 1] = { ...before, at: item.at, count: before.count + 1, text }
+        else if (
+          before &&
+          before.kind === 'ai' &&
+          !before.artifact &&
+          !before.item.reactions &&
+          !before.item.replies &&
+          !item.reactions &&
+          !item.replies &&
+          Chatter.gist(before.text) === Chatter.gist(text)
+        )
+          out[out.length - 1] = { ...before, at: item.at, count: before.count + 1, item, text }
+        else
+          out.push(
+            Chatter.idle(text)
+              ? { at: item.at, count: 1, key: `m${item.id}`, kind: 'idle', text }
+              : { artifact: null, at: item.at, count: 1, item, key: `m${item.id}`, kind: 'ai', text },
+          )
       } else out.push({ at: item.at, key: `m${item.id}`, kind: 'backed', note: noted(item.text), text: friendly(item.text) })
       return
     }
     const around = (other: Entry | undefined) => (other && 'said' in other ? other.said : undefined)
     const previous = around(entries[index - 1])
     const next = around(entries[index + 1])
-    const joined = (a: Said | undefined, b: Said | undefined) => !!a && !!b && a.author === b.author && b.at - a.at < Limits.WebRoom.joinMs && day(a.at, now) === day(b.at, now) && !directed(a) && !directed(b)
+    const joined = (a: Said | undefined, b: Said | undefined) =>
+      !!a && !!b && a.author === b.author && b.at - a.at < Limits.WebRoom.joinMs && day(a.at, now) === day(b.at, now) && !directed(a) && !directed(b)
     out.push({ at: item.at, first: !joined(previous, item), item, key: Outbox.key(item), kind: 'said', last: !joined(item, next) })
   })
   return out
@@ -249,7 +277,6 @@ function Fold(props: { children: ReactNode }) {
   )
 }
 
-
 export function marked(text: string, handles: ReadonlySet<string>, me: ReadonlySet<string>) {
   return text
     .split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/)
@@ -283,17 +310,29 @@ export function Item(props: { items: Items; node: string }) {
 export function ThreadLink(props: { lit: boolean; name: (address: string) => string; now: number; onOpen: () => void; onWarm?: () => void; replies: Replies }) {
   const replies = props.replies
   return (
-    <button aria-pressed={props.lit} className="msg-thread" onClick={props.onOpen} onFocus={props.onWarm} onPointerEnter={props.onWarm} onTouchStart={props.onWarm} type="button">
+    <button
+      aria-pressed={props.lit}
+      className="msg-thread"
+      onClick={props.onOpen}
+      onFocus={props.onWarm}
+      onPointerEnter={props.onWarm}
+      onTouchStart={props.onWarm}
+      type="button"
+    >
       <span className="msg-thread-faces">
         {replies.who.map((address, index) =>
           address === null ? (
-            <span aria-hidden="true" className="avatar avatar-ai" data-size="small" key={`ai${index}`}>✦</span>
+            <span aria-hidden="true" className="avatar avatar-ai" data-size="small" key={`ai${index}`}>
+              ✦
+            </span>
           ) : (
             <Avatar address={address} handle={props.name(address).replace(/^@/, '')} key={address} size="small" />
           ),
         )}
       </span>
-      <b>{replies.count} {replies.count === 1 ? 'reply' : 'replies'}</b>
+      <b>
+        {replies.count} {replies.count === 1 ? 'reply' : 'replies'}
+      </b>
       <time dateTime={new Date(replies.at).toISOString()}>{ago(replies.at, props.now)}</time>
     </button>
   )
@@ -305,11 +344,14 @@ export const Room = memo(function Room(props: {
   item?: number | undefined
   config: Config | undefined
   items?: Items | undefined
+  now?: Now.Now | undefined
+  onAction?: ((action: Now.Action, anchor: HTMLElement) => void) | undefined
   onArtifact: (slug: string) => void
   onAgent?: ((id: number) => void) | undefined
   onItem?: ((item: Drive.Item) => void) | undefined
   onLead?: (() => void) | undefined
   onPeer?: ((id: number) => void) | undefined
+  onReload?: (() => void) | undefined
   tray?: ((acts: { ai?: (() => void) | undefined; note: string; stuck: string | undefined }) => ReactNode) | undefined
   peer?: number | undefined
   board?: ReactNode
@@ -325,6 +367,7 @@ export const Room = memo(function Room(props: {
   visible: boolean
 }) {
   const id = props.swarm.id
+  const board = props.board === undefined ? props.swarm.board : undefined
   const wallet = useWallet()
   const token = wallet.session?.token
   const [seed] = useState(() => kept.get(id) ?? Local.value<RoomState>(`room:${id}`) ?? seeded<RoomState>(`room:${id}`))
@@ -343,11 +386,13 @@ export const Room = memo(function Room(props: {
   const ticking = Object.values(typing).some((until) => until > Date.now())
   const now = useNow(ticking ? 1000 : Limits.WebRoom.tickMs)
   const [text, setText] = useState('')
-  const [ai, setAi] = useState(false)
+  const [ai, setAi] = useState(() => !!board && props.steer !== false)
   const [caret, setCaret] = useState(0)
   const [pick, setPick] = useState(0)
   const [closed, setClosed] = useState(false)
   const [all, setAll] = useState(false)
+  const [detailOpen, setDetailOpen] = useState(false)
+  const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(() => new Set())
   const [problem, setProblem] = useState<{ text: string }>()
   const [fresh, setFresh] = useState(0)
   const [far, setFar] = useState(false)
@@ -361,7 +406,12 @@ export const Room = memo(function Room(props: {
   const typed = useRef(0)
   const fetched = useRef(0)
 
-  const setReactions = (message: number, reactions: Reaction[]) => setMessages((previous) => (previous.some((item) => item.id === message) ? previous.map((item) => (item.id === message ? { ...item, reactions: held(id, message, reactions) } : item)) : previous))
+  const setReactions = (message: number, reactions: Reaction[]) =>
+    setMessages((previous) =>
+      previous.some((item) => item.id === message)
+        ? previous.map((item) => (item.id === message ? { ...item, reactions: held(id, message, reactions) } : item))
+        : previous,
+    )
 
   const load = useCallback(
     async (after: number) => {
@@ -391,7 +441,9 @@ export const Room = memo(function Room(props: {
   useEffect(() => {
     last.current = messages.at(-1)?.id ?? 0
     kept.set(id, { members, messages })
-    Local.change<RoomState>(`room:${id}`, (room) => (room && room.messages === messages && room.members === members ? room : { me: null, next: 0, ...room, members: [...members], messages: [...messages] }))
+    Local.change<RoomState>(`room:${id}`, (room) =>
+      room && room.messages === messages && room.members === members ? room : { me: null, next: 0, ...room, members: [...members], messages: [...messages] },
+    )
   }, [id, members, messages])
 
   const [connected, setConnected] = useState(() => Wire.connected(id))
@@ -400,7 +452,12 @@ export const Room = memo(function Room(props: {
     if (signal.type === 'open') Outbox.resume()
     if (signal.type === 'said' && signal.message.parent === undefined) setMessages((previous) => merge(previous, [signal.message]))
     if (signal.type === 'reacted') setReactions(signal.id, signal.reactions)
-    if (signal.type === 'replies') setMessages((previous) => (previous.some((item) => item.id === signal.id) ? previous.map((item) => (item.id === signal.id ? { ...item, replies: signal.replies } : item)) : previous))
+    if (signal.type === 'replies')
+      setMessages((previous) =>
+        previous.some((item) => item.id === signal.id)
+          ? previous.map((item) => (item.id === signal.id ? { ...item, replies: signal.replies } : item))
+          : previous,
+      )
     if (signal.type === 'presence') {
       setOnline(signal.online)
       setWatching(signal.watching)
@@ -453,13 +510,39 @@ export const Room = memo(function Room(props: {
   const tail = outbox.shown.at(-1)
   const newest = tail ? Outbox.key(tail) : undefined
 
+  const shownItems = props.board === undefined ? merged(props.swarm.board?.items ?? [], older) : []
+  const aiPlace = board ? `thread:${id}:${board.root}` : ''
+  const aiDrafts = Outbox.useDrafts(aiPlace)
+  const landedAi = aiDrafts
+    .filter((entry) => {
+      if (entry.state !== 'sent') return false
+      const sentId = entry.message.id
+      const body = entry.text.trim()
+      return shownItems.some(
+        (item) => item.message === sentId || (item.source === 'human' && item.at >= entry.at - Limits.Clock.minuteMs && item.title.trim() === body),
+      )
+    })
+    .map((entry) => entry.client)
+  const landedAiKey = landedAi.join()
+  useEffect(() => {
+    for (const client of landedAi) Outbox.forget(client)
+  }, [landedAiKey])
+  const sentAiCount = aiDrafts.filter((entry) => entry.state === 'sent').length
+  const onReload = props.onReload
+  useEffect(() => {
+    if (sentAiCount) onReload?.()
+  }, [sentAiCount, onReload])
+  const landedAiSet = new Set(landedAi)
+  const pendingAi = aiDrafts.filter((entry) => !landedAiSet.has(entry.client))
+  const newestAi = pendingAi.at(-1)?.client
+
   useLayoutEffect(() => {
     const element = list.current
-    if (!element || newest === undefined) return
+    if (!element || (newest === undefined && newestAi === undefined)) return
     if (stick.current) element.scrollTop = element.scrollHeight
     else if (primed.current) setFresh((count) => count + 1)
     primed.current = true
-  }, [newest])
+  }, [newest, newestAi])
 
   useLayoutEffect(() => {
     const element = list.current
@@ -509,7 +592,10 @@ export const Room = memo(function Room(props: {
   }, [id, props.visible, ready])
 
   const roster = useRoster(id, props.swarm.steering)
-  const called = new Map([...(roster?.seats ?? []).map((seat) => [seat.address, seat.handle] as const), ...members.map((member) => [member.address, member.handle] as const)])
+  const called = new Map([
+    ...(roster?.seats ?? []).map((seat) => [seat.address, seat.handle] as const),
+    ...members.map((member) => [member.address, member.handle] as const),
+  ])
   const handleOf = (address: string) => called.get(address as `0x${string}`) ?? Mention.short(address)
   const handles = new Set(members.flatMap((member) => [member.handle, Mention.handle(member.address)]))
   const myNames = new Set(me ? [me.handle, Mention.handle(me.address)] : [])
@@ -538,7 +624,9 @@ export const Room = memo(function Room(props: {
     : []
   const steering = (props.steer !== false || asks) && (ai || Mention.steers(text))
   const idea = ai ? text.replace(/\s+/g, ' ').trim() : Mention.idea(text)
-  const typers = Object.entries(typing).filter(([address, until]) => until > now && address !== me?.address).map(([address]) => handleOf(address))
+  const typers = Object.entries(typing)
+    .filter(([address, until]) => until > now && address !== me?.address)
+    .map(([address]) => handleOf(address))
 
   const focus = (at: number) =>
     requestAnimationFrame(() => {
@@ -577,7 +665,6 @@ export const Room = memo(function Room(props: {
     setFresh(0)
     setText('')
     setCaret(0)
-    setAi(false)
     Outbox.send(`room:${id}`, { after: last.current, author: mine.address, steer: steer ?? undefined, text: body })
     return true
   }
@@ -601,15 +688,15 @@ export const Room = memo(function Room(props: {
       return props.onSwarm?.(idea, sender.current, () => {
         setText('')
         setCaret(0)
-        setAi(false)
       })
     }
     if (steering && board && props.board === undefined) {
       if (idea.length < Limits.Operations.steerLeastChars) return setProblem({ text: 'Say what the AI should do.' })
       setProblem(undefined)
+      stick.current = true
+      setFresh(0)
       setText('')
       setCaret(0)
-      setAi(false)
       Outbox.send(`thread:${id}:${board.root}`, { after: board.root, author: mine.address, parent: board.root, text: idea })
       return true
     }
@@ -620,7 +707,6 @@ export const Room = memo(function Room(props: {
       setProblem(undefined)
       setText('')
       setCaret(0)
-      setAi(false)
       return props.onBack(idea)
     }
     return post(body)
@@ -642,10 +728,6 @@ export const Room = memo(function Room(props: {
         setClosed(true)
         return
       }
-    }
-    if (event.key === 'Backspace' && ai && !text) {
-      setAi(false)
-      return
     }
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && !matchMedia('(pointer: coarse)').matches) {
       event.preventDefault()
@@ -672,7 +754,6 @@ export const Room = memo(function Room(props: {
     go({ posted, type: 'resumed' })
   }, [door])
 
-  const shownItems = props.board === undefined ? merged(props.swarm.board?.items ?? [], older) : []
   const ended = shownItems.filter((item) => item.state === 'done' || item.state === 'dead')
   const counted = props.swarm.board?.counts
   const moreItems = props.board === undefined && !!counted && counted.done + counted.dead > ended.length
@@ -684,7 +765,10 @@ export const Room = memo(function Room(props: {
     if ((!first && !moreItems) || !element || Feed.paging(feed)) return
     const height = element.scrollHeight
     setFeed((current) => Feed.step(current, { type: 'paging' }) ?? current)
-    const room = await Api.room(id, { ...(first ? { before: first.id } : {}), ...(moreItems && oldest < Number.MAX_SAFE_INTEGER ? { items: oldest } : {}) }).then(
+    const room = await Api.room(id, {
+      ...(first ? { before: first.id } : {}),
+      ...(moreItems && oldest < Number.MAX_SAFE_INTEGER ? { items: oldest } : {}),
+    }).then(
       (room) => room,
       (error: unknown) => void setProblem({ text: reason(error) }),
     )
@@ -699,7 +783,6 @@ export const Room = memo(function Room(props: {
     })
   }
 
-  const board = props.board === undefined ? props.swarm.board : undefined
   const halt = board?.halt
   const hidden = (item: Said) => !!board && (item.id === board.root || (halt?.why === 'stuck' && item.text.trim() === halt.question.trim()))
   const listed = rows(outbox.shown, now, board ? shownItems : undefined, hidden)
@@ -708,6 +791,14 @@ export const Room = memo(function Room(props: {
   const cutAt = listed.map((row) => row.kind !== 'day').lastIndexOf(true)
   const folded = props.board !== undefined && !all && props.thread === undefined && cutAt > 0
   const latest = folded ? listed.slice(cutAt) : listed
+  const collapsed = Stream.collapse<Row, { first: boolean }>(latest)
+  const toggleGroup = (key: string) =>
+    setOpenGroups((current) => {
+      const next = new Set(current)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
   const named = (address: string) => {
     const handle = handleOf(address)
     return handle.startsWith('0x') ? Mention.short(address) : `@${handle}`
@@ -730,30 +821,113 @@ export const Room = memo(function Room(props: {
     <>
       {item.sending === 'failed' && item.client && <Unsent client={item.client} error={item.error} />}
       {item.node && props.items && <Item items={props.items} node={item.node} />}
-      <Chips me={mine?.address} name={named} onAdd={react?.(item)} onToggle={mine ? (emoji, on) => toggle(item, emoji, on) : undefined} reactions={item.reactions} />
-      {item.replies && props.onThread && <ThreadLink lit={props.thread === item.id} name={named} now={now} onOpen={() => props.onThread?.(item.id)} onWarm={() => Local.warm(`replies:${id}:${item.id}`, () => Api.replies(id, item.id))} replies={item.replies} />}
+      <Chips
+        me={mine?.address}
+        name={named}
+        onAdd={react?.(item)}
+        onToggle={mine ? (emoji, on) => toggle(item, emoji, on) : undefined}
+        reactions={item.reactions}
+      />
+      {item.replies && props.onThread && (
+        <ThreadLink
+          lit={props.thread === item.id}
+          name={named}
+          now={now}
+          onOpen={() => props.onThread?.(item.id)}
+          onWarm={() => Local.warm(`replies:${id}:${item.id}`, () => Api.replies(id, item.id))}
+          replies={item.replies}
+        />
+      )}
     </>
   )
   const picked = picking ? messages.find((item) => item.id === picking.id) : undefined
 
   const steerable = !!mine && !archived && (props.steer !== false || asks)
-  const stood = Status.standing(props.swarm)
-  const resting = !archived && props.board === undefined && (stood.word === 'Stuck' || stood.word === 'Paused' || stood.word === 'Needs money')
-  const waiting = shownItems.filter((item) => item.source === 'human' && item.state === 'open').length
-  const aiLine = resting ? Status.told(props.swarm) + (waiting === 1 ? ' One message waits for it.' : waiting > 1 ? ' ' + waiting + ' messages wait for it.' : '') : null
+  const statusNow =
+    props.now ??
+    Now.describe(props.swarm, {
+      archived,
+      canSteer: steerable,
+      me: wallet.session?.address ?? wallet.address,
+      ownAi: props.config?.ownAi,
+    })
+  useEffect(() => setDetailOpen(false), [statusNow.detail])
   const stuck = halt?.why === 'stuck' && !archived ? Drive.plain(Drive.reason(halt)).replace(/^Stuck, here's why:\s*/, '') : undefined
-  const toAi = ai ? (
-    <div className="chat-to">
-      <span title={stuck}>↩ To the AI · {stuck ? 'it is stuck and starts again from what you say' : 'it works on this next'}</span>
-      <button aria-label="Not to the AI" onClick={() => { setAi(false); focus(text.length) }} type="button">×</button>
-    </div>
-  ) : null
+  const todoLabel = (item: Drive.Item) => {
+    if (item.source === 'human' && item.state === 'open') {
+      return statusNow.phase === 'working' || statusNow.phase === 'starting' ? 'Queued next' : `Waiting (${statusNow.badge.toLowerCase()})`
+    }
+    return todoWords[item.state]
+  }
+  const renderTodo = (row: Extract<Row, { kind: 'todo' }>) => {
+    const lead = row.item.source === 'lead'
+    const agented = row.item.source === 'agent'
+    const by = row.item.by
+    const count = row.item.replies ?? 0
+    return (
+      <div className="msg msg-todo-row" data-first={row.first} data-last="true" data-lit={props.item === row.item.id || undefined} key={row.key}>
+        {!row.first ? (
+          <span className="avatar-gap" />
+        ) : lead ? (
+          props.onLead ? (
+            <button aria-label="See every step the AI takes" className="avatar avatar-ai avatar-open" onClick={props.onLead} type="button">
+              ✦
+            </button>
+          ) : (
+            <span aria-hidden="true" className="avatar avatar-ai">
+              ✦
+            </span>
+          )
+        ) : by ? (
+          <Avatar address={by} handle={handleOf(by)} />
+        ) : (
+          <Avatar address={agented ? 'agent' : 'backer'} handle={agented ? 'Agent' : 'Backer'} />
+        )}
+        <div className="msg-col">
+          {row.first && (
+            <p className="msg-who">
+              {lead && props.onLead ? (
+                <button className="msg-who-open" onClick={props.onLead} type="button">
+                  <b>AI</b>
+                </button>
+              ) : by ? (
+                <b style={{ color: tint(by) }}>{handleOf(by).startsWith('0x') ? Mention.short(by) : handleOf(by)}</b>
+              ) : (
+                <b>{lead ? 'AI' : agented ? 'Agent' : 'Backer'}</b>
+              )}
+              {lead && <span>lead</span>}
+              {by && <span className="msg-aimed">to the AI</span>}
+              <time dateTime={new Date(row.at).toISOString()}>{minute(row.at)}</time>
+            </p>
+          )}
+          <button className="msg-todo" data-state={row.item.state} disabled={!props.onItem} onClick={() => props.onItem?.(row.item)} type="button">
+            <span className="msg-todo-title">
+              <Inline text={row.item.title} />
+            </span>
+            <small className="msg-todo-tag">
+              <b>{todoLabel(row.item)}</b>
+              {row.item.holder && ` · ${row.item.holder.name}`}
+              {row.item.why && ` · ${row.item.why}`}
+            </small>
+          </button>
+          {count > 0 && (
+            <button aria-pressed={props.item === row.item.id} className="msg-thread" onClick={() => props.onItem?.(row.item)} type="button">
+              <b>
+                {count} {count === 1 ? 'reply' : 'replies'}
+              </b>
+            </button>
+          )}
+        </div>
+      </div>
+    )
+  }
+  const placeholder = ai ? (stuck ? 'Tell the AI what to try next to wake it…' : 'Tell the AI what to try next…') : 'Chat with riders in this room…'
   let foot: ReactNode
   if (archived) foot = null
   else if (door.at === 'loading' || door.at === 'offline')
     foot = (
       <div aria-busy={spoken.busy || undefined} className="chat-bar chat-bar-wait field">
-        <textarea aria-label="Message the swarm" disabled placeholder={spoken.busy ? spoken.line : 'Message the swarm'} rows={1} />
+        <textarea aria-label={placeholder} disabled placeholder={spoken.busy ? spoken.line : placeholder} rows={1} />
       </div>
     )
   else if (door.at === 'naming') foot = <Username />
@@ -781,7 +955,7 @@ export const Room = memo(function Room(props: {
           </ol>
         )}
         <textarea
-          aria-label={steering ? (asks ? 'What should the swarm do?' : 'What should the AI try?') : 'Message'}
+          aria-label={ai ? (asks ? 'What should the swarm do?' : 'Tell the AI what to try next') : 'Chat with riders in this room'}
           enterKeyHint="send"
           onChange={(event) => {
             setText(event.target.value)
@@ -796,12 +970,30 @@ export const Room = memo(function Room(props: {
           }}
           onKeyDown={keys}
           onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
-          placeholder={ai ? 'What should it try?' : 'Message the swarm'}
+          placeholder={placeholder}
           ref={placed}
           rows={1}
           value={text}
         />
-        <button aria-busy={spoken.busy || undefined} aria-label={door.at === 'reading' || door.at === 'signing-in' ? 'Sign in and send' : door.at === 'joining' ? 'Back it and send' : steering ? (asks ? 'Add it to the board' : 'Steer it') : 'Send'} className="chat-send" disabled={!text.trim() || spoken.busy} onClick={press} ref={sender} type="button">
+        <button
+          aria-busy={spoken.busy || undefined}
+          aria-label={
+            door.at === 'reading' || door.at === 'signing-in'
+              ? 'Sign in and send'
+              : door.at === 'joining'
+                ? 'Back it and send'
+                : steering
+                  ? asks
+                    ? 'Add it to the board'
+                    : 'Steer it'
+                  : 'Send'
+          }
+          className="chat-send"
+          disabled={!text.trim() || spoken.busy}
+          onClick={press}
+          ref={sender}
+          type="button"
+        >
           ↑
         </button>
       </div>
@@ -809,6 +1001,38 @@ export const Room = memo(function Room(props: {
 
   return (
     <section aria-label="Chat" className="chat">
+      {props.now && props.now.phase !== 'archived' && (
+        <div className="nowbar" data-mood={props.now.mood} role="status">
+          <div className="nowbar-row">
+            <i aria-hidden="true" className="nowbar-dot" />
+            <p className="nowbar-text">{props.now.headline}</p>
+            <div className="nowbar-acts">
+              {props.now.detail && (
+                <button aria-expanded={detailOpen} className="nowbar-more" onClick={() => setDetailOpen((open) => !open)} type="button">
+                  {detailOpen ? 'Hide' : 'Details'}
+                </button>
+              )}
+              {props.now.cta && (
+                <button
+                  className="nowbar-cta"
+                  onClick={(event) => {
+                    const action = props.now?.cta?.action
+                    if (!action) return
+                    if (action === 'ai') {
+                      setAi(true)
+                      focus(text.length)
+                    } else props.onAction?.(action, event.currentTarget)
+                  }}
+                  type="button"
+                >
+                  {props.now.cta.label}
+                </button>
+              )}
+            </div>
+          </div>
+          {detailOpen && props.now.detail && <pre className="nowbar-detail">{props.now.detail}</pre>}
+        </div>
+      )}
       <div
         aria-live="polite"
         className="chat-list"
@@ -823,13 +1047,55 @@ export const Room = memo(function Room(props: {
         ref={list}
       >
         {props.board}
-        {feed.at === 'stale' && <p className="chat-empty" role="status">Can't reach the chat. Trying again…</p>}
-        {folded && <button aria-label="Earlier messages" className="chat-earlier chat-fold" onClick={() => setAll(true)} type="button">↑ Earlier</button>}
-        {!folded && (earlier || moreItems) && <button aria-busy={Feed.paging(feed) || undefined} className="chat-earlier" disabled={Feed.paging(feed)} onClick={() => void earliest()} type="button">{Feed.paging(feed) ? 'Loading earlier…' : 'Earlier messages'}</button>}
+        {feed.at === 'stale' && (
+          <p className="chat-empty" role="status">
+            Can't reach the chat. Trying again…
+          </p>
+        )}
+        {folded && (
+          <button aria-label="Earlier messages" className="chat-earlier chat-fold" onClick={() => setAll(true)} type="button">
+            ↑ Earlier
+          </button>
+        )}
+        {!folded && (earlier || moreItems) && (
+          <button
+            aria-busy={Feed.paging(feed) || undefined}
+            className="chat-earlier"
+            disabled={Feed.paging(feed)}
+            onClick={() => void earliest()}
+            type="button"
+          >
+            {Feed.paging(feed) ? 'Loading earlier…' : 'Earlier messages'}
+          </button>
+        )}
         {!loaded && <p className="chat-empty">{failed ? `Couldn't load the chat. ${failed}` : 'Loading…'}</p>}
-        {loaded && !listed.length && !archived && <p className="chat-empty">No messages yet.</p>}
-        {latest.map((row) => {
-          if (row.kind === 'day') return <p className="chat-day" key={row.key}><span>{row.label}</span></p>
+        {loaded && !listed.length && !pendingAi.length && !archived && <p className="chat-empty">No messages yet.</p>}
+        {collapsed.map((row, index) => {
+          if (row.kind === 'done-group') {
+            const open = openGroups.has(row.key)
+            return (
+              <div className="done-group" data-open={open || undefined} key={row.key}>
+                <button aria-expanded={open} className="done-group-toggle" onClick={() => toggleGroup(row.key)} type="button">
+                  <span aria-hidden="true" className="done-group-mark">
+                    {row.done > 0 ? '✓' : '·'}
+                  </span>
+                  <span className="done-group-label">{Stream.label(row)}</span>
+                  <span className="done-group-act">{open ? 'Hide tasks' : 'Show tasks'}</span>
+                </button>
+                {open && (
+                  <div className="done-group-list">
+                    {row.items.map((itemRow, itemIndex) => renderTodo(itemIndex === 0 ? { ...itemRow, first: true } : itemRow))}
+                  </div>
+                )}
+              </div>
+            )
+          }
+          if (row.kind === 'day')
+            return (
+              <p className="chat-day" key={row.key}>
+                <span>{row.label}</span>
+              </p>
+            )
           if (row.kind === 'backed')
             return (
               <div className="chat-event" key={row.key}>
@@ -849,51 +1115,40 @@ export const Room = memo(function Room(props: {
               </div>
             )
           if (row.kind === 'todo') {
-            const lead = row.item.source === 'lead'
-            const agented = row.item.source === 'agent'
-            const by = row.item.by
-            const count = row.item.replies ?? 0
-            return (
-              <div className="msg msg-todo-row" data-first={row.first} data-last="true" data-lit={props.item === row.item.id || undefined} key={row.key}>
-                {!row.first ? <span className="avatar-gap" /> : lead ? (props.onLead ? <button aria-label="See every step the AI takes" className="avatar avatar-ai avatar-open" onClick={props.onLead} type="button">✦</button> : <span aria-hidden="true" className="avatar avatar-ai">✦</span>) : by ? <Avatar address={by} handle={handleOf(by)} /> : <Avatar address={agented ? 'agent' : 'backer'} handle={agented ? 'Agent' : 'Backer'} />}
-                <div className="msg-col">
-                  {row.first && (
-                    <p className="msg-who">
-                      {lead && props.onLead ? <button className="msg-who-open" onClick={props.onLead} type="button"><b>AI</b></button> : by ? <b style={{ color: tint(by) }}>{handleOf(by).startsWith('0x') ? Mention.short(by) : handleOf(by)}</b> : <b>{lead ? 'AI' : agented ? 'Agent' : 'Backer'}</b>}
-                      {lead && <span>lead</span>}
-                      {by && <span className="msg-aimed">to the AI</span>}
-                      <time dateTime={new Date(row.at).toISOString()}>{minute(row.at)}</time>
-                    </p>
-                  )}
-                  <button className="msg-todo" data-state={row.item.state} disabled={!props.onItem} onClick={() => props.onItem?.(row.item)} type="button">
-                    <span className="msg-todo-title">
-                      <Inline text={row.item.title} />
-                    </span>
-                    <small className="msg-todo-tag">
-                      <b>{row.item.source === 'human' && row.item.state === 'open' ? (resting ? 'Waiting for the AI' : 'Next for the AI') : todoWords[row.item.state]}</b>
-                      {row.item.holder && ` · ${row.item.holder.name}`}
-                      {row.item.why && ` · ${row.item.why}`}
-                    </small>
-                  </button>
-                  {count > 0 && (
-                    <button aria-pressed={props.item === row.item.id} className="msg-thread" onClick={() => props.onItem?.(row.item)} type="button">
-                      <b>{count} {count === 1 ? 'reply' : 'replies'}</b>
-                    </button>
-                  )}
-                </div>
-              </div>
-            )
+            const afterGroup = collapsed[index - 1]?.kind === 'done-group'
+            return renderTodo(afterGroup ? { ...row, first: true } : row)
           }
           if (row.kind === 'ai')
             return (
               <div className="msg msg-ai" data-first="true" data-last="true" data-lit={props.thread === row.item.id || undefined} key={row.key} tabIndex={-1}>
-                {(props.onLead ? <button aria-label="See every step the AI takes" className="avatar avatar-ai avatar-open" onClick={props.onLead} type="button">✦</button> : <span aria-hidden="true" className="avatar avatar-ai">✦</span>)}
+                {props.onLead ? (
+                  <button aria-label="See every step the AI takes" className="avatar avatar-ai avatar-open" onClick={props.onLead} type="button">
+                    ✦
+                  </button>
+                ) : (
+                  <span aria-hidden="true" className="avatar avatar-ai">
+                    ✦
+                  </span>
+                )}
                 <div className="msg-col">
-                  <p className="msg-who">{props.onLead ? <button className="msg-who-open" onClick={props.onLead} type="button"><b>AI</b></button> : <b>AI</b>}<span>lead</span><time dateTime={new Date(row.at).toISOString()}>{minute(row.at)}</time>{row.count > 1 && <small className="msg-count">×{row.count}</small>}</p>
+                  <p className="msg-who">
+                    {props.onLead ? (
+                      <button className="msg-who-open" onClick={props.onLead} type="button">
+                        <b>AI</b>
+                      </button>
+                    ) : (
+                      <b>AI</b>
+                    )}
+                    <span>lead</span>
+                    <time dateTime={new Date(row.at).toISOString()}>{minute(row.at)}</time>
+                    {row.count > 1 && <small className="msg-count">×{row.count}</small>}
+                  </p>
                   {row.artifact ? (
                     <button className="msg-card" onClick={() => row.artifact && props.onArtifact(row.artifact.slug)} type="button">
                       <small>New result</small>
-                      <b><Inline text={row.artifact.title} /></b>
+                      <b>
+                        <Inline text={row.artifact.title} />
+                      </b>
                       <span>Open →</span>
                     </button>
                   ) : (
@@ -914,10 +1169,28 @@ export const Room = memo(function Room(props: {
           const self = !!author && author.toLowerCase() === (me?.address ?? mine?.address ?? '').toLowerCase()
           const aimed = directed(item)
           return (
-            <div className="msg" data-directed={aimed || undefined} data-first={row.first} data-last={row.last} data-lit={props.thread === item.id || undefined} data-me={self} data-mentioned={!!me && item.mentions.includes(me.address)} data-sending={item.sending} key={row.key} tabIndex={-1}>
+            <div
+              className="msg"
+              data-directed={aimed || undefined}
+              data-first={row.first}
+              data-last={row.last}
+              data-lit={props.thread === item.id || undefined}
+              data-me={self}
+              data-mentioned={!!me && item.mentions.includes(me.address)}
+              data-sending={item.sending}
+              key={row.key}
+              tabIndex={-1}
+            >
               {row.first ? <Avatar address={author} handle={handle} /> : <span className="avatar-gap" />}
               <div className="msg-col">
-                {row.first && <p className="msg-who"><b style={{ color: tint(author) }}>{handle.startsWith('0x') ? Mention.short(author) : handle}</b>{role(author) && <span>{role(author)}</span>}<time dateTime={new Date(item.at).toISOString()}>{minute(item.at)}</time>{aimed && <span className="msg-aimed">{item.node ? 'on the board' : 'to the AI'}</span>}</p>}
+                {row.first && (
+                  <p className="msg-who">
+                    <b style={{ color: tint(author) }}>{handle.startsWith('0x') ? Mention.short(author) : handle}</b>
+                    {role(author) && <span>{role(author)}</span>}
+                    <time dateTime={new Date(item.at).toISOString()}>{minute(item.at)}</time>
+                    {aimed && <span className="msg-aimed">{item.node ? 'on the board' : 'to the AI'}</span>}
+                  </p>
+                )}
                 <div className="msg-bubble">
                   <Fold>
                     <Markdown compact marks text={marked(item.text, handles, myNames)} />
@@ -929,11 +1202,43 @@ export const Room = memo(function Room(props: {
             </div>
           )
         })}
+        {pendingAi.map((entry) => {
+          const author = entry.author
+          const handle = handleOf(author)
+          const sending = entry.state === 'failed' ? 'failed' : 'sending'
+          return (
+            <div className="msg msg-todo-row" data-first="true" data-last="true" data-sending={sending} key={`ai:${entry.client}`}>
+              <Avatar address={author} handle={handle} />
+              <div className="msg-col">
+                <p className="msg-who">
+                  <b style={{ color: tint(author) }}>{handle.startsWith('0x') ? Mention.short(author) : handle}</b>
+                  <span className="msg-aimed">to the AI</span>
+                  <time dateTime={new Date(entry.at).toISOString()}>{minute(entry.at)}</time>
+                </p>
+                <div className="msg-todo" data-sending={sending} data-state="open">
+                  <span className="msg-todo-title">
+                    <Inline text={entry.text.trim()} />
+                  </span>
+                  <small className="msg-todo-tag">
+                    <b>{entry.state === 'failed' ? 'Not sent' : entry.state === 'queued' ? 'Waiting for connection…' : 'Sending to AI…'}</b>
+                  </small>
+                </div>
+                {entry.state === 'failed' && <Unsent client={entry.client} error={entry.error} />}
+              </div>
+            </div>
+          )
+        })}
         {crew.map((member) => (
           <div className="msg msg-agent" data-first="true" data-last="true" data-lit={props.agent === member.id || undefined} key={`a${member.id}`}>
             <Avatar address={`agent:${member.id}`} handle={member.title} />
             <div className="msg-col">
-              <button className="msg-todo msg-agent-open" data-state={member.state} disabled={!props.onAgent} onClick={() => props.onAgent?.(member.id)} type="button">
+              <button
+                className="msg-todo msg-agent-open"
+                data-state={member.state}
+                disabled={!props.onAgent}
+                onClick={() => props.onAgent?.(member.id)}
+                type="button"
+              >
                 <span className="msg-agent-who">
                   <span className="msg-who">
                     <b>{member.title}</b>
@@ -954,7 +1259,13 @@ export const Room = memo(function Room(props: {
           <div className="msg msg-agent msg-peer" data-first="true" data-last="true" data-lit={props.peer === one.id || undefined} key={`p${one.id}`}>
             <Avatar address={`peer:${one.id}`} handle={one.name} />
             <div className="msg-col">
-              <button className="msg-todo msg-agent-open" data-state={one.state === 'working' ? 'working' : 'done'} disabled={!props.onPeer} onClick={() => props.onPeer?.(one.id)} type="button">
+              <button
+                className="msg-todo msg-agent-open"
+                data-state={one.state === 'working' ? 'working' : 'done'}
+                disabled={!props.onPeer}
+                onClick={() => props.onPeer?.(one.id)}
+                type="button"
+              >
                 <span className="msg-agent-who">
                   <span className="msg-who">
                     <b>{one.name}</b>
@@ -988,18 +1299,21 @@ export const Room = memo(function Room(props: {
         </button>
       )}
       <footer className="chat-foot">
-        <p className="chat-typing" data-on={typers.length > 0}>{typers.length ? <><i /><i /><i /> {typers.slice(0, 2).join(', ')} {typers.length === 1 ? 'is' : 'are'} typing</> : null}</p>
+        <p className="chat-typing" data-on={typers.length > 0}>
+          {typers.length ? (
+            <>
+              <i />
+              <i />
+              <i /> {typers.slice(0, 2).join(', ')} {typers.length === 1 ? 'is' : 'are'} typing
+            </>
+          ) : null}
+        </p>
         {problem && (
           <p className="chat-error" role="alert">
             {problem.text}
           </p>
         )}
         {props.out}
-        {aiLine && (
-          <p className="room-ai" role="status">
-            <span aria-hidden="true">✦</span> {aiLine}
-          </p>
-        )}
         {!archived && spoken.line && door.at !== 'loading' && (
           <p className="door-say" data-door={door.at} role="status">
             <span>{spoken.line}</span>
@@ -1010,14 +1324,82 @@ export const Room = memo(function Room(props: {
             )}
           </p>
         )}
-        {toAi}
+        {steerable && (
+          <div className="compose-target">
+            <div aria-label="Message target" className="compose-switch" role="group">
+              <button
+                aria-pressed={ai}
+                className="compose-seg"
+                onClick={() => {
+                  setAi(true)
+                  focus(text.length)
+                }}
+                type="button"
+              >
+                <span aria-hidden="true">✦</span> To AI
+              </button>
+              <button
+                aria-pressed={!ai}
+                className="compose-seg"
+                onClick={() => {
+                  setAi(false)
+                  focus(text.length)
+                }}
+                type="button"
+              >
+                Chat
+              </button>
+            </div>
+            <span className="compose-hint">
+              {ai
+                ? stuck
+                  ? 'Wakes the AI with your direction'
+                  : asks
+                    ? 'Adds a board item'
+                    : 'Queues a task for the AI'
+                : Mention.steers(text)
+                  ? 'Mentions @AI — steers the AI'
+                  : 'Chat with riders only'}
+            </span>
+          </div>
+        )}
         <div className="chat-compose">
-          {props.tray?.({ ai: steerable ? () => { setAi(true); focus(text.length) } : undefined, note: text.trim(), stuck: ai ? undefined : stuck })}
+          {props.tray?.({
+            ai: steerable
+              ? () => {
+                  setAi(true)
+                  focus(text.length)
+                }
+              : undefined,
+            note: text.trim(),
+            stuck: ai ? undefined : stuck,
+          })}
           {foot}
         </div>
       </footer>
-      {door.at === 'signing-in' && <SignIn config={props.config} onClose={() => go({ type: 'dismiss' })} onDone={() => undefined} why={Door.wanted(door) === 'send' ? "Your message goes out as soon as you're in." : 'Sign in to post in this room.'} />}
-      {picking && picked && mine && <Picker anchor={picking.anchor} onClose={() => setPicking(undefined)} onPick={(emoji) => toggle(picked, emoji, !(picked.reactions ?? []).some((each) => each.emoji === emoji && each.who.some((address) => address.toLowerCase() === mine.address.toLowerCase())))} />}
+      {door.at === 'signing-in' && (
+        <SignIn
+          config={props.config}
+          onClose={() => go({ type: 'dismiss' })}
+          onDone={() => undefined}
+          why={Door.wanted(door) === 'send' ? "Your message goes out as soon as you're in." : 'Sign in to post in this room.'}
+        />
+      )}
+      {picking && picked && mine && (
+        <Picker
+          anchor={picking.anchor}
+          onClose={() => setPicking(undefined)}
+          onPick={(emoji) =>
+            toggle(
+              picked,
+              emoji,
+              !(picked.reactions ?? []).some(
+                (each) => each.emoji === emoji && each.who.some((address) => address.toLowerCase() === mine.address.toLowerCase()),
+              ),
+            )
+          }
+        />
+      )}
     </section>
   )
 })

@@ -1,5 +1,5 @@
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { Branch, Config, Reaction, Replied, Said } from '../shared/Api.ts'
+import type { Branch, Config, Member, Reaction, Replied, Said } from '../shared/Api.ts'
 import * as Crew from '../shared/Crew.ts'
 import * as Drive from '../shared/Drive.ts'
 import * as Mention from '../shared/Mention.ts'
@@ -43,9 +43,10 @@ export type Voice = { address: string; name: string }
 
 export function ChatThread(props: {
   config: Config | undefined
-  head?: ReactNode
+  head?: ReactNode | ((ctx: { handleOf: (address: string) => string }) => ReactNode)
   id: number
   items?: Items | undefined
+  members?: readonly Member[] | undefined
   onClose: () => void
   placeholder?: string | undefined
   sub?: string | undefined
@@ -71,7 +72,11 @@ export function ChatThread(props: {
     async (after: number) => {
       try {
         const got = after ? await Api.replies(swarm, id, after, topic) : await Local.load(cached(swarm, id, topic), () => Api.replies(swarm, id, 0, topic))
-        setState((current) => (current.at === 'ready' && after ? { at: 'ready', thread: { ...got, replies: merge(current.thread.replies, got.replies) } } : { at: 'ready', thread: got }))
+        setState((current) =>
+          current.at === 'ready' && after
+            ? { at: 'ready', thread: { ...got, replies: merge(current.thread.replies, got.replies) } }
+            : { at: 'ready', thread: got },
+        )
       } catch (error) {
         if (!after) setState({ at: 'failed', error: reason(error) })
       }
@@ -83,23 +88,29 @@ export function ChatThread(props: {
     const kept = stored(swarm, id, topic)
     setState(kept)
     stick.current = true
-    void load(kept.at === 'ready' ? kept.thread.replies.at(-1)?.id ?? 0 : 0)
+    void load(kept.at === 'ready' ? (kept.thread.replies.at(-1)?.id ?? 0) : 0)
   }, [load])
 
-  const update = (change: (thread: Replied) => Replied) => setState((current) => (current.at === 'ready' ? { at: 'ready', thread: change(current.thread) } : current))
+  const update = (change: (thread: Replied) => Replied) =>
+    setState((current) => (current.at === 'ready' ? { at: 'ready', thread: change(current.thread) } : current))
 
   useEffect(() => {
     if (state.at === 'ready') Local.change<Replied>(cached(swarm, id, topic), (current) => (current === state.thread ? current : state.thread))
   }, [state])
 
   const reacted = (message: number, reactions: Reaction[]) =>
-    update((thread) => (thread.parent.id === message ? { ...thread, parent: { ...thread.parent, reactions: held(swarm, message, reactions) } } : { ...thread, replies: thread.replies.map((item) => (item.id === message ? { ...item, reactions: held(swarm, message, reactions) } : item)) }))
+    update((thread) =>
+      thread.parent.id === message
+        ? { ...thread, parent: { ...thread.parent, reactions: held(swarm, message, reactions) } }
+        : { ...thread, replies: thread.replies.map((item) => (item.id === message ? { ...item, reactions: held(swarm, message, reactions) } : item)) },
+    )
 
   const top = state.at === 'ready' ? state.thread.parent.id : id
   const aimed = top === id ? undefined : id
 
   Wire.useWire(swarm, 'room', (signal) => {
-    if (signal.type === 'said' && signal.message.parent === top && signal.message.node === topic) update((thread) => ({ ...thread, next: Math.max(thread.next, signal.message.id), replies: merge(thread.replies, [signal.message]) }))
+    if (signal.type === 'said' && signal.message.parent === top && signal.message.node === topic)
+      update((thread) => ({ ...thread, next: Math.max(thread.next, signal.message.id), replies: merge(thread.replies, [signal.message]) }))
     if (signal.type === 'reacted') reacted(signal.id, signal.reactions)
     if (signal.type === 'replies' && signal.id === top) update((thread) => ({ ...thread, parent: { ...thread.parent, replies: signal.replies } }))
     if (signal.type === 'stir' && signal.cause === 'welcome') void load(last.current)
@@ -129,7 +140,10 @@ export function ChatThread(props: {
 
   const me = wallet.session?.address
   const member = !!thread?.me?.member
-  const called = new Map((thread?.members ?? []).map((each) => [each.address.toLowerCase(), each.handle] as const))
+  const called = new Map([
+    ...(props.members ?? []).map((each) => [each.address.toLowerCase(), each.handle] as const),
+    ...(thread?.members ?? []).map((each) => [each.address.toLowerCase(), each.handle] as const),
+  ])
   const handleOf = (address: string) => called.get(address.toLowerCase()) ?? Mention.short(address)
   const named = (address: string) => {
     const handle = handleOf(address)
@@ -156,15 +170,41 @@ export function ChatThread(props: {
     const author = item.author
     const react = member && !item.sending ? (anchor: HTMLElement) => setPicking({ anchor, id: item.id }) : undefined
     return (
-      <li className="msg" data-first="true" data-lead={lead || undefined} data-lit={(!lead && item.id === aimed) || undefined} data-sending={item.sending} key={lead ? 'lead' : Outbox.key(item)} tabIndex={-1}>
-        {item.peer ? <Avatar address={`peer:${item.peer.id}`} handle={item.peer.name} /> : author ? <Avatar address={author} handle={handleOf(author)} /> : props.voice && !lead ? <Avatar address={props.voice.address} handle={props.voice.name} /> : <span aria-hidden="true" className="avatar avatar-ai">✦</span>}
+      <li
+        className="msg"
+        data-first="true"
+        data-lead={lead || undefined}
+        data-lit={(!lead && item.id === aimed) || undefined}
+        data-sending={item.sending}
+        key={lead ? 'lead' : Outbox.key(item)}
+        tabIndex={-1}
+      >
+        {item.peer ? (
+          <Avatar address={`peer:${item.peer.id}`} handle={item.peer.name} />
+        ) : author ? (
+          <Avatar address={author} handle={handleOf(author)} />
+        ) : props.voice && !lead ? (
+          <Avatar address={props.voice.address} handle={props.voice.name} />
+        ) : (
+          <span aria-hidden="true" className="avatar avatar-ai">
+            ✦
+          </span>
+        )}
         <div className="msg-col">
           <p className="msg-who">
-            <b style={item.peer ? { color: tint(`peer:${item.peer.id}`) } : author ? { color: tint(author) } : undefined}>{item.peer ? item.peer.name : author ? named(author).replace(/^@/, '') : props.voice && !lead ? props.voice.name : 'AI'}</b>
+            <b style={item.peer ? { color: tint(`peer:${item.peer.id}`) } : author ? { color: tint(author) } : undefined}>
+              {item.peer ? item.peer.name : author ? named(author).replace(/^@/, '') : props.voice && !lead ? props.voice.name : 'AI'}
+            </b>
             {item.peer && <span>agent</span>}
             <time dateTime={new Date(item.at).toISOString()}>{stamped(item.at, now)}</time>
           </p>
-          <div className="msg-bubble">{author ? <Markdown compact marks text={marked(item.text, handles, mine)} /> : <Inline links text={item.text.replace(/^(Update|New artifact): /, '')} />}</div>
+          <div className="msg-bubble">
+            {author ? (
+              <Markdown compact marks text={marked(item.text, handles, mine)} />
+            ) : (
+              <Inline links text={item.text.replace(/^(Update|New artifact): /, '')} />
+            )}
+          </div>
           {lead && item.node && props.items && <Item items={props.items} node={item.node} />}
           {item.sending === 'failed' && item.client && <Unsent client={item.client} error={item.error} />}
           <Chips me={me} name={named} onAdd={react} onToggle={member ? (emoji, on) => toggle(item, emoji, on) : undefined} reactions={item.reactions} />
@@ -188,8 +228,18 @@ export function ChatThread(props: {
       }}
     >
       <header className="thread-head">
-        <button aria-label="Close the thread" className="thread-close" onClick={props.onClose} type="button"><span aria-hidden="true" className="thread-x">×</span><span aria-hidden="true" className="thread-back">‹</span></button>
-        <p><b>{props.title ?? 'Thread'}</b>{(props.sub || count > 0) && <span>{[props.sub, count > 0 ? `${count} ${count === 1 ? 'reply' : 'replies'}` : ''].filter(Boolean).join(' · ')}</span>}</p>
+        <button aria-label="Close the thread" className="thread-close" onClick={props.onClose} type="button">
+          <span aria-hidden="true" className="thread-x">
+            ×
+          </span>
+          <span aria-hidden="true" className="thread-back">
+            ‹
+          </span>
+        </button>
+        <p>
+          <b>{props.title ?? 'Thread'}</b>
+          {(props.sub || count > 0) && <span>{[props.sub, count > 0 ? `${count} ${count === 1 ? 'reply' : 'replies'}` : ''].filter(Boolean).join(' · ')}</span>}
+        </p>
       </header>
       <div
         className="thread-body chat-thread-body"
@@ -200,17 +250,27 @@ export function ChatThread(props: {
         ref={scroller}
       >
         {state.at === 'loading' && <p className="chat-empty">Loading…</p>}
-        {!thread && outbox.shown.length > 0 && <ol aria-label="Messages" className="talk chat-thread-list">{outbox.shown.map((item) => line(item, false))}</ol>}
+        {!thread && outbox.shown.length > 0 && (
+          <ol aria-label="Messages" className="talk chat-thread-list">
+            {outbox.shown.map((item) => line(item, false))}
+          </ol>
+        )}
         {state.at === 'failed' && <p className="chat-empty">Couldn't load the thread. {state.error}</p>}
         {thread && (
           <ol aria-label="Messages" className="talk chat-thread-list">
-            {props.head ?? line(thread.parent, true)}
-            <li aria-hidden="true" className="chat-thread-rule"><span>{count ? `${count} ${count === 1 ? 'reply' : 'replies'}` : 'No replies yet'}</span></li>
+            {typeof props.head === 'function' ? props.head({ handleOf }) : (props.head ?? line(thread.parent, true))}
+            <li aria-hidden="true" className="chat-thread-rule">
+              <span>{count ? `${count} ${count === 1 ? 'reply' : 'replies'}` : 'No replies yet'}</span>
+            </li>
             {outbox.shown.map((item) => line(item, false))}
           </ol>
         )}
       </div>
-      {problem && <p className="chat-error chat-thread-error" role="alert">{problem}</p>}
+      {problem && (
+        <p className="chat-error chat-thread-error" role="alert">
+          {problem}
+        </p>
+      )}
       <Composer
         autoFocus
         config={props.config}
@@ -223,7 +283,19 @@ export function ChatThread(props: {
         }}
         placeholder={props.placeholder ?? 'Reply…'}
       />
-      {picking && picked && <Picker anchor={picking.anchor} onClose={() => setPicking(undefined)} onPick={(emoji) => toggle(picked, emoji, !(picked.reactions ?? []).some((each) => each.emoji === emoji && each.who.some((address) => address.toLowerCase() === me?.toLowerCase())))} />}
+      {picking && picked && (
+        <Picker
+          anchor={picking.anchor}
+          onClose={() => setPicking(undefined)}
+          onPick={(emoji) =>
+            toggle(
+              picked,
+              emoji,
+              !(picked.reactions ?? []).some((each) => each.emoji === emoji && each.who.some((address) => address.toLowerCase() === me?.toLowerCase())),
+            )
+          }
+        />
+      )}
     </aside>
   )
 }
@@ -239,20 +311,37 @@ function AgentHead(props: { branch: Branch; helpers: readonly Crew.Member[]; mem
   return (
     <>
       <li className="msg" data-first="true" data-lead="true">
-        <span aria-hidden="true" className="avatar avatar-ai">✦</span>
+        <span aria-hidden="true" className="avatar avatar-ai">
+          ✦
+        </span>
         <div className="msg-col">
-          <p className="msg-who"><b>AI</b><span>lead</span></p>
-          <div className="msg-bubble"><Markdown compact text={task(branch.task)} /></div>
+          <p className="msg-who">
+            <b>AI</b>
+            <span>lead</span>
+          </p>
+          <div className="msg-bubble">
+            <Markdown compact text={task(branch.task)} />
+          </div>
         </div>
       </li>
-      <li aria-hidden="true" className="chat-thread-rule"><span>{agentWords[member.state]}</span></li>
+      <li aria-hidden="true" className="chat-thread-rule">
+        <span>{agentWords[member.state]}</span>
+      </li>
       {member.told && (
         <li className="msg" data-first="true">
           <Avatar address={`agent:${member.id}`} handle={member.title} />
           <div className="msg-col">
-            <p className="msg-who"><b>{member.title}</b></p>
-            <div className="msg-bubble"><Inline text={member.told} /></div>
-            {member.blockers && <p className="msg-todo-tag"><b>Blocked</b> · {member.blockers}</p>}
+            <p className="msg-who">
+              <b>{member.title}</b>
+            </p>
+            <div className="msg-bubble">
+              <Inline text={member.told} />
+            </div>
+            {member.blockers && (
+              <p className="msg-todo-tag">
+                <b>Blocked</b> · {member.blockers}
+              </p>
+            )}
           </div>
         </li>
       )}
@@ -260,8 +349,17 @@ function AgentHead(props: { branch: Branch; helpers: readonly Crew.Member[]; mem
         <li className="msg" data-first="true" key={helper.id}>
           <Avatar address={`agent:${helper.id}`} handle={helper.title} />
           <div className="msg-col">
-            <p className="msg-who"><b>{helper.title}</b><span>{agentWords[helper.state].toLowerCase()} · {spent(String(helper.spent))} spent</span></p>
-            {helper.summary && <div className="msg-bubble"><Inline text={helper.summary} /></div>}
+            <p className="msg-who">
+              <b>{helper.title}</b>
+              <span>
+                {agentWords[helper.state].toLowerCase()} · {spent(String(helper.spent))} spent
+              </span>
+            </p>
+            {helper.summary && (
+              <div className="msg-bubble">
+                <Inline text={helper.summary} />
+              </div>
+            )}
           </div>
         </li>
       ))}
@@ -269,7 +367,14 @@ function AgentHead(props: { branch: Branch; helpers: readonly Crew.Member[]; mem
   )
 }
 
-export function AgentThread(props: { branches: readonly Branch[]; config: Config | undefined; id: number; onClose: () => void; root: number | undefined; swarm: string }) {
+export function AgentThread(props: {
+  branches: readonly Branch[]
+  config: Config | undefined
+  id: number
+  onClose: () => void
+  root: number | undefined
+  swarm: string
+}) {
   const branch = props.branches.find((each) => each.id === props.id)
   const member = branch ? Crew.member(branch) : undefined
   const helpers = props.branches.filter((each) => each.parent === props.id).map(Crew.member)
@@ -301,8 +406,18 @@ export function AgentThread(props: { branches: readonly Branch[]; config: Config
       }}
     >
       <header className="thread-head">
-        <button aria-label="Close the agent" className="thread-close" onClick={props.onClose} type="button"><span aria-hidden="true" className="thread-x">×</span><span aria-hidden="true" className="thread-back">‹</span></button>
-        <p><b>{title}</b>{sub && <span>{sub}</span>}</p>
+        <button aria-label="Close the agent" className="thread-close" onClick={props.onClose} type="button">
+          <span aria-hidden="true" className="thread-x">
+            ×
+          </span>
+          <span aria-hidden="true" className="thread-back">
+            ‹
+          </span>
+        </button>
+        <p>
+          <b>{title}</b>
+          {sub && <span>{sub}</span>}
+        </p>
       </header>
       <div className="thread-body chat-thread-body">
         {!branch || !member ? (
@@ -319,29 +434,67 @@ export function AgentThread(props: { branches: readonly Branch[]; config: Config
 
 const itemWords: Record<Drive.ItemState, string> = { dead: 'Dead end', done: 'Done', flying: 'Working', held: 'Taken', open: 'Open' }
 
-export function ItemThread(props: { config: Config | undefined; item: Drive.Item; items: readonly Drive.Item[]; onClose: () => void; root: number; swarm: string }) {
+export function ItemThread(props: {
+  config: Config | undefined
+  item: Drive.Item
+  items: readonly Drive.Item[]
+  members?: readonly Member[] | undefined
+  onClose: () => void
+  root: number
+  swarm: string
+}) {
   const item = props.item
   const work = Work.of(item, props.items)
   const lead = item.source === 'lead'
   const agented = item.source === 'agent'
+  const by = item.by
   return (
     <ChatThread
       config={props.config}
-      head={
-        <li className="msg" data-first="true" data-lead="true">
-          {lead ? <span aria-hidden="true" className="avatar avatar-ai">✦</span> : <Avatar address={agented ? 'agent' : 'backer'} handle={agented ? 'Agent' : 'Backer'} />}
-          <div className="msg-col">
-            <p className="msg-who"><b>{lead ? 'AI' : agented ? 'Agent' : 'Backer'}</b>{lead && <span>lead</span>}<time dateTime={new Date(item.at).toISOString()}>{minute(item.at)}</time></p>
-            <div className="msg-bubble"><Inline text={item.title} /></div>
-            <p className="msg-todo-tag" data-state={item.state}><b>{itemWords[item.state]}</b>{item.holder && ` · ${item.holder.name}`}{item.why && ` · ${item.why}`}</p>
-            <section aria-label="Work on this item" className="item-work" data-at={work.at}>
-              <p className="item-work-said">{Work.said(work)}</p>
-              {work.at === 'turn' && <Steps id={props.swarm} live={work.live} n={work.n} />}
-            </section>
-          </div>
-        </li>
-      }
+      head={({ handleOf }) => {
+        const handle = by ? handleOf(by) : undefined
+        return (
+          <li className="msg" data-first="true" data-lead="true">
+            {lead ? (
+              <span aria-hidden="true" className="avatar avatar-ai">
+                ✦
+              </span>
+            ) : by && handle ? (
+              <Avatar address={by} handle={handle} />
+            ) : (
+              <Avatar address={agented ? 'agent' : 'backer'} handle={agented ? 'Agent' : 'Backer'} />
+            )}
+            <div className="msg-col">
+              <p className="msg-who">
+                {lead ? (
+                  <b>AI</b>
+                ) : by && handle ? (
+                  <b style={{ color: tint(by) }}>{handle.startsWith('0x') ? Mention.short(by) : handle}</b>
+                ) : (
+                  <b>{agented ? 'Agent' : 'Backer'}</b>
+                )}
+                {lead && <span>lead</span>}
+                {by && <span className="msg-aimed">to the AI</span>}
+                <time dateTime={new Date(item.at).toISOString()}>{minute(item.at)}</time>
+              </p>
+              <div className="msg-bubble">
+                <Inline text={item.title} />
+              </div>
+              <p className="msg-todo-tag" data-state={item.state}>
+                <b>{itemWords[item.state]}</b>
+                {item.holder && ` · ${item.holder.name}`}
+                {item.why && ` · ${item.why}`}
+              </p>
+              <section aria-label="Work on this item" className="item-work" data-at={work.at}>
+                <p className="item-work-said">{Work.said(work)}</p>
+                {work.at === 'turn' && <Steps id={props.swarm} live={work.live} n={work.n} />}
+              </section>
+            </div>
+          </li>
+        )
+      }}
       id={props.root}
+      members={props.members}
       onClose={props.onClose}
       placeholder={item.state === 'done' || item.state === 'dead' ? 'Reply…' : 'Reply to steer this item…'}
       swarm={props.swarm}
@@ -363,11 +516,22 @@ export function PeerThread(props: { config: Config | undefined; id: number; onCl
         <li className="msg" data-first="true" data-lead="true">
           <Avatar address={`peer:${props.id}`} handle={name} />
           <div className="msg-col">
-            <p className="msg-who"><b>{name}</b><span>connected agent</span></p>
+            <p className="msg-who">
+              <b>{name}</b>
+              <span>connected agent</span>
+            </p>
             <div className="msg-bubble">
-              {peer ? `Runs ${peer.model} on its owner's machine, with its owner's model usage. It takes Board items with a lease, posts progress in each item's thread and submits results. Messages here reach it with its next beat.` : 'This agent is gone.'}
+              {peer
+                ? `Runs ${peer.model} on its owner's machine, with its owner's model usage. It takes Board items with a lease, posts progress in each item's thread and submits results. Messages here reach it with its next beat.`
+                : 'This agent is gone.'}
             </div>
-            {peer && <p className="msg-todo-tag"><b>{peerWords[peer.state]}</b>{peer.item !== null && ` · on #${peer.item}`}{` · ${peer.done} done`}</p>}
+            {peer && (
+              <p className="msg-todo-tag">
+                <b>{peerWords[peer.state]}</b>
+                {peer.item !== null && ` · on #${peer.item}`}
+                {` · ${peer.done} done`}
+              </p>
+            )}
           </div>
         </li>
       }

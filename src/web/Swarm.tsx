@@ -18,6 +18,7 @@ import { Lost } from './Lost.tsx'
 import { Machines } from './Machines.tsx'
 import { Overlay } from './Overlay.tsx'
 import * as Names from './names.ts'
+import * as Now from './now.ts'
 import { Results } from './Results.tsx'
 import { Room } from './Room.tsx'
 import * as Pay from './pay.ts'
@@ -27,7 +28,7 @@ import { back, Link, navigate, useBase, useQuery, useThread } from './router.tsx
 import { AgentThread, ChatThread, ItemThread, PeerThread } from './Thread.tsx'
 import * as Drive from '../shared/Drive.ts'
 import { JoinSheet } from './Join.tsx'
-import { Lead, state, Traces } from './Traces.tsx'
+import { Lead, Traces } from './Traces.tsx'
 import * as Wire from './wire.ts'
 import { Edit } from './Edit.tsx'
 import * as Limits from '../shared/Limits.ts'
@@ -43,7 +44,12 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
   useWarmCode()
   const wired = Wire.useWire(id, 'room', (signal) => {
     if (signal.type === 'pulse') setDetail((data) => Wire.pulsed(data, signal))
-    if (signal.type === 'artifacts') setShelf(() => ({ artifacts: signal.artifacts.map((artifact) => (artifact.url.startsWith('/') ? { ...artifact, url: location.origin + Site.at(artifact.url) } : artifact)) }))
+    if (signal.type === 'artifacts')
+      setShelf(() => ({
+        artifacts: signal.artifacts.map((artifact) =>
+          artifact.url.startsWith('/') ? { ...artifact, url: location.origin + Site.at(artifact.url) } : artifact,
+        ),
+      }))
     if (Wire.stirred(signal, 'detail')) reload()
     if (Wire.stirred(signal, 'artifacts')) {
       reshelve()
@@ -56,16 +62,21 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
   const [shelf, reshelve, setShelf] = usePoll(() => Api.artifacts(id), wired === 'down' ? shelfMs : null, `artifacts:${id}`)
   const [news, renews] = usePoll(() => Api.updates(id), null, `updates:${id}`)
   const [progress, reprogress] = usePoll(() => Api.progress(id), null, `progress:${id}`)
-  const [tree, rebranch] = usePoll(() => Api.branches(id), wired === 'down' && detail.data?.status === 'running' ? Limits.WebSwarm.downMs : null, `branches:${id}`)
+  const [tree, rebranch] = usePoll(
+    () => Api.branches(id),
+    wired === 'down' && detail.data?.status === 'running' ? Limits.WebSwarm.downMs : null,
+    `branches:${id}`,
+  )
   const wishes = useWishes(shelf.data?.artifacts)
   const opened = useQuery('r')
   const [prefill] = useState(() => asked())
   const [note, setNote] = useState(prefill.note)
   const [focus, setFocus] = useState(0)
-  const [riding, setRiding] = useState<{ anchor?: HTMLElement | undefined } | undefined>(() => (prefill.note || here().searchParams.has('fund') ? {} : undefined))
+  const [riding, setRiding] = useState<{ anchor?: HTMLElement | undefined } | undefined>(() =>
+    prefill.note || here().searchParams.has('fund') ? {} : undefined,
+  )
   const [stir, setStir] = useState(0)
   const [lending, setLending] = useState<Intent>()
-  const [traced, setTraced] = useState(false)
   const [agent, setAgent] = useState<number>()
   const [item, setItem] = useState<Drive.Item>()
   const [peer, setPeer] = useState<number>()
@@ -128,11 +139,23 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
   if (!detail.data)
     return detail.error ? (
       <Lost title={/no swarm/i.test(detail.error) ? 'This swarm is gone.' : "Can't reach Swarms."}>
-        {!/no swarm/i.test(detail.error) && <button className="lost-row" onClick={() => location.reload()} type="button">Try again <span aria-hidden="true">↻</span></button>}
-        <Link className="lost-row" replace to="/ideas">All swarms <span aria-hidden="true">→</span></Link>
+        {!/no swarm/i.test(detail.error) && (
+          <button className="lost-row" onClick={() => location.reload()} type="button">
+            Try again <span aria-hidden="true">↻</span>
+          </button>
+        )}
+        <Link className="lost-row" replace to="/ideas">
+          All swarms <span aria-hidden="true">→</span>
+        </Link>
       </Lost>
     ) : (
-      <section className="page lost" aria-busy="true"><span className="lost-orbit" aria-hidden="true"><i /><i /><i /></span></section>
+      <section className="page lost" aria-busy="true">
+        <span className="lost-orbit" aria-hidden="true">
+          <i />
+          <i />
+          <i />
+        </span>
+      </section>
     )
 
   const swarm: Detail = detail.data
@@ -142,6 +165,13 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
   const hosted = Drive.hosts(board?.crew ?? 'both')
   const stood = Status.standing(swarm)
   const running = stood.word === 'Working' || stood.word === 'Stuck'
+  const now = Now.describe(swarm, {
+    archived,
+    canSteer: steers,
+    me: wallet.session?.address ?? wallet.address,
+    ownAi: props.config?.ownAi,
+  })
+  const skipChip = now.cta?.action === 'ai' ? 'answer' : now.cta?.action === 'back' ? 'back' : now.cta?.action === 'lend' ? 'lend' : undefined
   const artifacts = shelf.data?.artifacts ?? []
   const viewing = opened ? artifacts.find((artifact) => artifact.slug === opened) : undefined
   const named = (renamed: Summary) => {
@@ -153,6 +183,13 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
   const show = (next: Tab) => {
     if (next !== view || replying !== undefined) navigate(at(base, next), { keep: true, replace: true })
   }
+  const runAction = (action: Now.Action, anchor: HTMLElement) => {
+    if (action === 'back') steer('', anchor)
+    else if (action === 'lend' || action === 'unlend') setLending(action)
+    else if (action === 'connect') setJoining(true)
+    else if (action === 'traces') show('traces')
+    else if (action === 'own-ai') navigate('/me/ai')
+  }
   const share = () => {
     const url = location.origin + location.pathname
     if (navigator.share) void navigator.share({ title: Prose.plain(swarm.title), url }).catch(() => {})
@@ -161,12 +198,16 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
 
   return (
     <article className="swarm" data-view={view}>
-      <Head onBack={archived || !hosted ? undefined : (anchor) => steer('', anchor)} swarm={swarm}>
-        <button className="head-item" onClick={() => show('about')} role="menuitem" type="button">About</button>
-        <button className="head-item" onClick={share} role="menuitem" type="button">Share</button>
+      <Head
+        nav={{ artifacts: artifacts.length, base, code: !!swarm.code, onShow: show, view }}
+        now={now}
+        onBack={archived || !hosted ? undefined : (anchor) => steer('', anchor)}
+        swarm={swarm}
+      >
+        <button className="head-item" onClick={share} role="menuitem" type="button">
+          Share
+        </button>
         <Edit swarm={swarm} />
-        <button className="head-item" onClick={() => show('results')} role="menuitem" type="button">Results</button>
-        {swarm.code && <button className="head-item" onClick={() => show('code')} role="menuitem" type="button">Code</button>}
       </Head>
       {view === 'chat' ? (
         <div className="swarm-body">
@@ -175,6 +216,8 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
             agents={tree.data?.branches}
             config={props.config}
             item={item?.id}
+            now={now}
+            onAction={runAction}
             onArtifact={(slug) => navigate(`${base}/results?r=${encodeURIComponent(slug)}`)}
             onAgent={(next) => {
               setItem(undefined)
@@ -203,6 +246,7 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
             peer={peer}
             onBack={steer}
             onMessages={heard}
+            onReload={reload}
             onResults={() => show('results')}
             onThread={setReplying}
             tray={({ ai, note, stuck }) => (
@@ -213,6 +257,7 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
                 onConnect={welcomes ? () => setJoining(true) : undefined}
                 onLend={archived || !hosted ? undefined : setLending}
                 primed={watch}
+                skipChip={skipChip}
                 stuck={stuck}
                 swarm={swarm}
               />
@@ -222,21 +267,25 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
             visible
           />
         </div>
+      ) : view === 'traces' ? (
+        <div className="swarm-traces">
+          <Traces branches={tree.data?.branches} id={swarm.id} label={now.badge} running={running} stir={stir} visible word={stood.word} />
+        </div>
       ) : (
         <div className="swarm-page">
-          <button className="swarm-up" onClick={() => show('chat')} type="button">‹ #general</button>
           {view === 'results' && (
-            <>
-              <Results artifacts={shelf.data?.artifacts} branches={tree.data?.branches} progress={progress.data ? progress.data.progress : undefined} members={members} onChat={() => show('chat')} onOpen={(slug) => navigate(`${base}/results?r=${encodeURIComponent(slug)}`, { keep: true })} onSteer={steers ? steer : undefined} swarm={swarm} updates={news.data?.updates} wishes={wishes} />
-              {tree.data?.branches && (
-                <section className="now-traces">
-                  <button aria-expanded={traced} className="now-traces-toggle" onClick={() => setTraced(!traced)} type="button">
-                    <i aria-hidden="true" />Traces<span data-mood={state(stood.word)}>{Status.badge(swarm)}</span>
-                  </button>
-                  {traced && <Traces branches={tree.data.branches} id={swarm.id} running={running} stir={stir} label={Status.badge(swarm)} visible word={stood.word} />}
-                </section>
-              )}
-            </>
+            <Results
+              artifacts={shelf.data?.artifacts}
+              branches={tree.data?.branches}
+              progress={progress.data ? progress.data.progress : undefined}
+              members={members}
+              onChat={() => show('chat')}
+              onOpen={(slug) => navigate(`${base}/results?r=${encodeURIComponent(slug)}`, { keep: true })}
+              onSteer={steers ? steer : undefined}
+              swarm={swarm}
+              updates={news.data?.updates}
+              wishes={wishes}
+            />
           )}
           {view === 'code' && <Code repo={swarm.code} swarm={swarm.id} />}
           {view === 'about' && (
@@ -257,26 +306,53 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
       {agent !== undefined && tree.data && (
         <div className="swarm-thread">
           <button aria-label="Close the agent" className="swarm-scrim" onClick={() => setAgent(undefined)} type="button" />
-          <AgentThread branches={tree.data.branches} config={props.config} id={agent} key={agent} onClose={() => setAgent(undefined)} root={board?.root} swarm={id} />
+          <AgentThread
+            branches={tree.data.branches}
+            config={props.config}
+            id={agent}
+            key={agent}
+            onClose={() => setAgent(undefined)}
+            root={board?.root}
+            swarm={id}
+          />
         </div>
       )}
       {item !== undefined && board && (
         <div className="swarm-thread">
           <button aria-label="Close the thread" className="swarm-scrim" onClick={() => setItem(undefined)} type="button" />
-          <ItemThread config={props.config} item={board.items.find((each) => each.id === item.id) ?? item} items={board.items} key={item.id} onClose={() => setItem(undefined)} root={board.root} swarm={id} />
+          <ItemThread
+            config={props.config}
+            item={board.items.find((each) => each.id === item.id) ?? item}
+            items={board.items}
+            key={item.id}
+            members={members}
+            onClose={() => setItem(undefined)}
+            root={board.root}
+            swarm={id}
+          />
         </div>
       )}
       {leading && (
         <div className="swarm-thread">
           <button aria-label="Close the AI's steps" className="swarm-scrim" onClick={() => setLeading(false)} type="button" />
-          <Lead branches={tree.data?.branches} id={id} label={Status.badge(swarm)} onClose={() => setLeading(false)} running={running} stir={stir} word={stood.word} />
+          <Lead branches={tree.data?.branches} id={id} label={now.badge} onClose={() => setLeading(false)} running={running} stir={stir} word={stood.word} />
         </div>
       )}
-      {lending && !archived && <LendSheet config={props.config} intent={lending} onChange={() => void reload()} onClose={() => setLending(undefined)} swarm={swarm} />}
+      {lending && !archived && (
+        <LendSheet config={props.config} intent={lending} onChange={() => void reload()} onClose={() => setLending(undefined)} swarm={swarm} />
+      )}
       {peer !== undefined && board && (
         <div className="swarm-thread">
           <button aria-label="Close the agent" className="swarm-scrim" onClick={() => setPeer(undefined)} type="button" />
-          <PeerThread config={props.config} id={peer} key={`p${peer}`} onClose={() => setPeer(undefined)} peer={board.peers?.find((each) => each.id === peer)} root={board.root} swarm={id} />
+          <PeerThread
+            config={props.config}
+            id={peer}
+            key={`p${peer}`}
+            onClose={() => setPeer(undefined)}
+            peer={board.peers?.find((each) => each.id === peer)}
+            root={board.root}
+            swarm={id}
+          />
         </div>
       )}
       {joining && welcomes && <JoinSheet onClose={() => setJoining(false)} swarm={swarm} />}

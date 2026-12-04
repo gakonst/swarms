@@ -10,6 +10,7 @@ import { Lost } from './Lost.tsx'
 import * as Local from './local.ts'
 import * as Names from './names.ts'
 import { Shell } from './Shell.tsx'
+import type { Tab } from './Strip.tsx'
 import { Me, Profile } from './Profile.tsx'
 import { OwnAi } from './OwnAi.tsx'
 import { Authorize } from './Authorize.tsx'
@@ -45,6 +46,15 @@ function warmSwarm() {
   ])
 }
 
+function namedRoute(path: string) {
+  const direct = Nickname.parse(path)
+  if (direct) return direct
+  const stripped = path.replace(/\/traces\/?$/, '')
+  if (stripped === path) return undefined
+  const base = Nickname.parse(stripped)
+  return base && !base.tail ? { name: base.name, tail: '/traces' } : undefined
+}
+
 if (typeof window !== 'undefined') {
   warmer((path) => {
     const route = path.replace(/[?#].*$/, '').replace(/\/$/, '')
@@ -52,8 +62,8 @@ if (typeof window !== 'undefined') {
     if (route === '/about') void import('./About.tsx').then((module) => preload('about', module.About))
     if (route === '/docs') void import('./Docs.tsx').then((module) => preload('docs', module.Docs))
     if (route === '/faq') void import('./Faq.tsx').then((module) => preload('faq', module.Faq))
-    const [, id, tail] = /^\/s\/([^/?#]+)(\/chat|\/code|\/results|\/board|\/about|\/[ntc]\/[^/?#]+)?\/?(?:[?#]|$)/.exec(path) ?? []
-    const named = Nickname.parse(route)
+    const [, id, tail] = /^\/s\/([^/?#]+)(\/chat|\/code|\/results|\/board|\/traces|\/about|\/[ntc]\/[^/?#]+)?\/?(?:[?#]|$)/.exec(path) ?? []
+    const named = namedRoute(route)
     if (named)
       void warmSwarm()
         .then(() => Names.warm(named.name))
@@ -111,8 +121,6 @@ function Missing() {
   )
 }
 
-type Tab = 'chat' | 'board' | 'results' | 'code' | 'about'
-
 function Picked(props: { base: string; config: Config | undefined; id: string; nid: string | undefined; tail: string; view: Tab }) {
   const [detail] = usePoll(() => Api.swarm(props.id, false), null, props.id)
   const data = detail.data
@@ -147,13 +155,24 @@ const bare = new Set(['/board', '/oauth/authorize', '/cli/login'])
 export function App() {
   const path = usePath()
   const config = useConfig()
-  const matched = /^\/s\/([^/]+)((?:\/chat|\/code|\/results|\/board|\/about)|\/[ntc]\/([^/]+))?\/?$/.exec(path)
-  const named = matched ? undefined : Nickname.parse(path)
+  const matched = /^\/s\/([^/]+)((?:\/chat|\/code|\/results|\/board|\/traces|\/about)|\/[ntc]\/([^/]+))?\/?$/.exec(path)
+  const named = matched ? undefined : namedRoute(path)
   const found = Names.useNamed(named?.name)
   const swarm = matched?.[1] ? decodeURIComponent(matched[1]) : typeof found === 'object' && found ? found.swarm : undefined
   const tail = (matched ? matched[2] : named?.tail) ?? ''
   const node = /^\/[nt]\/([^/]+)$/.exec(tail)?.[1]
-  const view: Tab = node || tail === '/board' ? 'board' : tail === '/code' ? 'code' : tail === '/results' ? 'results' : tail === '/about' ? 'about' : 'chat'
+  const view: Tab =
+    node || tail === '/board'
+      ? 'board'
+      : tail === '/code'
+        ? 'code'
+        : tail === '/results'
+          ? 'results'
+          : tail === '/traces'
+            ? 'traces'
+            : tail === '/about'
+              ? 'about'
+              : 'chat'
   const free = !!named && found === null
   const idea = free ? problems.find((each) => each.id === named?.name) : undefined
   const rider = /^\/u\/([^/]+)\/?$/.exec(path)?.[1]

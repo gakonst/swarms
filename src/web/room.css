@@ -1689,11 +1689,9 @@ html {
 .lead-thread-body { padding:0; }
 .lead-thread-body .traces { margin:0; border:0; }
 .lead-thread-body .traces-box { height:auto; max-height:none; min-height:100%; }
-.door-say { display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; margin:0 4px 8px; font-size:13.5px; line-height:1.45; color:var(--soft); }
-.door-say span { flex:1 1 200px; min-width:0; }
-.door-act { flex:none; min-height:36px; padding:0 16px; border:0; border-radius:999px; background:var(--high); font:13px var(--mono); color:var(--bg); cursor:pointer; transition:opacity .15s var(--ease); }
-.door-act[data-quiet] { min-height:32px; padding:0 4px; background:none; color:var(--fg); text-decoration:underline; text-underline-offset:3px; }
+.door-say { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; margin:0 2px 6px; font-size:13px; line-height:1.35; color:var(--soft); }
+.door-say span { flex:1 1 180px; min-width:0; }
+.door-act { flex:none; min-height:32px; padding:0 14px; border:0; border-radius:999px; background:var(--high); font:12px var(--mono); color:var(--bg); cursor:pointer; transition:opacity .15s var(--ease); }
+.door-act[data-quiet] { min-height:28px; padding:0 4px; background:none; color:var(--fg); text-decoration:underline; text-underline-offset:3px; }
 @media (hover: hover) and (pointer: fine) { .door-act:hover { opacity:.85; } }
 .chat-foot .chat-compose .username { padding:0; border:0; background:none; }
-.room-ai { display:flex; gap:8px; margin:0 4px 8px; font-size:13.5px; line-height:1.45; color:var(--soft); }
-.room-ai > span { color:var(--muted); }
