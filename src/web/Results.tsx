@@ -1,65 +1,160 @@
-import { useState } from 'react'
-import * as Answer from '../shared/Answer.ts'
-import type { Artifact, Branch, Detail, Member, Update } from '../shared/Api.ts'
-import type { Progress } from '../shared/Progress.ts'
-import type * as Wishlist from '../shared/Wishlist.ts'
-import { Explored } from './Explored.tsx'
-import { ago, short, usd } from './format.ts'
-import { useNow } from './hooks.ts'
-import { Inline, Markdown } from './Markdown.tsx'
-import * as News from './news.ts'
-import * as Limits from '../shared/Limits.ts'
+import { useState } from "react";
+import * as Answer from "../shared/Answer.ts";
+import type { Artifact, Branch, Detail, Member, Update } from "../shared/Api.ts";
+import type { Progress } from "../shared/Progress.ts";
+import * as Status from "../shared/Status.ts";
+import type * as Wishlist from "../shared/Wishlist.ts";
+import { Explored } from "./Explored.tsx";
+import { ago, short, spent, usd } from "./format.ts";
+import { useNow } from "./hooks.ts";
+import { Inline, Markdown } from "./Markdown.tsx";
+import * as News from "./news.ts";
+import * as Limits from "../shared/Limits.ts";
 
 function source(artifact: Artifact) {
-  return /^https?:/.test(artifact.url) ? `${artifact.url}?v=${artifact.version}` : artifact.url
+  return /^https?:/.test(artifact.url) ? `${artifact.url}?v=${artifact.version}` : artifact.url;
 }
 
-const marks = { image: '◩', json: '{ }', markdown: '¶', page: '▦', table: '▤', text: '≡' } as const
+const marks = { image: "◩", json: "{ }", markdown: "¶", page: "▦", table: "▤", text: "≡" } as const;
 
 function Preview(props: { artifact: Artifact }) {
-  const artifact = props.artifact
-  if (artifact.form === 'page')
+  const artifact = props.artifact;
+  if (artifact.form === "page")
     return (
       <span className="made-preview" data-form="page">
-        <iframe aria-hidden="true" loading="lazy" referrerPolicy="no-referrer" sandbox="allow-scripts" scrolling="no" src={source(artifact)} tabIndex={-1} title="" />
+        <iframe
+          aria-hidden="true"
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          sandbox="allow-scripts"
+          scrolling="no"
+          src={source(artifact)}
+          tabIndex={-1}
+          title=""
+        />
       </span>
-    )
-  if (artifact.form === 'image') return <span className="made-preview" data-form="image"><img alt="" loading="lazy" src={source(artifact)} /></span>
-  return <span className="made-preview" data-form={artifact.form}><i aria-hidden="true">{marks[artifact.form]}</i></span>
+    );
+  if (artifact.form === "image")
+    return (
+      <span className="made-preview" data-form="image">
+        <img alt="" loading="lazy" src={source(artifact)} />
+      </span>
+    );
+  return (
+    <span className="made-preview" data-form={artifact.form}>
+      <i aria-hidden="true">{marks[artifact.form]}</i>
+    </span>
+  );
+}
+
+function UpdateRow(props: { count: number; text: string }) {
+  const gist = Answer.gist(props.text) || "An update";
+  const text = props.text.trim();
+  const expandable = text !== gist.trim() && text.length > gist.length;
+  if (!expandable)
+    return (
+      <p className="news-line">
+        <Inline text={gist} />
+        {props.count > 1 && <small className="news-count">×{props.count}</small>}
+      </p>
+    );
+  return (
+    <details className="news-fold">
+      <summary>
+        <span>
+          <Inline text={gist} />
+          {props.count > 1 && <small className="news-count">×{props.count}</small>}
+        </span>
+      </summary>
+      <Markdown text={props.text} />
+    </details>
+  );
 }
 
 export function Results(props: {
-  artifacts: readonly Artifact[] | undefined
-  branches: readonly Branch[] | undefined
-  progress: Progress | null | undefined
-  members: readonly Member[]
-  onChat: () => void
-  onOpen: (slug: string) => void
-  onSteer: ((note: string) => void) | undefined
-  swarm: Detail
-  updates: readonly Update[] | undefined
-  wishes: readonly Wishlist.Wish[]
+  artifacts: readonly Artifact[] | undefined;
+  branches: readonly Branch[] | undefined;
+  progress: Progress | null | undefined;
+  members: readonly Member[];
+  onChat: () => void;
+  onOpen: (slug: string) => void;
+  onSteer: ((note: string) => void) | undefined;
+  swarm: Detail;
+  updates: readonly Update[] | undefined;
+  wishes: readonly Wishlist.Wish[];
 }) {
-  const swarm = props.swarm
-  const now = useNow(Limits.Clock.minuteMs)
-  const [more, setMore] = useState(false)
-  const handle = (address: string) => props.members.find((member) => member.address === address)?.handle ?? short(address)
-  const made = (props.artifacts ?? []).filter((artifact) => artifact.slug !== 'wishlist' && artifact.slug !== 'surface')
-  const pictured = made.filter((artifact) => artifact.form === 'page' || artifact.form === 'image')
-  const written = made.filter((artifact) => artifact.form !== 'page' && artifact.form !== 'image')
-  const asked = [...swarm.notes].sort((a, b) => Number(b.weight) - Number(a.weight)).slice(0, Limits.WebResults.asked)
+  const swarm = props.swarm;
+  const now = useNow(Limits.Clock.minuteMs);
+  const [more, setMore] = useState(false);
+  const handle = (address: string) =>
+    props.members.find((member) => member.address === address)?.handle ?? short(address);
+  const made = (props.artifacts ?? []).filter(
+    (artifact) => artifact.slug !== "wishlist" && artifact.slug !== "surface",
+  );
+  const pictured = made.filter((artifact) => artifact.form === "page" || artifact.form === "image");
+  const written = made.filter((artifact) => artifact.form !== "page" && artifact.form !== "image");
+  const asked = [...swarm.notes]
+    .sort((a, b) => Number(b.weight) - Number(a.weight))
+    .slice(0, Limits.WebResults.asked);
   const items = News.folded([
-    ...swarm.contributions.map((item, index): News.Item => ({ amount: item.amount, at: item.at, key: `c${index}`, kind: 'backed', note: item.note, who: handle(item.contributor) })),
-    ...(props.updates ?? []).filter((update) => update.text.trim()).map((update, index): News.Item => ({ at: update.at, count: 1, key: `u${index}`, kind: 'update', text: update.text })),
-  ])
-  const shown = more ? items : items.slice(0, Limits.WebResults.shown)
+    ...swarm.contributions.map((item, index): News.Item => ({
+      amount: item.amount,
+      at: item.at,
+      key: `c${index}`,
+      kind: "backed",
+      note: item.note,
+      who: handle(item.contributor),
+    })),
+    ...(props.updates ?? [])
+      .filter((update) => update.text.trim())
+      .map((update, index): News.Item => ({
+        at: update.at,
+        count: 1,
+        key: `u${index}`,
+        kind: "update",
+        text: update.text,
+      })),
+  ]);
+  const shown = more ? items : items.slice(0, Limits.WebResults.shown);
+  const counts = swarm.board?.counts;
+  const out = Status.broke(swarm);
 
-  if (!props.artifacts) return <div aria-busy="true" className="results" />
+  if (!props.artifacts)
+    return (
+      <div aria-busy="true" className="results">
+        <p className="result-quiet">Loading results…</p>
+      </div>
+    );
 
   return (
     <div className="results">
-      <section className="result-section" aria-labelledby="made-title">
-        <h2 className="sr-only" id="made-title">Results</h2>
+      <dl aria-label="Swarm summary" className="result-metrics">
+        {counts && (
+          <>
+            <div>
+              <dt>Done</dt>
+              <dd>{counts.done}</dd>
+            </div>
+            <div>
+              <dt>Dead ends</dt>
+              <dd>{counts.dead}</dd>
+            </div>
+          </>
+        )}
+        <div>
+          <dt>Spent</dt>
+          <dd>{spent(swarm.spent)}</dd>
+        </div>
+        <div data-out={out || undefined}>
+          <dt>Left</dt>
+          <dd>{Status.planned(swarm) ? "On plan" : usd(swarm.remaining)}</dd>
+        </div>
+      </dl>
+
+      <section aria-labelledby="made-title" className="result-section">
+        <h2 className={made.length ? undefined : "sr-only"} id="made-title">
+          {made.length ? `Artifacts (${made.length})` : "Results"}
+        </h2>
         {pictured.length > 0 && (
           <ul className="made">
             {pictured.map((artifact) => (
@@ -67,7 +162,9 @@ export function Results(props: {
                 <button onClick={() => props.onOpen(artifact.slug)} type="button">
                   <Preview artifact={artifact} />
                   <span className="made-text">
-                    <b><Inline text={artifact.title} /></b>
+                    <b>
+                      <Inline text={artifact.title} />
+                    </b>
                     {artifact.summary && <Inline text={artifact.summary} />}
                     {artifact.updatedAt && <small>Updated {ago(artifact.updatedAt, now)}</small>}
                   </span>
@@ -83,7 +180,9 @@ export function Results(props: {
                 <button onClick={() => props.onOpen(artifact.slug)} type="button">
                   <i aria-hidden="true">{marks[artifact.form]}</i>
                   <span>
-                    <b><Inline text={artifact.title} /></b>
+                    <b>
+                      <Inline text={artifact.title} />
+                    </b>
                     {artifact.summary && <Inline text={artifact.summary} />}
                   </span>
                   {artifact.updatedAt && <small>{ago(artifact.updatedAt, now)}</small>}
@@ -96,9 +195,13 @@ export function Results(props: {
       </section>
 
       {(props.branches?.length ?? 0) > 0 && (
-        <section className="result-section" aria-labelledby="explored-title">
+        <section aria-labelledby="explored-title" className="result-section">
           <h2 id="explored-title">How it got here</h2>
-          <Explored branches={props.branches} progress={props.progress} running={swarm.status === 'running'} />
+          <Explored
+            branches={props.branches}
+            progress={props.progress}
+            running={swarm.status === "running"}
+          />
         </section>
       )}
 
@@ -108,9 +211,17 @@ export function Results(props: {
           <ul className="asked">
             {asked.map((note) => (
               <li key={note.id}>
-                <span className="asked-text">“<Inline text={note.note} />”</span>
-                <span className="asked-weight">{usd(note.weight)} · {note.backers} backer{note.backers === 1 ? '' : 's'}</span>
-                {props.onSteer && <button onClick={() => props.onSteer?.(note.note)} type="button">+ Steer this</button>}
+                <span className="asked-text">
+                  “<Inline text={note.note} />”
+                </span>
+                <span className="asked-weight">
+                  {usd(note.weight)} · {note.backers} backer{note.backers === 1 ? "" : "s"}
+                </span>
+                {props.onSteer && (
+                  <button onClick={() => props.onSteer?.(note.note)} type="button">
+                    + Steer this
+                  </button>
+                )}
               </li>
             ))}
           </ul>
@@ -124,13 +235,18 @@ export function Results(props: {
             {shown.map((item) => (
               <li data-kind={item.kind} key={item.key}>
                 <span className="news-when">{ago(item.at, now)}</span>
-                {item.kind === 'backed' ? (
-                  <p><b>{item.who}</b> backed it · {usd(item.amount)}{item.note ? <span className="news-note"> “<Inline text={item.note} />”</span> : null}</p>
+                {item.kind === "backed" ? (
+                  <p className="news-line">
+                    <b>{item.who}</b> backed it · {usd(item.amount)}
+                    {item.note ? (
+                      <span className="news-note">
+                        {" "}
+                        “<Inline text={item.note} />”
+                      </span>
+                    ) : null}
+                  </p>
                 ) : (
-                  <details>
-                    <summary><Inline text={Answer.gist(item.text) || 'An update'} />{item.count > 1 && <small className="news-count"> ×{item.count}</small>}</summary>
-                    <Markdown text={item.text} />
-                  </details>
+                  <UpdateRow count={item.count} text={item.text} />
                 )}
               </li>
             ))}
@@ -138,18 +254,30 @@ export function Results(props: {
         ) : (
           <p className="result-quiet">No updates yet.</p>
         )}
-        {items.length > shown.length && <button className="result-link" onClick={() => setMore(true)} type="button">Show all {items.length}</button>}
+        {items.length > Limits.WebResults.shown && (
+          <button
+            className="result-link"
+            onClick={() => setMore((current) => !current)}
+            type="button"
+          >
+            {more ? "Show fewer" : `Show ${items.length - shown.length} more`}
+          </button>
+        )}
       </section>
 
       {props.wishes.length > 0 && (
         <section className="result-section">
           <h2>It needs</h2>
           <ul className="needs">
-            {props.wishes.slice(0, Limits.WebResults.wishes).map((wish, index) => <li key={index}>{wish.want}</li>)}
+            {props.wishes.slice(0, Limits.WebResults.wishes).map((wish, index) => (
+              <li key={index}>{wish.want}</li>
+            ))}
           </ul>
-          <button className="result-link" onClick={props.onChat} type="button">Can you help? Say so in the chat →</button>
+          <button className="result-link" onClick={props.onChat} type="button">
+            Can you help? Say so in the chat →
+          </button>
         </section>
       )}
     </div>
-  )
+  );
 }

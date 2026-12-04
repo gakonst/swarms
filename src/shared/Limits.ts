@@ -1481,6 +1481,7 @@ export const WebHello = {
 } as const
 
 export const WebHome = {
+  liveMost: 4,
   cellsLeast: 8,
   cellsMost: 44,
   cellsPerRoot: 4,
@@ -1519,6 +1520,7 @@ export const WebResults = {
 } as const
 
 export const WebRoom = {
+  doneGroupLeast: 2,
   boardMost: 3,
   here: 4,
   hues: 360,
@@ -1558,19 +1560,14 @@ export const WebStrip = {
   backers: 3,
 } as const
 
-export const WebSurface = {
-  height: 150,
-  midPad: 0.2,
-  pad: 14,
-  spreadPad: 0.4,
-  tenthsAbove: 10,
-  wholeAbove: 100,
-  width: 600,
+export const WebNow = {
+  headlineChars: 140,
+  titleChars: 72,
 } as const
 
 export const WebSwarm = {
   chips: 2,
-  headFacts: 2,
+  headFacts: 3,
   detailMs: 10_000,
   downMs: 30_000,
   leftLeast: 0.005,

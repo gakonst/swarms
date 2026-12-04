@@ -111,6 +111,7 @@ async function nickname(seed: string): Promise<Outcome> {
         a.deepEqual(Nickname.parse('/pequalsnp/n/0123456789/'), { name: 'pequalsnp', tail: '/n/0123456789' })
         a.deepEqual(Nickname.parse('/pequalsnp/t/0123456789'), { name: 'pequalsnp', tail: '/t/0123456789' })
         a.deepEqual(Nickname.parse('/pequalsnp/chat'), { name: 'pequalsnp', tail: '/chat' })
+        a.deepEqual(Nickname.parse('/pequalsnp/traces'), { name: 'pequalsnp', tail: '/traces' })
         for (const path of ['/new', '/s/abc', '/v1/swarms', '/pequalsnp/other', '/favicon.ico', '/', '/0123456789ab'])
           a.equal(Nickname.parse(path), undefined, path)
         a.equal(Nickname.path({ id: 'abc123abc123', nickname: 'pequalsnp' }), '/pequalsnp')

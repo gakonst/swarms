@@ -470,5 +470,6 @@ export function flush(self: Swarm) {
 }
 
 export function crewed(self: Swarm): Crew {
-  return self.kv.get<Crew>('crew') ?? crew()
+  const kept = self.kv.get<unknown>('crew')
+  return kept && typeof kept === 'object' && 'ended' in kept && 'names' in kept ? (kept as Crew) : crew()
 }

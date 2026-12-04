@@ -1,5 +1,5 @@
 # Files not yet in prettier's format (.prettierrc.json). Every other file is checked; pnpm fmt <file> formats one, and its line goes in the same commit.
-# path count why; 266 allowed. The list only shrinks.
+# path count why; 143 allowed. The list only shrinks.
 cli/src/auth.ts 1 pre-existing hand formatting
 cli/src/commands/account.ts 1 pre-existing hand formatting
 cli/src/commands/completion.ts 1 pre-existing hand formatting
@@ -40,7 +40,6 @@ src/web/Docs.tsx 1 pre-existing hand formatting
 src/web/Edit.tsx 1 pre-existing hand formatting
 src/web/Explored.tsx 1 pre-existing hand formatting
 src/web/Headline.tsx 1 pre-existing hand formatting
-src/web/Home.tsx 1 pre-existing hand formatting
 src/web/Machines.tsx 1 pre-existing hand formatting
 src/web/Markdown.tsx 1 pre-existing hand formatting
 src/web/Node.tsx 1 pre-existing hand formatting
@@ -48,12 +47,7 @@ src/web/Picture.tsx 1 pre-existing hand formatting
 src/web/Reactions.tsx 1 pre-existing hand formatting
 src/web/Repo.tsx 1 pre-existing hand formatting
 src/web/Results.tsx 1 pre-existing hand formatting
-src/web/Room.tsx 1 pre-existing hand formatting
 src/web/Steering.tsx 1 pre-existing hand formatting
-src/web/Strip.tsx 1 pre-existing hand formatting
-src/web/Surface.tsx 1 pre-existing hand formatting
-src/web/Swarm.tsx 1 pre-existing hand formatting
-src/web/Thread.tsx 1 pre-existing hand formatting
 src/web/Traces.tsx 1 pre-existing hand formatting
 src/web/Tree.tsx 1 pre-existing hand formatting
 src/web/TreePage.tsx 1 pre-existing hand formatting

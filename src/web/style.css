@@ -133,8 +133,9 @@
   --field-bg: var(--bg);
   --field-line: var(--rule);
   --field-hover: var(--edge);
-  --field-focus: var(--muted);
-  --field-ring: 0 0 0 3px rgba(0, 0, 0, 0.06);
+  --field-focus: var(--soft);
+  --field-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+  --field-ring: 0 0 0 3px rgba(0, 0, 0, 0.07), 0 1px 2px rgba(0, 0, 0, 0.04);
 }
 
 @media (min-width: 600px) {
@@ -1244,8 +1245,43 @@ kbd::after {
   }
 }
 
-:is(.btn, .chip, .chat-send, .chat-ai, .home-send, .home-chip, .mode, .sheet-close, .thread-close, .viewer-close, .find-close, .tab-close, .hello-close, .since-close):not(:disabled):active {
+:is(.btn, .chip, .chat-send, .chat-ai, .home-send, .home-chip, .mode, .start-way, .start-idea, .hub-toggle, .sheet-close, .thread-close, .viewer-close, .find-close, .tab-close, .hello-close, .since-close):not(:disabled):active {
   transform: scale(0.97);
+}
+
+:is(.connect-tile, .home-card, .home-live-card):not(:disabled):active {
+  transform: scale(0.99);
+}
+
+.mood-dot {
+  display: inline-block;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--edge);
+}
+
+.mood-dot[data-mood='live'] {
+  background: var(--green);
+  box-shadow: 0 0 0 1px var(--green-line);
+  animation: live 1.6s ease-in-out infinite;
+}
+
+.mood-dot[data-mood='money'] {
+  background: var(--red);
+}
+
+.mood-dot[data-mood='stuck'] {
+  background: var(--warn);
+}
+
+.mood-dot[data-mood='done'] {
+  background: var(--fg);
+}
+
+.mood-dot[data-mood='idle'] {
+  background: var(--edge);
 }
 
 .field {
@@ -1261,9 +1297,11 @@ kbd::after {
   color: var(--fg);
   font: var(--body);
   caret-color: var(--fg);
+  box-shadow: var(--field-shadow);
   transition:
     border-color 0.15s var(--ease),
-    box-shadow 0.15s var(--ease);
+    box-shadow 0.15s var(--ease),
+    background-color 0.15s var(--ease);
 }
 
 textarea.field {

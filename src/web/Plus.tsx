@@ -16,6 +16,7 @@ export function Plus(props: {
   onConnect?: (() => void) | undefined
   onLend?: ((intent: Intent) => void) | undefined
   primed?: ((node: HTMLElement | null) => void) | undefined
+  skipChip?: Tray.Chip | undefined
   stuck?: string | undefined
   swarm: Detail
 }) {
@@ -72,7 +73,7 @@ export function Plus(props: {
     lenders: lenders.length,
     short: left < Limits.WebHump.toolsUsd,
     stuck: !!props.stuck,
-  })
+  }).filter((chip) => chip !== props.skipChip)
   const words = Tray.chipped(plan)
   const hide = (chip: Tray.Chip) => {
     const next = [...hidden.filter((one) => !one.startsWith(chip)), named(chip)]

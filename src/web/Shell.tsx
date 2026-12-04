@@ -1,22 +1,23 @@
 import { type ReactNode, type TouchEvent, useEffect, useRef, useState } from 'react'
 import type { Config, Listing, Summary } from '../shared/Api.ts'
+import * as Limits from '../shared/Limits.ts'
 import { decimal } from '../shared/Memo.ts'
 import * as Nickname from '../shared/Nickname.ts'
-import * as Limits from '../shared/Limits.ts'
+import * as Status from '../shared/Status.ts'
 import { Alert, explain } from './Alert.tsx'
-import { MoneyChip } from './Chip.tsx'
 import { ConnectRow } from './Connect.tsx'
 import { signed, usd } from './format.ts'
 import { useHello, Welcome } from './Hello.tsx'
 import { board } from './Home.tsx'
 import { useFunding, useWallet } from './hooks.ts'
 import { Inline } from './Markdown.tsx'
+import * as Now from './now.ts'
 import { Overlay } from './Overlay.tsx'
-import { SignIn } from './SignIn.tsx'
 import { mine } from './Profile.tsx'
 import { Avatar } from './Room.tsx'
 import { Link, navigate, usePath } from './router.tsx'
 import { Opener, Palette, remember, useShortcut } from './Search.tsx'
+import { SignIn } from './SignIn.tsx'
 import * as Wallet from './wallet.ts'
 import * as Wire from './wire.ts'
 
@@ -165,7 +166,14 @@ export function Account(props: { config: Config | undefined }) {
   )
 }
 
-function Side(props: { config: Config | undefined; current: string | undefined; items: readonly Summary[]; loading: boolean }) {
+function Side(props: {
+  config: Config | undefined
+  current: string | undefined
+  heads: Listing['heads'] | undefined
+  items: readonly Summary[]
+  loading: boolean
+  path: string
+}) {
   const hello = useHello()
   return (
     <nav aria-label="Swarms" className="dock">
@@ -185,18 +193,41 @@ function Side(props: { config: Config | undefined; current: string | undefined; 
         </span>
       </Opener>
       <ol className="dock-list" data-loading={props.loading || undefined}>
-        {props.items.map((swarm) => (
-          <li key={swarm.id}>
-            <Link className="dock-row dock-swarm" lit={props.current === swarm.id} to={Nickname.path(swarm)}>
-              <Inline className="dock-name" text={swarm.title} />
-              <MoneyChip swarm={swarm} />
-            </Link>
-          </li>
-        ))}
+        {props.items.map((swarm) => {
+          const brief = Now.summary(swarm, props.heads?.[swarm.id])
+          return (
+            <li key={swarm.id}>
+              <Link
+                className="dock-row dock-swarm"
+                lit={props.current === swarm.id}
+                title={swarm.title + ' — ' + brief.badge + ' · ' + Status.money(swarm)}
+                to={Nickname.path(swarm)}
+              >
+                <i aria-hidden="true" className="mood-dot dock-dot" data-mood={brief.mood} />
+                <Inline className="dock-name" text={swarm.title} />
+                <span className="dock-short" data-mood={brief.mood}>
+                  {brief.short}
+                </span>
+              </Link>
+            </li>
+          )
+        })}
       </ol>
-      <Link className="dock-row dock-start" to="/new">
-        <i aria-hidden="true">+</i>Start a swarm
-      </Link>
+      <div className="dock-actions">
+        <Link className="dock-row dock-start" lit={props.path === '/new'} to="/new">
+          <i aria-hidden="true">+</i>
+          <span>Start a swarm</span>
+        </Link>
+        {props.config?.ownAi !== false && (
+          <Link className="dock-row dock-ai" lit={props.path === '/me/ai'} to="/me/ai">
+            <span aria-hidden="true" className="dock-glyph">
+              ✦
+            </span>
+            <span className="dock-name">Your AI</span>
+            <span className="dock-meta">Plans</span>
+          </Link>
+        )}
+      </div>
       <Account config={props.config} />
     </nav>
   )
@@ -280,7 +311,7 @@ export function Shell(props: { channel: string | undefined; children: ReactNode;
         </svg>
       </button>
       <div className="drawer" id="channels">
-        <Side config={props.config} current={props.channel} items={items} loading={!list.data} />
+        <Side config={props.config} current={props.channel} heads={list.data?.heads} items={items} loading={!list.data} path={path} />
       </div>
       <div className="hub-main" inert={listing || undefined}>
         {props.children}

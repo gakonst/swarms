@@ -34,7 +34,7 @@ export const indexes = [
 ]
 
 export const opening =
-  'Board: the goal, the plan and the backlog. The lead posts the next items here and works them without waiting for anyone. Reply in this thread to add an item or steer: your items go first.'
+  'Board: the goal, the plan and the backlog. The lead posts the next items here and works them without waiting for anyone. Send a message to the AI to add an item or steer: your items go first.'
 
 export type Order = { halt: Halt } | { items: Item[]; text: string }
 
@@ -226,9 +226,9 @@ export function order(self: Swarm, input: { choice: Machine.Choice; n: number; n
   if ('halt' in input.choice) return { halt: input.choice.halt }
   let fields = Machine.fields(found.board)
   const held = fields.halt
-  if (held?.why === 'limited' && input.now < held.until && input.choice.source === 'plan') return { halt: held }
+  if (held?.why === 'limited' && input.now < held.until && input.choice.source === 'plan' && !input.choice.rider) return { halt: held }
   if (fields.cap !== null && fields.turns >= fields.cap && fields.counted < input.n) return { halt: { cap: fields.cap, turns: fields.turns, why: 'capped' } }
-  fields = { ...fields, halt: null }
+  fields = { ...fields, halt: null, ...(held?.why === 'stuck' ? { misses: 0 } : {}) }
   const before = live(self)
   const sql = self.ctx.storage.sql
   if (!where(self, "state = 'flying' AND turn = ?", input.n).length) {
@@ -361,11 +361,12 @@ export function refused(self: Swarm, input: { detail: string; now: number; statu
   return signedOut ? { plan, why: 'revoked' } : null
 }
 
-export function unhalt(self: Swarm) {
+export function unhalt(self: Swarm, unplan = false) {
   const found = lifecycle(self)
-  if (found.state === 'unboarded' || found.board.halt === null) return
+  if (found.state === 'unboarded') return
+  if (found.board.halt === null && (!unplan || (found.board.source !== 'plan' && found.board.plan === null))) return
   const now = live(self)
-  Machine.write(store(self), now, { ...Machine.fields(found.board), halt: null }, now, Machine.rev(found))
+  Machine.write(store(self), now, { ...Machine.fields(found.board), halt: null, ...(unplan ? { plan: null, source: null } : {}) }, now, Machine.rev(found))
 }
 
 export function halted(self: Swarm, halt: Halt) {
@@ -458,8 +459,8 @@ export async function plans(self: Swarm, row: Pick<Store.Row, 'creator'>, fresh 
 }
 
 export function crew(self: Swarm): Crew {
-  const kept = self.kv.get<string>('crew')
-  return Shared.crews.find((one) => one === kept) ?? 'both'
+  const kept = self.kv.get<unknown>('board:crew') ?? self.kv.get<unknown>('crew')
+  return typeof kept === 'string' ? (Shared.crews.find((one) => one === kept) ?? 'both') : 'both'
 }
 
 type PeerRow = { at: number; done: number; id: number; item: number | null; model: string; name: string; owner: string; seen: number }

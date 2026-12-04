@@ -22,6 +22,7 @@ function Sheet(props: { config: Config | undefined; intent: Lend.Intent; onChang
   const wallet = useWallet()
   const [now, setNow] = useState<Lend.Lend>(Lend.closed)
   const [code, setCode] = useState('')
+  const [copied, setCopied] = useState(false)
   const live = useRef(now)
   const alive = useRef(true)
   const popup = useRef<Window | null>(null)
@@ -52,14 +53,24 @@ function Sheet(props: { config: Config | undefined; intent: Lend.Intent; onChang
     const opened = window.open('', 'plan-' + plan, Linking.features)
     popup.current = opened
     setCode('')
+    setCopied(false)
     try {
       const started = await Api.ownSignIn(plan)
       const url = started.code ? Linking.coded(started.url, started.code) : started.url
       if (opened && !opened.closed) opened.location.href = url
       const until = started.expires_at ?? Date.now() + Limits.OwnAiFlow.signInMs
       if (plan === 'codex' && started.code) {
-        void navigator.clipboard?.writeText(started.code).catch(() => undefined)
-        move({ code: started.code, poll: started.poll_after_ms ?? Limits.OwnAiFlow.pollMs, type: 'device', until, url })
+        void navigator.clipboard
+          ?.writeText(started.code)
+          .then(() => alive.current && setCopied(true))
+          .catch(() => undefined)
+        move({
+          code: started.code,
+          poll: started.poll_after_ms ?? Limits.OwnAiFlow.pollMs,
+          type: 'device',
+          until,
+          url,
+        })
       } else move({ type: 'paste', until, url })
     } catch (reason) {
       opened?.close()
@@ -104,6 +115,12 @@ function Sheet(props: { config: Config | undefined; intent: Lend.Intent; onChang
   }, [wallet.address])
 
   useEffect(() => {
+    if (!copied) return
+    const timer = setTimeout(() => setCopied(false), Limits.Client.copiedMs)
+    return () => clearTimeout(timer)
+  }, [copied])
+
+  useEffect(() => {
     if (now.at !== 'pasting' && now.at !== 'approving') return
     const timer = setTimeout(() => move({ type: 'expired' }), Math.max(0, now.until - Date.now()))
     return () => clearTimeout(timer)
@@ -134,6 +151,12 @@ function Sheet(props: { config: Config | undefined; intent: Lend.Intent; onChang
 
   if (now.at === 'closed') return null
   const shown = Lend.view(now, plan)
+  const copyCode = (value: string) => {
+    void navigator.clipboard
+      ?.writeText(value)
+      .then(() => alive.current && setCopied(true))
+      .catch(() => undefined)
+  }
   const doing = (act: Lend.Act, quiet: boolean) => {
     const look = quiet ? 'btn btn-minimal lend-also' : 'btn btn-high fuel-go lend-go'
     if ('url' in act)
@@ -147,6 +170,7 @@ function Sheet(props: { config: Config | undefined; intent: Lend.Intent; onChang
         <input
           aria-invalid={(!!code.trim() && !Lend.pasted(plan, code)) || undefined}
           aria-label={act.label}
+          autoCapitalize="none"
           autoComplete="off"
           autoFocus
           className="field lend-paste"
@@ -155,6 +179,7 @@ function Sheet(props: { config: Config | undefined; intent: Lend.Intent; onChang
             void finish(event.target.value)
           }}
           placeholder={act.label}
+          spellCheck={false}
           value={code}
         />
       )
@@ -174,13 +199,27 @@ function Sheet(props: { config: Config | undefined; intent: Lend.Intent; onChang
         </p>
         <h3 className="lend-title">{shown.title}</h3>
         <p className="lend-say">{shown.body}</p>
-        {now.at === 'approving' && <p className="lend-code">{now.code}</p>}
+        {now.at === 'approving' && (
+          <div className="lend-code-row">
+            <p className="lend-code">{now.code}</p>
+            <button className="lend-copy" onClick={() => copyCode(now.code)} type="button">
+              {copied ? 'Copied' : 'Copy'}
+            </button>
+          </div>
+        )}
         {shown.act ? (
           doing(shown.act, false)
         ) : (
-          <button aria-busy="true" aria-label={shown.title} className="btn btn-high fuel-go lend-go" disabled type="button">
+          <button aria-busy="true" className="btn btn-high fuel-go lend-go lend-busy" disabled type="button">
             <i aria-hidden="true" className="lend-spin" />
+            <span>{shown.title}</span>
           </button>
+        )}
+        {now.at === 'approving' && (
+          <p className="lend-wait" role="status">
+            <i aria-hidden="true" />
+            Waiting for approval on {Lend.names[plan].site}…
+          </p>
         )}
         {now.at === 'pasting' && !!code.trim() && !Lend.pasted(plan, code) && (
           <p className="lend-hint" role="alert">

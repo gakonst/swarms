@@ -1,0 +1,194 @@
+import type { Detail } from '../../src/shared/Api.ts'
+import type * as Drive from '../../src/shared/Drive.ts'
+import type * as NowModule from '../../src/web/now.ts'
+import { applied, load, mutant, recorder, rng, type Canary, type Outcome } from './mh-kit.ts'
+
+const limits = { rounds: 400 }
+
+const named = {
+  consistent: 'every swarm state yields one consistent badge and headline that never contradict each other or mention a non-existent thread',
+  money: 'a swarm that needs money never shows a stale session-unusable pause message and offers backing on hosted swarms',
+  working: 'a working swarm names its active board item when one is in flight and links to live traces',
+  actionable: 'every blocked or halted non-archived swarm says what happened and offers a valid next action when one exists',
+}
+
+function makeDetail(parts: Partial<Detail>): Detail {
+  return {
+    about: null,
+    ai: null,
+    answer: null,
+    archivedAt: null,
+    balance: '7.000000',
+    board: null,
+    code: null,
+    contributions: [],
+    contributors: 2,
+    cover: null,
+    createdAt: 1_700_000_000_000,
+    failure: null,
+    feed: [],
+    form: 'agent',
+    goal: 'Port libyaml to safe Rust.',
+    hands: [],
+    id: '15b9068e09f8',
+    lenders: [],
+    machines: 0,
+    nickname: 'port-libyaml-to-safe-rust',
+    notes: [],
+    picture: null,
+    pool: '4.525729',
+    problem: null,
+    reason: null,
+    remaining: '4.525729',
+    setup: null,
+    spent: '2.474271',
+    status: 'paused',
+    steering: 'open',
+    title: 'Port libyaml to safe Rust',
+    updatedAt: 1_700_000_000_000,
+    updates: [],
+    waiting: null,
+    why: null,
+    working: null,
+    ...parts,
+  }
+}
+
+async function describe(seed: string): Promise<Outcome> {
+  const random = rng('now', 'describe', seed)
+  const { fail, violations } = recorder()
+  const Now = await load<typeof NowModule>('src/web/now.ts')
+  applied()
+  let steps = 0
+  const stalePause =
+    "Paused: the agent's session became unusable again (its turns keep failing with restarts or host crashes), and the swarm already started 3 fresh sessions in the last 24 hours, its daily limit. Reply in this thread to start it again."
+  for (let round = 0; round < limits.rounds; round++) {
+    steps++
+    const archived = random.chance(0.1)
+    const status = archived ? 'archived' : random.pick(['running', 'paused', 'funding'] as const)
+    const why =
+      status === 'running'
+        ? random.pick([null, 'stuck'] as const)
+        : status === 'paused'
+          ? random.pick(['stuck', 'money', 'provider', 'idle', 'rest', null] as const)
+          : random.pick([null, 'unfunded'] as const)
+    const broke = random.chance(0.25)
+    const remaining = broke ? '0.000000' : '4.525729'
+    const balance = status === 'funding' && broke ? '0.000000' : '7.000000'
+    const crew = random.pick(['both', 'hosted', 'connected'] as const)
+    const hasHalt = status === 'paused' && random.chance(0.5)
+    const haltKind = random.pick(['limited', 'revoked', 'met', 'capped', 'stuck'] as const)
+    const halt: Drive.Halt | null = !hasHalt
+      ? null
+      : haltKind === 'limited'
+        ? { from: 'reset', plan: 'claude', tries: 1, until: 1_700_003_600_000, why: 'limited' }
+        : haltKind === 'revoked'
+          ? { plan: 'claude', why: 'revoked' }
+          : haltKind === 'met'
+            ? { why: 'met' }
+            : haltKind === 'capped'
+              ? { cap: 40, turns: 40, why: 'capped' }
+              : { misses: 3, question: stalePause, why: 'stuck' }
+    const activeItem: Drive.Item = {
+      at: 1_700_000_000_000,
+      id: 21,
+      message: 10,
+      source: 'lead',
+      state: 'flying',
+      title: 'Move scanner to bytes',
+      turn: 10,
+      why: null,
+    }
+    const items: Drive.Item[] = status === 'running' && !why ? [activeItem] : []
+    const board: Drive.Board = {
+      cap: haltKind === 'capped' ? 40 : null,
+      counts: { dead: 1, done: 10, flying: items.length, held: 0, open: 0 },
+      crew,
+      ...(halt ? { halt, state: 'paused' as const } : { halt: null, state: 'driving' as const }),
+      items,
+      peers: [],
+      plan: 'claude',
+      root: 1,
+      source: random.pick(['plan', 'credit'] as const),
+      turns: 12,
+    }
+    const me: `0x${string}` = '0x00000000000000000000000000000000000000a1'
+    const lenders = random.chance(0.5) ? [me] : []
+    const swarm = makeDetail({
+      archivedAt: archived ? 1_700_000_000_000 : null,
+      balance,
+      board,
+      lenders,
+      reason: random.pick([stalePause, "Stuck, here's why: four runs failed. Reply in this thread to start it again.", null] as const),
+      remaining,
+      status,
+      why,
+    })
+    const out = Now.describe(swarm, { canSteer: true, me, ownAi: true, waiting: random.int(0, 3) })
+    if (!out.badge.trim() || !out.headline.trim() || !out.runsOn.trim()) fail(named.consistent, 'empty fields in ' + JSON.stringify(out))
+    if (/reply in this thread/i.test(out.headline)) fail(named.consistent, 'headline still says reply in this thread: ' + out.headline)
+    if (out.phase === 'stuck' && /^paused:/i.test(out.headline)) fail(named.consistent, 'stuck badge contradicts Paused: headline: ' + out.headline)
+    if (out.phase === 'needs-money') {
+      if (/session became unusable/i.test(out.headline)) fail(named.money, 'needs-money leaked stale session pause: ' + out.headline)
+      if (crew !== 'connected' && out.cta?.action !== 'back') fail(named.money, 'hosted needs-money lacks back cta: ' + JSON.stringify(out.cta))
+    }
+    if (out.phase === 'working') {
+      if (items.length && !out.headline.includes('#21')) fail(named.working, 'working headline missed active item #21: ' + out.headline)
+      if (out.cta?.action !== 'traces') fail(named.working, 'working phase lacks traces cta')
+    }
+    if (out.phase === 'rate-limited' && !out.cta) fail(named.actionable, 'rate-limited has no cta')
+    if (out.phase === 'stuck' && !out.cta) fail(named.actionable, 'stuck has no cta')
+    if (out.phase === 'archived' && out.cta !== null) fail(named.actionable, 'archived offers a cta')
+  }
+  return { steps, violations }
+}
+
+export const scenarios: Record<string, (seed: string) => Promise<Outcome>> = { now_describe: describe }
+
+const seeds = ['1', '2', '3', '4']
+
+export const canaries: Canary[] = [
+  {
+    flip: mutant('now.thread', 'src/web/now.ts', ".replace(/\\s*Reply in this thread[^.]*\\.?/gi, '')", ".replace(/\\s*NEVER_MATCH/gi, '')"),
+    invariant: named.consistent,
+    name: 'now.thread',
+    scenario: 'now_describe',
+    seeds,
+  },
+  {
+    flip: mutant(
+      'now.money',
+      'src/web/now.ts',
+      "(left <= 0 ? 'Out of money for machines and tools.'",
+      "(raw ? raw : left <= 0 ? 'Out of money for machines and tools.'",
+    ),
+    invariant: named.money,
+    name: 'now.money',
+    scenario: 'now_describe',
+    seeds,
+  },
+  {
+    flip: mutant(
+      'now.working',
+      'src/web/now.ts',
+      "const active = (board?.items ?? []).find((item) => item.state === 'flying' || item.state === 'held')",
+      'const active = undefined as Drive.Item | undefined',
+    ),
+    invariant: named.working,
+    name: 'now.working',
+    scenario: 'now_describe',
+    seeds,
+  },
+  {
+    flip: mutant(
+      'now.archived',
+      'src/web/now.ts',
+      "      badge: 'Archived',\n      cta: null,",
+      "      badge: 'Archived',\n      cta: { action: 'back', label: 'Back' },",
+    ),
+    invariant: named.actionable,
+    name: 'now.archived',
+    scenario: 'now_describe',
+    seeds,
+  },
+]

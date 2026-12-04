@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { signing, type OwnAi, type Plan } from '../shared/Api.ts'
+import * as Limits from '../shared/Limits.ts'
 import * as Api from './api.ts'
 import { message, useConfig, useWallet } from './hooks.ts'
 import * as Linking from './linking.ts'
 import * as Wallet from './wallet.ts'
-import * as Limits from '../shared/Limits.ts'
 
 const tiles = [
   ['claude', 'Claude', 'Pro, Max'],
@@ -14,7 +14,7 @@ const tiles = [
 
 const named: Record<Plan, string> = { antigravity: 'Gemini', claude: 'Claude', codex: 'OpenAI' }
 
-export function ConnectRow(props: { onLinked?: ((read: OwnAi) => void) | undefined }) {
+export function ConnectRow(props: { heading?: string | null | undefined; onLinked?: ((read: OwnAi) => void) | undefined }) {
   const config = useConfig()
   const wallet = useWallet()
   const [read, setRead] = useState<OwnAi>()
@@ -120,59 +120,98 @@ export function ConnectRow(props: { onLinked?: ((read: OwnAi) => void) | undefin
 
   const said = (plan: Plan, meta: string) => {
     const sign = signing(read?.plans[plan], Date.now())
-    if (sign.at === 'signed-in') return 'Connected'
-    if (read && sign.at === 'unavailable') return 'Soon'
+    if (sign.at === 'signed-in') return sign.email ?? meta
+    if (read && sign.at === 'unavailable') return 'Coming soon'
     if (Linking.plan(now) !== plan) return meta
     if (now.at === 'signing-in') return 'Signing in…'
-    if (now.at === 'device') return `Enter ${now.code}`
-    if (now.at === 'pasting') return 'Paste the code'
-    if (now.at === 'expired') return 'Timed out. Try again'
-    if (now.at === 'failed') return "Didn't connect. Try again"
+    if (now.at === 'device') return 'Enter ' + now.code
+    if (now.at === 'pasting') return 'Paste the code below'
+    if (now.at === 'expired') return 'Timed out — try again'
+    if (now.at === 'failed') return "Didn't connect — try again"
     return 'Connecting…'
   }
 
   return (
     <div className="connect">
-      <p className="connect-head">Connect your account</p>
+      {props.heading !== null && <p className="connect-head">{props.heading ?? 'Connect your account'}</p>}
       <div className="connect-tiles">
         {tiles.map(([plan, name, meta]) => {
           const sign = signing(read?.plans[plan], Date.now())
           const on = sign.at === 'signed-in'
           const soon = !!read && sign.at === 'unavailable'
+          const active = Linking.plan(now) === plan
+          const badge = on
+            ? 'Connected'
+            : soon
+              ? 'Soon'
+              : active && Linking.busy(now)
+                ? 'Working…'
+                : active && now.at === 'device'
+                  ? 'Pending'
+                  : active && now.at === 'pasting'
+                    ? 'Paste code'
+                    : 'Connect'
           return (
             <button
-              aria-busy={(Linking.busy(now) && Linking.plan(now) === plan) || undefined}
+              aria-busy={(Linking.busy(now) && active) || undefined}
               className="connect-tile"
+              data-active={(active && !on) || undefined}
               data-on={on || undefined}
               disabled={on || soon || !config || Linking.busy(now)}
               key={plan}
               onClick={() => void start(plan)}
               type="button"
             >
-              <b>{name}</b>
-              <span>{said(plan, meta)}</span>
+              <span className="connect-tile-top">
+                <b>{name}</b>
+                <span className="connect-badge" data-on={on || undefined} data-soon={soon || undefined}>
+                  {on && <i aria-hidden="true" />}
+                  {badge}
+                </span>
+              </span>
+              <span className="connect-tile-meta">{said(plan, meta)}</span>
             </button>
           )
         })}
       </div>
-      {(now.at === 'pasting' || now.at === 'device') && (
-        <a className="connect-open" href={now.url} rel="noreferrer" target="_blank">
-          Open the {named[now.plan]} sign-in <span aria-hidden="true">↗</span>
-        </a>
+      {now.at === 'device' && (
+        <div className="connect-step">
+          <span className="connect-step-code">
+            Code <code className="connect-code">{now.code}</code>
+          </span>
+          <a className="connect-open" href={now.url} rel="noreferrer" target="_blank">
+            Open the {named[now.plan]} sign-in <span aria-hidden="true">↗</span>
+          </a>
+        </div>
       )}
       {now.at === 'pasting' && (
-        <input
-          aria-label="Paste the code"
-          autoComplete="off"
-          autoFocus
-          className="connect-paste field"
-          onChange={(event) => {
-            setCode(event.target.value)
-            void finish(event.target.value)
-          }}
-          placeholder="Paste the code"
-          value={code}
-        />
+        <div className="connect-step connect-step-paste">
+          <a className="connect-open" href={now.url} rel="noreferrer" target="_blank">
+            Open the {named[now.plan]} sign-in <span aria-hidden="true">↗</span>
+          </a>
+          <input
+            aria-label="Paste the code"
+            autoComplete="off"
+            autoFocus
+            className="connect-paste field"
+            onChange={(event) => {
+              setCode(event.target.value)
+              void finish(event.target.value)
+            }}
+            placeholder="Paste the code"
+            value={code}
+          />
+        </div>
+      )}
+      {now.at === 'failed' && (
+        <p className="connect-error" role="alert">
+          {now.error}
+        </p>
+      )}
+      {now.at === 'expired' && (
+        <p className="connect-error" role="status">
+          Sign-in timed out. Pick {named[now.plan]} to try again.
+        </p>
       )}
     </div>
   )

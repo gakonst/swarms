@@ -3,7 +3,3 @@
   .thread .node-crumbs::-webkit-scrollbar { display:none; }
   .thread .node-crumbs > span { flex:none; }
 }
-
-@media (max-width:599px) {
-  .strip .strip-line { display:none; }
-}

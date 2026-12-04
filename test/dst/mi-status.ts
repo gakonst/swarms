@@ -133,6 +133,23 @@ async function status(seed: string): Promise<Outcome> {
     )
     a.equal(Status.told({ ...megakernel, reason: null, status: 'running', why: 'stuck' }), Status.line('Stuck'))
     a.equal(Status.told({ ...megakernel, reason: 'stale', status: 'running', why: null }), Status.line('Working'))
+    const staleUnusable =
+      "Paused: the agent's session became unusable again (its turns keep failing with restarts or host crashes), and the swarm already started 3 fresh sessions in the last 24 hours, its daily limit."
+    a.equal(
+      Status.told({ ...swarm, reason: staleUnusable, remaining: '0.010000', status: 'paused', why: 'stuck' }),
+      Status.line('Needs money'),
+      'a Needs money swarm never displays a stale non-money pause reason',
+    )
+    a.equal(
+      Status.told({ ...swarm, reason: Status.resting.idle, remaining: '0.000000', status: 'paused', why: 'idle' }),
+      Status.line('Needs money'),
+      'a Needs money swarm drops a stale idle reason',
+    )
+    a.equal(
+      Status.told({ ...megakernel, reason: Status.short({ left: '10000', needs: '220480', remaining: '10000' }) }),
+      Status.short({ left: '10000', needs: '220480', remaining: '10000' }),
+      'a Needs money swarm keeps a money-specific reason',
+    )
   }
   a.as('counts and rank count only swarms that are really working')
   {
@@ -306,6 +323,10 @@ async function status(seed: string): Promise<Outcome> {
       holds('a running swarm with money left is working', word === 'Working', JSON.stringify(one) + ' read ' + word)
     if (!one.archivedAt && !one.inFlight && one.status === 'paused' && (one.why === 'idle' || one.why === 'rest') && word !== 'Needs money')
       holds('a resting swarm is paused', word === 'Paused', JSON.stringify(one) + ' read ' + word)
+    if (word === 'Needs money') {
+      const said = Status.told(one)
+      holds('needs money never tells a non-money reason', said === Status.line('Needs money') || Status.starved(said), JSON.stringify(one) + ' told ' + said)
+    }
     const listed = { ...one, setup: random.pick([null, { harness: 'claude', most: '440960' }, { harness: 'antigravity', most: '220480' }] as never[]) }
     const page = { ...listed, board: random.pick([null, { source: null }, { source: 'plan' }, { source: 'credit' }] as const) }
     holds(
@@ -447,5 +468,17 @@ export const canaries: { flip: () => () => void; invariant: string; name: string
     name: 'status.pill.stuck',
     scenario: 'status',
     seeds: ['1'],
+  },
+  {
+    flip: mutant(
+      'status.told.money',
+      'src/shared/Status.ts',
+      "if (word === 'Needs money') return starved(swarm.reason) && swarm.reason ? swarm.reason : line(word)",
+      "if (word === 'Needs money') return swarm.reason || line(word)",
+    ),
+    invariant: 'needs money never tells a non-money reason',
+    name: 'status.told.money',
+    scenario: 'status',
+    seeds: ['1', '2', '3'],
   },
 ]

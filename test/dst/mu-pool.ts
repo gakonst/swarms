@@ -27,6 +27,8 @@ const named = {
   free: 'a swarm with lent subscriptions runs with no money, and with none and no money it runs nothing',
   pick: 'the pool picks the next rider after the last one who can run and is not resting',
   shown: 'the swarm page counts every subscription that runs it, the host and each lender, once',
+  recoverJoin: 'a new lender joining a rate-limited swarm wakes it onto their subscription without retrying the resting lender',
+  recoverLeave: 'a lender taking back a rate-limited subscription wakes the swarm onto backers money or clears the stale limit',
 }
 
 function address(n: number) {
@@ -212,7 +214,106 @@ async function world(seed: string): Promise<Outcome> {
   return { steps, violations }
 }
 
-export const scenarios: Record<string, (seed: string) => Promise<Outcome>> = { pool_picks: picks, pool_world: world }
+async function recover(seed: string): Promise<Outcome> {
+  const random = rng('pool', 'recover', seed)
+  const { fail, violations } = recorder()
+  let steps = 0
+  const Run = await load<typeof RunModule>('test/run.ts')
+  const Operations = await load<typeof OperationsModule>('src/worker/Operations.ts')
+  const Setup = await load<typeof SetupModule>('src/shared/Setup.ts')
+  applied()
+  const lenderA = address(random.int(0, 1))
+  const lenderB = address(random.int(2, 3))
+  const mode = random.pick(['join', 'leave-funded', 'leave-unfunded'] as const)
+  const sent: { credentials: string | undefined; ok: boolean }[] = []
+  let now = 0
+  const w = Run.world(async (request, url) => {
+    now = Date.now()
+    if (url.pathname === '/v1/models')
+      return Response.json({ data: [{ capabilities: { tools: true }, id: Setup.fable, kind: 'generate', pricing: { input: 1, output: 1 } }] })
+    if (url.pathname === '/api/keys/credit') {
+      const has = mode === 'leave-funded' ? '5' : '0'
+      return Response.json({ deposited: has, left: has, spent: '0' })
+    }
+    if (url.pathname.startsWith('/v1/credentials/')) {
+      const rider = decodeURIComponent(url.pathname.split('/')[3] ?? '').replace('rider:', '')
+      const ok = rider === lenderA || rider === lenderB
+      return Response.json({ keys: [], plans: { claude: { state: ok ? 'authenticated' : 'signed_out' } }, subject: 'rider:' + rider })
+    }
+    if (url.pathname === '/v1/agents/agt_1/turns' && request.method === 'POST') {
+      const body = (await request.clone().json()) as Record<string, unknown>
+      const credentials = typeof body['credentials'] === 'string' ? body['credentials'] : undefined
+      if (credentials === 'rider:' + lenderA) {
+        const until = Math.ceil((now + 2 * 60 * 60_000) / 1000)
+        sent.push({ credentials, ok: false })
+        return Response.json({ detail: 'Claude plan rate limit reached; resets_at: ' + until, status: 429 }, { status: 429 })
+      }
+      sent.push({ credentials, ok: true })
+      return Response.json({ request_id: String(body['id']), status: 'queued' })
+    }
+    const turned = /^\/v1\/agents\/agt_1\/turns\/([^/]+)$/.exec(url.pathname)
+    if (turned) return Response.json({ ok: { message: 'Worked on it.' }, request_id: turned[1], status: 'completed' })
+    return undefined
+  })
+  try {
+    ;(w.env as unknown as Record<string, unknown>)['SWARMS'] = { get: () => w.swarm, idFromName: (name: string) => name }
+    await w.seed(mode === 'leave-funded' ? '5000000' : '0')
+    const lentA = await Operations.hostAi(w.env, { on: true, swarm: Run.id }, lenderA)
+    if (!lentA.ok) fail(named.recoverJoin, 'lender A could not lend: ' + JSON.stringify(lentA))
+    await w.swarm.wake('money')
+    for (let k = 0; k < 4; k++) {
+      steps++
+      w.pass(60_000)
+      await w.ring()
+    }
+    const halted = w.swarm.kv.get<{ halt?: { why?: string } | null }>('board')?.halt
+    if (halted?.why !== 'limited') fail(named.recoverJoin, 'expected limited pause after lender A 429, got ' + JSON.stringify(halted))
+    const before = sent.length
+    if (mode === 'join') {
+      const lentB = await Operations.hostAi(w.env, { on: true, swarm: Run.id }, lenderB)
+      if (!lentB.ok) fail(named.recoverJoin, 'lender B could not lend: ' + JSON.stringify(lentB))
+      for (let k = 0; k < 4; k++) {
+        steps++
+        w.pass(60_000)
+        await w.ring()
+      }
+      const after = sent.slice(before)
+      if (!after.some((one) => one.credentials === 'rider:' + lenderB && one.ok))
+        fail(named.recoverJoin, 'lender B joined a limited swarm but never ran a turn: ' + JSON.stringify(after))
+      if (after.some((one) => one.credentials === 'rider:' + lenderA))
+        fail(named.recoverJoin, 'resting lender A was retried after lender B joined: ' + JSON.stringify(after))
+    } else {
+      const left = await Operations.hostAi(w.env, { on: false, swarm: Run.id }, lenderA)
+      if (!left.ok) fail(named.recoverLeave, 'lender A could not unlend: ' + JSON.stringify(left))
+      for (let k = 0; k < 4; k++) {
+        steps++
+        w.pass(60_000)
+        await w.ring()
+      }
+      const after = sent.slice(before)
+      const board = w.swarm.kv.get<{ halt?: { why?: string } | null; source?: string | null }>('board')
+      if (mode === 'leave-funded') {
+        if (!after.some((one) => one.credentials === undefined && one.ok))
+          fail(named.recoverLeave, 'funded swarm did not switch to backers money after lender A left: ' + JSON.stringify(after))
+        if (board?.halt) fail(named.recoverLeave, 'funded swarm kept stale board halt after lender A left: ' + JSON.stringify(board))
+      } else {
+        if (board?.halt?.why === 'limited') fail(named.recoverLeave, 'unfunded swarm kept stale limited halt after lender A left: ' + JSON.stringify(board))
+        if (board?.source === 'plan') fail(named.recoverLeave, 'unfunded swarm kept stale board source plan after lender A left: ' + JSON.stringify(board))
+      }
+    }
+  } catch (error) {
+    fail(named.recoverJoin, String((error as Error)?.stack ?? error).slice(0, 400))
+  } finally {
+    w.restore()
+  }
+  return { steps, violations }
+}
+
+export const scenarios: Record<string, (seed: string) => Promise<Outcome>> = {
+  pool_picks: picks,
+  pool_recover: recover,
+  pool_world: world,
+}
 
 const seeds = ['1', '2', '3', '4']
 
@@ -268,5 +369,55 @@ export const canaries: Canary[] = [
     name: 'pool.lent',
     scenario: 'pool_world',
     seeds,
+  },
+  {
+    flip: mutant(
+      'pool.wake.join',
+      'src/worker/Drive.ts',
+      "if (held?.why === 'limited' && input.now < held.until && input.choice.source === 'plan' && !input.choice.rider) return { halt: held }",
+      "if (held?.why === 'limited' && input.now < held.until && input.choice.source === 'plan') return { halt: held }",
+    ),
+    invariant: named.recoverJoin,
+    name: 'pool.wake.join',
+    scenario: 'pool_recover',
+    seeds: ['1', '2', '3', '4', '5', '6'],
+  },
+  {
+    flip: mutant('pool.wake.leave', 'src/worker/Swarm.ts', "if (on || changed) await this.wake('money')", "if (on) await this.wake('money')"),
+    invariant: named.recoverLeave,
+    name: 'pool.wake.leave',
+    scenario: 'pool_recover',
+    seeds: ['1', '2', '3', '4', '5', '6'],
+  },
+  {
+    flip: mutant(
+      'pool.wake.money',
+      'src/worker/machines/Drive.ts',
+      "return (found.why === 'limited' || found.why === 'revoked') && credited(found.plan)",
+      'return false',
+    ),
+    invariant: named.recoverJoin,
+    name: 'pool.wake.money',
+    scenario: 'pool_recover',
+    seeds: ['1', '2', '3', '4', '5', '6'],
+  },
+  {
+    flip: mutant('pool.unhalt.money', 'src/worker/Turns.ts', "Drive.unhalt(self, pause.why === 'money' || pause.why === 'unfunded')", 'void 0'),
+    invariant: named.recoverLeave,
+    name: 'pool.unhalt.money',
+    scenario: 'pool_recover',
+    seeds: ['1', '2', '3', '4', '5', '6'],
+  },
+  {
+    flip: mutant(
+      'pool.rest.alone',
+      'src/worker/Turns.ts',
+      "    Pool.rest(self.kv, rider, turned.why === 'limited' ? turned.until : Date.now() + Limits.Drive.revokedReadMs)\n    if (spared) {",
+      "    if (spared) {\n      Pool.rest(self.kv, rider, turned.why === 'limited' ? turned.until : Date.now() + Limits.Drive.revokedReadMs)",
+    ),
+    invariant: named.recoverJoin,
+    name: 'pool.rest.alone',
+    scenario: 'pool_recover',
+    seeds: ['1', '2', '3', '4', '5', '6'],
   },
 ]

@@ -310,7 +310,7 @@ export function resumes(found: Halt, input: { funded: boolean; now: number; plan
 
 export function wakes(found: Halt, reason: 'money' | 'note') {
   if (reason === 'note') return found.why === 'stuck' || found.why === 'met'
-  return false
+  return (found.why === 'limited' || found.why === 'revoked') && credited(found.plan)
 }
 
 export function question(misses: readonly Pick<Item, 'id' | 'title' | 'why'>[], creator: string | null) {
@@ -319,7 +319,7 @@ export function question(misses: readonly Pick<Item, 'id' | 'title' | 'why'>[], 
     "Stuck, here's why: the last " + misses.length + ' items ended without progress.',
     ...listed,
     (creator ? creator + ', ' : '') +
-      'one question: what should the swarm try instead? Reply in this thread: your reply goes to the top of the board and the swarm starts again.',
+      'one question: what should the swarm try instead? Send a message to the AI: it goes to the top of the board and the swarm starts again.',
   ].join('\n')
 }
 

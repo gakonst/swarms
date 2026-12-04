@@ -362,15 +362,15 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
       this.changed('detail')
       Chat.announce(this, on ? Pool.joined(rider, Pool.count(this.kv)) : Pool.left(rider, Pool.count(this.kv)))
     }
-    if (on) await this.wake('money')
+    if (on || changed) await this.wake('money')
     return { changed, lenders: Pool.lenders(this.kv).map((one) => one.rider) }
   }
 
-  async hosted(swarm: string, on = false) {
+  async hosted(swarm: string, _on = false) {
     this.marked += 1
     this.kv.put('id', swarm)
     this.changed('detail')
-    if (on) await this.wake('money')
+    await this.wake('money')
   }
 
   stamp(): Stamp {
@@ -582,7 +582,7 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
 
   async revive() {
     const run = this.run()
-    if (run.state === 'paused' && Phase.stale(run.pause.why)) await this.wake('money')
+    if (run.state === 'paused' && !Phase.driven(run.pause) && Phase.stale(run.pause.why)) await this.wake('money')
   }
 
   async wake(reason: Phase.Reason) {

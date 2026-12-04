@@ -1,14 +1,12 @@
 import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import type { Detail } from '../shared/Api.ts'
 import * as Limits from '../shared/Limits.ts'
-import * as Setup from '../shared/Setup.ts'
-import * as Status from '../shared/Status.ts'
-import { spent, usd } from './format.ts'
+import { spent, stamp, usd } from './format.ts'
 import { Inline, Markdown } from './Markdown.tsx'
+import * as Now from './now.ts'
 import { href } from './router.tsx'
-import { stamp } from './format.ts'
 
-export type Tab = 'chat' | 'board' | 'results' | 'code' | 'about'
+export type Tab = 'chat' | 'board' | 'results' | 'code' | 'traces' | 'about'
 
 const tabs: readonly (readonly [Tab, string])[] = [
   ['chat', 'Chat'],
@@ -21,6 +19,7 @@ const tabs: readonly (readonly [Tab, string])[] = [
 export function tab(tail: string): Tab {
   if (tail.startsWith('/n/')) return 'board'
   const name = tail.replace(/^\//, '')
+  if (name === 'traces') return 'traces'
   return tabs.some(([key]) => key === name) ? (name as Tab) : 'chat'
 }
 
@@ -32,40 +31,37 @@ export function dollars(value: string) {
   return usd(value)
 }
 
-const words: Record<Status.Word, string> = {
-  'Needs money': 'Needs money',
-  'Not started': 'Not started',
-  Paused: 'Paused',
-  Starting: 'Starting',
-  Stopped: 'Archived',
-  Stuck: 'Stuck',
-  Working: 'Working',
-}
-
-function whole(value: string) {
-  return usd(value).replace(/\.00$/, '')
-}
-
 function counted(count: number, one: string, many: string) {
   return `${count} ${count === 1 ? one : many}`
 }
 
 export function facts(swarm: Detail, now: number) {
-  const left = Number(swarm.remaining)
-  const connected = swarm.board?.crew === 'connected' ? (swarm.board.peers ?? []).length : null
-  const money = connected !== null ? counted(connected, 'connected agent', 'connected agents') : Setup.planned(swarm.setup) ? 'Runs on its plan' : left > 0 && Number(swarm.balance) > 0 ? `${Status.money(swarm)} of ${whole(swarm.balance)}` : Status.money(swarm)
   const counts = swarm.board?.counts
   const days = Math.max(1, Math.floor((now - swarm.createdAt) / Limits.Clock.dayMs))
   return [
-    money,
+    Now.runsOn(swarm),
     counts && counts.done > 0 ? `${counts.done} done` : null,
-    counts && counts.dead > 0 ? counted(counts.dead, 'dead end', 'dead ends') : null,
     swarm.contributors > 0 ? counted(swarm.contributors, 'backer', 'backers') : null,
+    counts && counts.dead > 0 ? counted(counts.dead, 'dead end', 'dead ends') : null,
     counted(days, 'day', 'days'),
   ].filter((fact): fact is string => fact !== null)
 }
 
-export function Head(props: { children?: ReactNode; onBack: ((anchor: HTMLElement) => void) | undefined; swarm: Detail }) {
+export type HeadNav = {
+  artifacts?: number | undefined
+  base: string
+  code?: boolean | undefined
+  onShow: (view: Tab) => void
+  view: Tab
+}
+
+export function Head(props: {
+  children?: ReactNode
+  nav?: HeadNav | undefined
+  now?: Now.Now | undefined
+  onBack: ((anchor: HTMLElement) => void) | undefined
+  swarm: Detail
+}) {
   const [open, setOpen] = useState(false)
   const more = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -82,19 +78,29 @@ export function Head(props: { children?: ReactNode; onBack: ((anchor: HTMLElemen
     }
   }, [open])
   const swarm = props.swarm
-  const out = Status.broke(swarm)
-  const stood = Status.standing(swarm)
+  const described = props.now ?? Now.describe(swarm)
+  const out = described.phase === 'needs-money'
+  const nav = props.nav
+  const items: readonly (readonly [Tab, string, number | undefined])[] = nav
+    ? [
+        ['chat', 'Room', undefined],
+        ['results', 'Results', nav.artifacts && nav.artifacts > 0 ? nav.artifacts : undefined],
+        ...(nav.code ? ([['code', 'Code', undefined]] as const) : []),
+        ['traces', 'Traces', undefined],
+        ['about', 'About', undefined],
+      ]
+    : []
   return (
-    <header aria-label="The swarm" className="head">
+    <header aria-label="The swarm" className="head" data-nav={nav ? '' : undefined}>
       <div className="head-top">
         <div className="head-name">
           <h1 className="head-title">
             <Inline text={swarm.title} />
           </h1>
           <p className="head-line" data-out={out || undefined}>
-            <span className="head-state" data-mood={stood.mood}>
+            <span className="head-state" data-mood={described.mood}>
               <i aria-hidden="true" />
-              {words[stood.word]}
+              {described.badge}
             </span>
             {facts(swarm, Date.now())
               .slice(0, Limits.WebSwarm.headFacts)
@@ -119,6 +125,26 @@ export function Head(props: { children?: ReactNode; onBack: ((anchor: HTMLElemen
           </div>
         </div>
       </div>
+      {nav && (
+        <nav aria-label="Swarm views" className="head-nav">
+          {items.map(([key, label, count]) => (
+            <a
+              aria-current={nav.view === key ? 'page' : undefined}
+              className="head-tab"
+              href={href(at(nav.base, key))}
+              key={key}
+              onClick={(event: MouseEvent<HTMLAnchorElement>) => {
+                if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+                event.preventDefault()
+                nav.onShow(key)
+              }}
+            >
+              {label}
+              {count !== undefined && <span className="head-tab-count">{count}</span>}
+            </a>
+          ))}
+        </nav>
+      )}
     </header>
   )
 }
@@ -144,7 +170,14 @@ export function useZoom() {
   return [zoomed, () => setZoomed((current) => !current)] as const
 }
 
-export function Tabs(props: { base: string; board: string; onShow: (view: Tab) => void; open?: { label: string; onClose: () => void } | undefined; view: Tab; zoom?: { on: boolean; onToggle: () => void } | undefined }) {
+export function Tabs(props: {
+  base: string
+  board: string
+  onShow: (view: Tab) => void
+  open?: { label: string; onClose: () => void } | undefined
+  view: Tab
+  zoom?: { on: boolean; onToggle: () => void } | undefined
+}) {
   return (
     <nav aria-label="Artifacts" className="tabs">
       {tabs.map(([key, label]) => (
@@ -166,12 +199,28 @@ export function Tabs(props: { base: string; board: string; onShow: (view: Tab) =
       {props.open && (
         <span aria-current="page" className="tab tab-open">
           {props.open.label}
-          <button aria-label="Close the thread" className="tab-close" onClick={props.open.onClose} type="button"><span aria-hidden="true">×</span></button>
+          <button aria-label="Close the thread" className="tab-close" onClick={props.open.onClose} type="button">
+            <span aria-hidden="true">×</span>
+          </button>
         </span>
       )}
       {props.zoom && (
-        <button aria-keyshortcuts="Meta+Backslash Control+Backslash" aria-label={props.zoom.on ? 'Show the chat again' : 'Expand this panel over the chat'} aria-pressed={props.zoom.on} className="tab-zoom" onClick={props.zoom.onToggle} title={props.zoom.on ? 'Show the chat (Esc)' : 'Expand (⌘\\)'} type="button">
-          <svg aria-hidden="true" viewBox="0 0 16 16">{props.zoom.on ? <path d="M9.5 2.5v4h4M6.5 13.5v-4h-4M9.5 6.5l4.5-4.5M6.5 9.5 2 14" /> : <path d="M10 2.5h3.5V6M6 13.5H2.5V10M13.5 2.5 9 7M2.5 13.5 7 9" />}</svg>
+        <button
+          aria-keyshortcuts="Meta+Backslash Control+Backslash"
+          aria-label={props.zoom.on ? 'Show the chat again' : 'Expand this panel over the chat'}
+          aria-pressed={props.zoom.on}
+          className="tab-zoom"
+          onClick={props.zoom.onToggle}
+          title={props.zoom.on ? 'Show the chat (Esc)' : 'Expand (⌘\\)'}
+          type="button"
+        >
+          <svg aria-hidden="true" viewBox="0 0 16 16">
+            {props.zoom.on ? (
+              <path d="M9.5 2.5v4h4M6.5 13.5v-4h-4M9.5 6.5l4.5-4.5M6.5 9.5 2 14" />
+            ) : (
+              <path d="M10 2.5h3.5V6M6 13.5H2.5V10M13.5 2.5 9 7M2.5 13.5 7 9" />
+            )}
+          </svg>
         </button>
       )}
     </nav>
@@ -179,7 +228,10 @@ export function Tabs(props: { base: string; board: string; onShow: (view: Tab) =
 }
 
 function opening(text: string) {
-  return text.split(/(?<=[.?!])\s/)[0]?.trim().toLowerCase()
+  return text
+    .split(/(?<=[.?!])\s/)[0]
+    ?.trim()
+    .toLowerCase()
 }
 
 export function explainer(swarm: Detail, spec?: string) {
@@ -198,10 +250,16 @@ export function Explainer(props: { swarm: Detail; spec?: string | undefined }) {
     <section aria-label="About this swarm" className="explainer">
       <Markdown text={explainer(swarm, props.spec)} />
       <dl className="explainer-facts">
-        <dt>Started</dt><dd>{stamp(swarm.createdAt)}</dd>
-        <dt>Raised</dt><dd>{dollars(swarm.balance)} from {swarm.contributors} backer{swarm.contributors === 1 ? '' : 's'}</dd>
-        <dt>Spent</dt><dd>{spent(swarm.spent)}</dd>
-        <dt>Left</dt><dd>{dollars(swarm.remaining)}</dd>
+        <dt>Started</dt>
+        <dd>{stamp(swarm.createdAt)}</dd>
+        <dt>Raised</dt>
+        <dd>
+          {dollars(swarm.balance)} from {swarm.contributors} backer{swarm.contributors === 1 ? '' : 's'}
+        </dd>
+        <dt>Spent</dt>
+        <dd>{spent(swarm.spent)}</dd>
+        <dt>Left</dt>
+        <dd>{dollars(swarm.remaining)}</dd>
       </dl>
     </section>
   )
