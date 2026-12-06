@@ -30,8 +30,8 @@ importers:
         specifier: ^4.13.14
         version: 4.13.14
       nanocode-ts:
-        specifier: https://github.com/nanocodexyz/nanocode-ts/releases/download/build-f897552/nanocode-ts-f897552.tgz
-        version: https://github.com/nanocodexyz/nanocode-ts/releases/download/build-f897552/nanocode-ts-f897552.tgz(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.6)(zod@4.6.7))(@pierre/highlights@0.5.2)(express@5.3.0)(hono@4.13.14)(react@19.3.1)(typescript@6.0.2)(ws@8.21.0)(zod@4.6.7)
+        specifier: https://github.com/nanocodexyz/nanocode-ts/releases/download/build-9fe9ac7/nanocode-ts-9fe9ac7.tgz
+        version: https://github.com/nanocodexyz/nanocode-ts/releases/download/build-9fe9ac7/nanocode-ts-9fe9ac7.tgz(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.6)(zod@4.6.7))(@pierre/highlights@0.5.2)(express@5.3.0)(hono@4.13.14)(react@19.3.1)(typescript@6.0.2)(ws@8.21.0)(zod@4.6.7)
       react:
         specifier: 19.3.1
         version: 19.3.1
@@ -1510,8 +1510,8 @@ packages:
       - nanocode-egress
       - undici
 
-  nanocode-ts@https://github.com/nanocodexyz/nanocode-ts/releases/download/build-f897552/nanocode-ts-f897552.tgz:
-    resolution: {integrity: sha512-KgTFG+3rSLvUNd13q9xDcWg3jUytIB8Fql2gegyDhHGlA4obXW6IwpajyatKJjRxU18I853TpdWrGg2BwIM8lQ==, tarball: https://github.com/nanocodexyz/nanocode-ts/releases/download/build-f897552/nanocode-ts-f897552.tgz}
+  nanocode-ts@https://github.com/nanocodexyz/nanocode-ts/releases/download/build-9fe9ac7/nanocode-ts-9fe9ac7.tgz:
+    resolution: {integrity: sha512-OdMxHpOTZ1TTgOSXOqYt4Teuedob/iuKdwtaZG7aVfLhXc9TesT3OvZ07GrFG2eZ/3942tMuWXOacG3r9YcEdA==, tarball: https://github.com/nanocodexyz/nanocode-ts/releases/download/build-9fe9ac7/nanocode-ts-9fe9ac7.tgz}
     version: 0.1.0
     hasBin: true
     peerDependencies:
@@ -3468,7 +3468,7 @@ snapshots:
       - utf-8-validate
       - zod
 
-  nanocode-ts@https://github.com/nanocodexyz/nanocode-ts/releases/download/build-f897552/nanocode-ts-f897552.tgz(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.6)(zod@4.6.7))(@pierre/highlights@0.5.2)(express@5.3.0)(hono@4.13.14)(react@19.3.1)(typescript@6.0.2)(ws@8.21.0)(zod@4.6.7):
+  nanocode-ts@https://github.com/nanocodexyz/nanocode-ts/releases/download/build-9fe9ac7/nanocode-ts-9fe9ac7.tgz(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.6)(zod@4.6.7))(@pierre/highlights@0.5.2)(express@5.3.0)(hono@4.13.14)(react@19.3.1)(typescript@6.0.2)(ws@8.21.0)(zod@4.6.7):
     dependencies:
       '@yowasp/clang': 22.0.0-git20695-13
       accounts: 1.0.0-alpha.20261117214203-d38fbea(mppx@0.20.1)(react@19.3.1)(typescript@6.0.2)(viem@2.57.19)(zod@4.6.7)
