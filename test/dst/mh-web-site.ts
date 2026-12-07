@@ -87,7 +87,7 @@ async function site(seed: string): Promise<Outcome> {
               : new Response(null, { status: 404 })
         },
       },
-      GATEWAY: { fetch: async () => Response.json({ code: 'not_found' }, { status: 404 }) },
+      RUNTIME_FETCH: { fetch: async () => Response.json({ code: 'not_found' }, { status: 404 }) },
       GATEWAY_URL: 'https://gateway.test',
       LOBBY: { getByName: (name: string) => answer(name) },
       SWARMS: { get: (id: string) => answer(id), idFromName: (name: string) => 'room:' + name },

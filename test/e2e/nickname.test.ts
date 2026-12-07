@@ -29,7 +29,12 @@ async function page(route: string) {
 }
 
 test('a nickname is set, renamed and claimed through the API, and every old address moves to the page it names', async () => {
-  const made = await ana.call<{ id: string; nickname: string | null }>('POST', '/v1/swarms', { goal, nickname: 'first-name', template: 'cheap', title: 'Nicknamed (e2e)' })
+  const made = await ana.call<{ id: string; nickname: string | null }>('POST', '/v1/swarms', {
+    goal,
+    nickname: 'first-name',
+    template: 'cheap',
+    title: 'Nicknamed (e2e)',
+  })
   assert.equal(made.status, 201, JSON.stringify(made.body))
   assert.equal(made.body.nickname, 'first-name')
   const id = made.body.id
@@ -56,7 +61,7 @@ test('a nickname is set, renamed and claimed through the API, and every old addr
   assert.deepEqual([moved.status, moved.location], [301, '/swarms/second-name/results?r=chart'])
   assert.equal((await page('/second-name')).status, 200)
 
-  const operated = await dev.call<{ nickname: string }>('PATCH', `/v1/swarms/${id}`, { nickname: 'pequalsnp' }, dev.env['SWARMS_GATEWAY_KEY'])
+  const operated = await dev.call<{ nickname: string }>('PATCH', `/v1/swarms/${id}`, { nickname: 'pequalsnp' }, dev.env['SWARMS_WALLET_KEY'])
   assert.deepEqual([operated.status, operated.body.nickname], [200, 'pequalsnp'])
   assert.deepEqual([(await page('/second-name')).location, (await page('/first-name')).location], ['/swarms/pequalsnp', '/swarms/pequalsnp'])
 
@@ -98,11 +103,14 @@ test('a free name shows the new-swarm page in place, an idea name prefills the i
 
 test('starting a swarm at a free name keeps the address and turns the page into the swarm without a spinner', async () => {
   const chrome = await Chrome.open()
-  const evaluate = async <value>(expression: string) => ((await chrome.send('Runtime.evaluate', { awaitPromise: true, expression, returnByValue: true })) as { result?: { value?: value } }).result?.value
+  const evaluate = async <value>(expression: string) =>
+    ((await chrome.send('Runtime.evaluate', { awaitPromise: true, expression, returnByValue: true })) as { result?: { value?: value } }).result?.value
   try {
     await chrome.shoot(dev.url + '/pq-signatures?fixture&scene=in', 'desktop', path.join(shots, 'fixture-create-at-name.png'))
     assert.equal(await evaluate<string>('document.querySelector("h1")?.textContent'), 'Better post-quantum signatures')
-    await evaluate(`(() => { window.__flashed = []; new MutationObserver(() => { if (document.querySelector('.lost-orbit, .page.lost')) window.__flashed.push(location.pathname) }).observe(document.body, { childList: true, subtree: true }) })()`)
+    await evaluate(
+      `(() => { window.__flashed = []; new MutationObserver(() => { if (document.querySelector('.lost-orbit, .page.lost')) window.__flashed.push(location.pathname) }).observe(document.body, { childList: true, subtree: true }) })()`,
+    )
     for (let tries = 0; tries < 2; tries++) {
       await evaluate('document.querySelector(".box .fuel-go")?.click()')
       await new Promise((resolve) => setTimeout(resolve, 400))
@@ -121,11 +129,19 @@ test('starting a swarm at a free name keeps the address and turns the page into 
 test('the create-at-name page and a nicknamed swarm render at 1440x900 and 390x844 with no page error or sideways overflow', async () => {
   const chrome = await Chrome.open()
   try {
-    for (const [name, route] of [['create-at-name', '/faster-json-parsing'], ['create-at-idea', '/pq-signatures'], ['nicknamed', '/pequalsnp']] as const)
+    for (const [name, route] of [
+      ['create-at-name', '/faster-json-parsing'],
+      ['create-at-idea', '/pq-signatures'],
+      ['nicknamed', '/pequalsnp'],
+    ] as const)
       for (const viewport of ['desktop', 'phone'] as const) {
         const shot = await chrome.shoot(dev.url + route, viewport, path.join(shots, `${name}-${viewport}.png`))
         assert.deepEqual(shot.errors, [], name + ' ' + viewport)
-        assert.deepEqual(shot.console.filter((line) => !/WebSocket|favicon|Hydration/.test(line)), [], name + ' ' + viewport)
+        assert.deepEqual(
+          shot.console.filter((line) => !/WebSocket|favicon|Hydration/.test(line)),
+          [],
+          name + ' ' + viewport,
+        )
         assert.ok(shot.overflow <= 0, `${name} ${viewport} overflows by ${shot.overflow}px`)
       }
   } finally {

@@ -982,7 +982,7 @@ export const canaries: Canary[] = [
     flip: mutant(
       'drive.antigravity.credentials',
       'src/worker/Turns.ts',
-      '  const credentials = rider\n    ? Gateway.subject(rider)\n',
+      '  const credentials = rider\n    ? Runtime.subject(rider)\n',
       '  const credentials = rider\n    ? undefined\n',
     ),
     invariant: ag.credit,

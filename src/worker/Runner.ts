@@ -5,7 +5,7 @@ import type * as Tree from '../shared/Tree.ts'
 import { type Thinking, call, clip, gist, named, placed, redact } from '../shared/Trail.ts'
 import * as Flow from './Flow.ts'
 import * as Follow from './Follow.ts'
-import * as Gateway from './Gateway.ts'
+import * as SwarmRuntime from './Runtime.ts'
 import * as Attempt from './machines/Attempt.ts'
 import * as Machine from './machines/Tree.ts'
 import * as Nodes from './Nodes.ts'
@@ -24,7 +24,27 @@ export const rotateAfter = Limits.Runner.rotateAfter
 
 export const verifiers = Limits.Runner.verifiers
 
-export const guards = { adopt: true, bound: true, pause: true, rebind: true, claims: true, final: true, folded: true, halt: true, heard: true, hold: true, kick: true, late: true, needs: true, reappear: true, relay: true, rest: true, rotate: true, stray: true, topped: true }
+export const guards = {
+  adopt: true,
+  bound: true,
+  pause: true,
+  rebind: true,
+  claims: true,
+  final: true,
+  folded: true,
+  halt: true,
+  heard: true,
+  hold: true,
+  kick: true,
+  late: true,
+  needs: true,
+  reappear: true,
+  relay: true,
+  rest: true,
+  rotate: true,
+  stray: true,
+  topped: true,
+}
 
 export const paying: Work.Retry = { backoffMs: Phase.rereadMs, maxAttempts: Limits.Runner.payingAttempts }
 
@@ -41,7 +61,7 @@ export type Runtime = {
   heard: number
   kicks: Set<() => void>
   lating?: Promise<void> | undefined
-  listing: { agent: string; at: number; value: Promise<Gateway.Result<Gateway.Subagent[]>> } | undefined
+  listing: { agent: string; at: number; value: Promise<SwarmRuntime.Result<SwarmRuntime.Subagent[]>> } | undefined
   pools: { runs?: Board.Pool; verifies?: Board.Pool }
   waiters: Set<() => void>
 }
@@ -51,7 +71,18 @@ export type Following = { agent: string; at: 'backoff' | 'connecting' | 'up'; st
 export type Dispatcher = { at: number; id: string; runs: number }
 
 export function runtime(self: Swarm): Runtime {
-  return (self.runtime ??= { aborts: new Map(), claims: new Set(), doing: new Map(), first: true, follow: undefined, heard: 0, kicks: new Set(), listing: undefined, pools: {}, waiters: new Set() })
+  return (self.runtime ??= {
+    aborts: new Map(),
+    claims: new Set(),
+    doing: new Map(),
+    first: true,
+    follow: undefined,
+    heard: 0,
+    kicks: new Set(),
+    listing: undefined,
+    pools: {},
+    waiters: new Set(),
+  })
 }
 
 export function wake(self: Swarm) {
@@ -82,7 +113,12 @@ export const output = {
     children: {
       items: {
         additionalProperties: false,
-        properties: { needs: { items: { type: 'string' }, type: 'array' }, spec: { type: 'string' }, statement: { type: ['string', 'null'] }, title: { type: 'string' } },
+        properties: {
+          needs: { items: { type: 'string' }, type: 'array' },
+          spec: { type: 'string' },
+          statement: { type: ['string', 'null'] },
+          title: { type: 'string' },
+        },
         required: ['title', 'spec', 'statement', 'needs'],
         type: 'object',
       },
@@ -119,7 +155,15 @@ function text(value: unknown, most: number = Limits.Runner.textMost) {
 
 export function result(raw: string | undefined, fallback: string): Nodes.Result {
   const value = json(raw)
-  if (!value) return { children: [], commit: null, outcome: raw?.trim() ? 'progress' : 'stuck', summary: clip(raw?.trim() || fallback, Limits.Runner.summaryChars), theorem: null, why: null }
+  if (!value)
+    return {
+      children: [],
+      commit: null,
+      outcome: raw?.trim() ? 'progress' : 'stuck',
+      summary: clip(raw?.trim() || fallback, Limits.Runner.summaryChars),
+      theorem: null,
+      why: null,
+    }
   const outcome = typeof value['outcome'] === 'string' && outcomes.has(value['outcome']) ? (value['outcome'] as Nodes.Result['outcome']) : 'progress'
   const children = Array.isArray(value['children'])
     ? value['children'].flatMap((child: unknown) => {
@@ -127,11 +171,28 @@ export function result(raw: string | undefined, fallback: string): Nodes.Result 
         const one = child as Record<string, unknown>
         const title = text(one['title'], Limits.Runner.titleChars)
         if (!title) return []
-        return [{ needs: guards.needs && Array.isArray(one['needs']) ? one['needs'].filter((need): need is string => typeof need === 'string').slice(0, Limits.Runner.needsMost) : [], spec: text(one['spec']) ?? '', statement: text(one['statement']), title }]
+        return [
+          {
+            needs:
+              guards.needs && Array.isArray(one['needs'])
+                ? one['needs'].filter((need): need is string => typeof need === 'string').slice(0, Limits.Runner.needsMost)
+                : [],
+            spec: text(one['spec']) ?? '',
+            statement: text(one['statement']),
+            title,
+          },
+        ]
       })
     : []
   const commit = text(value['commit'], Limits.Runner.commitChars)?.toLowerCase() ?? null
-  return { children, commit, outcome, summary: text(value['summary'], Limits.Runner.summaryChars) ?? fallback, theorem: text(value['theorem'], Limits.Runner.theoremChars), why: text(value['why']) }
+  return {
+    children,
+    commit,
+    outcome,
+    summary: text(value['summary'], Limits.Runner.summaryChars) ?? fallback,
+    theorem: text(value['theorem'], Limits.Runner.theoremChars),
+    why: text(value['why']),
+  }
 }
 
 function leased(self: Swarm) {
@@ -142,7 +203,11 @@ export function list(self: Swarm, swarm: string, agent: string, fresh = false) {
   const rt = runtime(self)
   const kept = rt.listing
   if (!fresh && kept && kept.agent === agent && Date.now() - kept.at < timing.listMs) return kept.value
-  const value = Gateway.subagents(self.env, swarm, agent).catch((error: unknown) => ({ detail: String(error), ok: false as const, status: Limits.Http.unavailable }))
+  const value = SwarmRuntime.subagents(self.env, swarm, agent).catch((error: unknown) => ({
+    detail: String(error),
+    ok: false as const,
+    status: Limits.Http.unavailable,
+  }))
   rt.listing = { agent, at: Date.now(), value }
   return value
 }
@@ -160,12 +225,12 @@ function boarded(self: Swarm) {
   return setup(self)?.template === 'board'
 }
 
-export async function dispatcher(self: Swarm, swarm: string): Promise<Gateway.Result<string>> {
+export async function dispatcher(self: Swarm, swarm: string): Promise<SwarmRuntime.Result<string>> {
   const kept = self.kv.get<Dispatcher>('dispatcher')
   if (kept && (kept.runs < rotateAfter || !guards.rotate)) return { ok: true, value: kept.id }
   if (kept && [...runtime(self).aborts.keys()].some((run) => self.kv.get<Nodes.Spawned>('run:' + run)?.agent === kept.id)) return { ok: true, value: kept.id }
   const chosen = setup(self)
-  const made = await Gateway.agent(
+  const made = await SwarmRuntime.agent(
     self.env,
     swarm,
     chosen?.template === 'board'
@@ -173,7 +238,12 @@ export async function dispatcher(self: Swarm, swarm: string): Promise<Gateway.Re
       : {
           instructions: self.kv.get<string>('dispatcherText') ?? Persona.dispatcher(),
           name: 'dispatcher',
-          setup: { ...(chosen ?? { most: '0', step: '0', steps: {}, template: 'cheap' as const }), harness: 'codex', model: Setup.flash, subagents: { harnesses: [worker(self).harness], models: [worker(self).model] } },
+          setup: {
+            ...(chosen ?? { most: '0', step: '0', steps: {}, template: 'cheap' as const }),
+            harness: 'codex',
+            model: Setup.flash,
+            subagents: { harnesses: [worker(self).harness], models: [worker(self).model] },
+          },
         },
   )
   if (!made.ok) return made
@@ -199,18 +269,26 @@ function spawning(made: { detail: string; status: number }): 'dispatcher' | 'ref
   return 'refused'
 }
 
-async function spawn(self: Swarm, swarm: string, agent: string, args: Gateway.Spawn, run: string, claim: string, signal: AbortSignal): Promise<Gateway.Result<{ sub: number; turn?: string }>> {
+async function spawn(
+  self: Swarm,
+  swarm: string,
+  agent: string,
+  args: SwarmRuntime.Spawn,
+  run: string,
+  claim: string,
+  signal: AbortSignal,
+): Promise<SwarmRuntime.Result<{ sub: number; turn?: string }>> {
   const key = await spawnKey(run)
   const until = Date.now() + timing.spawnMs
-  let made = await Gateway.spawn(self.env, swarm, agent, { ...args, key })
+  let made = await SwarmRuntime.spawn(self.env, swarm, agent, { ...args, key })
   while (!made.ok && spawning(made) === 'starting' && Date.now() < until && !signal.aborted) {
     await wait(timing.listMs, self, signal)
-    made = await Gateway.spawn(self.env, swarm, agent, { ...args, key })
+    made = await SwarmRuntime.spawn(self.env, swarm, agent, { ...args, key })
   }
   if (made.ok) return { ok: true, value: { sub: made.value.agent_id } }
   if (spawning(made) !== 'dispatcher') return made
   self.kv.put('prompted:' + run, claim)
-  const sent = await Gateway.prompt(self.env, swarm, agent, { id: claim, prompt: 'Spawn this subagent:\n' + JSON.stringify(args), steer: false })
+  const sent = await SwarmRuntime.prompt(self.env, swarm, agent, { id: claim, prompt: 'Spawn this subagent:\n' + JSON.stringify(args), steer: false })
   if (!sent.ok && sent.status !== Limits.Http.conflict) return sent
   follow(self, swarm, agent)
   while (Date.now() < until && !signal.aborted) {
@@ -230,27 +308,42 @@ export function picked(answer: string | undefined, models: readonly string[], fa
   return { harness, model, why: asked ? text(value?.['why'], Limits.Runner.whyChars) : null }
 }
 
-async function ask(self: Swarm, swarm: string, agent: string, question: string, id: string, signal: AbortSignal): Promise<{ spent: bigint; text: string; turn?: string } | undefined> {
-  const side = await Gateway.side(self.env, swarm, agent, question)
+async function ask(
+  self: Swarm,
+  swarm: string,
+  agent: string,
+  question: string,
+  id: string,
+  signal: AbortSignal,
+): Promise<{ spent: bigint; text: string; turn?: string } | undefined> {
+  const side = await SwarmRuntime.side(self.env, swarm, agent, question)
   if (side.ok) return { spent: Flow.micro(side.value.usage?.estimated_cost?.total_usd), text: side.value.text }
   if (side.status !== Limits.Http.conflict) return undefined
   follow(self, swarm, agent)
-  const sent = await Gateway.prompt(self.env, swarm, agent, { id, prompt: question, steer: false })
+  const sent = await SwarmRuntime.prompt(self.env, swarm, agent, { id, prompt: question, steer: false })
   if (!sent.ok && sent.status !== Limits.Http.conflict) return undefined
   const until = Date.now() + timing.spawnMs
   while (Date.now() < until && !signal.aborted) {
-    const report = await Gateway.turn(self.env, swarm, agent, id)
-    if (report.ok && !['queued', 'running'].includes(report.value.status)) return { spent: Flow.micro(report.value.spent_usd), text: report.value.ok?.message ?? '' }
+    const report = await SwarmRuntime.turn(self.env, swarm, agent, id)
+    if (report.ok && !['queued', 'running'].includes(report.value.status))
+      return { spent: Flow.micro(report.value.spent_usd), text: report.value.ok?.message ?? '' }
     await wait(timing.listMs, self, signal)
   }
   return { spent: 0n, text: '', turn: id }
 }
 
-async function pick(self: Swarm, swarm: string, agent: string, task: Work.Task, input: { budget: bigint; nid: string; notes: string[]; node: Work.Task | undefined }, signal: AbortSignal): Promise<Nodes.Pick> {
+async function pick(
+  self: Swarm,
+  swarm: string,
+  agent: string,
+  task: Work.Task,
+  input: { budget: bigint; nid: string; notes: string[]; node: Work.Task | undefined },
+  signal: AbortSignal,
+): Promise<Nodes.Pick> {
   const kept = self.kv.get<Nodes.Pick>('picked:' + task.id)
   if (kept) return kept
   const chosen = setup(self)
-  const prices = await Gateway.prices(self.env)
+  const prices = await SwarmRuntime.prices(self.env)
   const models = (chosen?.subagents?.models ?? []).filter((model) => !prices || prices.has(model))
   const parsed = Nodes.parse(input.node?.spec ?? '')
   const question = Persona.pick({
@@ -262,7 +355,11 @@ async function pick(self: Swarm, swarm: string, agent: string, task: Work.Task, 
     title: parsed.title,
   })
   const answer = await ask(self, swarm, agent, question, 'pick-' + task.id + '-' + task.attempts, signal)
-  const made: Nodes.Pick = { ...picked(answer?.text, models, chosen?.model ?? Setup.fable), spent: Memo.decimal(answer?.spent ?? 0n), ...(answer?.turn ? { turn: answer.turn } : {}) }
+  const made: Nodes.Pick = {
+    ...picked(answer?.text, models, chosen?.model ?? Setup.fable),
+    spent: Memo.decimal(answer?.spent ?? 0n),
+    ...(answer?.turn ? { turn: answer.turn } : {}),
+  }
   self.kv.put('picked:' + task.id, made)
   return made
 }
@@ -270,8 +367,16 @@ async function pick(self: Swarm, swarm: string, agent: string, task: Work.Task, 
 async function strays(self: Swarm, swarm: string, agent: string) {
   const listed = await list(self, swarm, agent, true)
   if (!listed.ok) return
-  const open = new Set((await self.board.tasks()).filter((task) => task.labels['kind'] === 'run' && !Work.terminal(task.phase)).map((task) => 'n:' + (task.labels['node'] ?? '') + '#' + Nodes.kOf(task.id)))
-  await Promise.all(listed.value.filter((sub) => guards.stray && sub.parent_agent_id === null && !finished.has(sub.status.state) && !open.has(sub.role)).map((sub) => Gateway.close(self.env, swarm, agent, sub.agent_id)))
+  const open = new Set(
+    (await self.board.tasks())
+      .filter((task) => task.labels['kind'] === 'run' && !Work.terminal(task.phase))
+      .map((task) => 'n:' + (task.labels['node'] ?? '') + '#' + Nodes.kOf(task.id)),
+  )
+  await Promise.all(
+    listed.value
+      .filter((sub) => guards.stray && sub.parent_agent_id === null && !finished.has(sub.status.state) && !open.has(sub.role))
+      .map((sub) => SwarmRuntime.close(self.env, swarm, agent, sub.agent_id)),
+  )
 }
 
 async function refusal(self: Swarm, task: Work.Task, lease: Board.PoolLease, failure: { detail: string; status: number }): Promise<never> {
@@ -279,7 +384,9 @@ async function refusal(self: Swarm, task: Work.Task, lease: Board.PoolLease, fai
   if (failure.status !== Limits.Http.paymentRequired && !transient) throw new Error(failure.detail)
   const counter = (transient ? 'unready:' : 'paid:') + task.id
   const tries = (self.kv.get<number>(counter) ?? 0) + 1
-  const wait = transient ? Math.min(Limits.Runner.followBackoffMostMs, Limits.Runner.followBackoffMs * 2 ** Math.min(tries, Limits.Runner.followBackoffDoublings)) : Work.delay(paying, tries)
+  const wait = transient
+    ? Math.min(Limits.Runner.followBackoffMostMs, Limits.Runner.followBackoffMs * 2 ** Math.min(tries, Limits.Runner.followBackoffDoublings))
+    : Work.delay(paying, tries)
   const until = Date.now() + (guards.rest ? wait : 0)
   self.kv.put(counter, tries)
   self.kv.put('rest:' + task.id, until)
@@ -302,7 +409,7 @@ async function brief(self: Swarm, found: Nodes.State, nid: string, steers: strin
   const node = found.nodes.get(nid)
   const parsed = Nodes.parse(node?.spec ?? '')
   const ancestors: string[] = []
-  for (let at = node ? Nodes.parentOf(node) : null; at !== null; ) {
+  for (let at = node ? Nodes.parentOf(node) : null; at !== null;) {
     const up = found.nodes.get(at)
     if (!up) break
     ancestors.unshift(Nodes.parse(up.spec).title)
@@ -313,14 +420,27 @@ async function brief(self: Swarm, found: Nodes.State, nid: string, steers: strin
     .filter((one) => one.id !== node?.id && parent !== null && Nodes.parentOf(one) === parent)
     .slice(0, Limits.Runner.siblingsShown)
     .map((one) => {
-      const last = self.ctx.storage.sql.exec<{ text: string }>("SELECT text FROM tree_deltas WHERE node = ? AND event IN ('progress', 'proven', 'ended') ORDER BY seq DESC LIMIT 1", Nodes.nidOf(one.id)).toArray()[0]
+      const last = self.ctx.storage.sql
+        .exec<{ text: string }>(
+          "SELECT text FROM tree_deltas WHERE node = ? AND event IN ('progress', 'proven', 'ended') ORDER BY seq DESC LIMIT 1",
+          Nodes.nidOf(one.id),
+        )
+        .toArray()[0]
       return Nodes.parse(one.spec).title + (last ? ': ' + last.text : '')
     })
   const failures = self.ctx.storage.sql
-    .exec<{ text: string }>("SELECT text FROM tree_deltas WHERE node = ? AND event = 'progress' AND text LIKE 'Lean check failed%' ORDER BY seq DESC LIMIT 3", nid)
+    .exec<{ text: string }>(
+      "SELECT text FROM tree_deltas WHERE node = ? AND event = 'progress' AND text LIKE 'Lean check failed%' ORDER BY seq DESC LIMIT 3",
+      nid,
+    )
     .toArray()
     .map((row) => row.text)
-  return Persona.node(setup(self), { form: node?.labels['form'] ?? 'idea', nid, spec: node?.spec ?? '', statement: parsed.statement, title: parsed.title }, { ancestors, failures, siblings, steers }, self.kv.get<string>('nodeRules') ?? Persona.rules(setup(self)))
+  return Persona.node(
+    setup(self),
+    { form: node?.labels['form'] ?? 'idea', nid, spec: node?.spec ?? '', statement: parsed.statement, title: parsed.title },
+    { ancestors, failures, siblings, steers },
+    self.kv.get<string>('nodeRules') ?? Persona.rules(setup(self)),
+  )
 }
 
 async function run(self: Swarm, task: Work.Task, lease: Board.PoolLease): Promise<Board.Outcome> {
@@ -365,14 +485,35 @@ async function running(self: Swarm, task: Work.Task, lease: Board.PoolLease): Pr
         spawned = { agent: agent.value, at: Date.now(), sub: adopted.agent_id, ...(prompted ? { turn: prompted } : {}), ...(kept ? { pick: kept } : {}) }
       } else {
         const steers = triaging ? [] : await Nodes.unheeded(self, nid)
-        const words = triaging ? await Triage.task(self, found) : await brief(self, found, nid, steers.map((steer) => steer.body))
-        const chosen = boarded(self) ? await pick(self, swarm, agent.value, task, { budget, nid, node: found.nodes.get(nid), notes: steers.map((steer) => steer.body) }, abort.signal) : undefined
+        const words = triaging
+          ? await Triage.task(self, found)
+          : await brief(
+              self,
+              found,
+              nid,
+              steers.map((steer) => steer.body),
+            )
+        const chosen = boarded(self)
+          ? await pick(self, swarm, agent.value, task, { budget, nid, node: found.nodes.get(nid), notes: steers.map((steer) => steer.body) }, abort.signal)
+          : undefined
         const left = budget - Memo.units(chosen?.spent ?? '0')
         if (left <= 0n) return { failed: 'Picking its model spent the money committed to this run.' }
-        const args: Gateway.Spawn = { budget_usd: Flow.number(left), ...(chosen ? { harness: chosen.harness, model: chosen.model } : worker(self)), output_schema: triaging ? Triage.output : output, role, task: words }
+        const args: SwarmRuntime.Spawn = {
+          budget_usd: Flow.number(left),
+          ...(chosen ? { harness: chosen.harness, model: chosen.model } : worker(self)),
+          output_schema: triaging ? Triage.output : output,
+          role,
+          task: words,
+        }
         const made = await spawn(self, swarm, agent.value, args, task.id, lease.claim, abort.signal)
         if (!made.ok) return await refusal(self, task, lease, made)
-        spawned = { agent: agent.value, at: Date.now(), sub: made.value.sub, ...(made.value.turn ? { turn: made.value.turn } : {}), ...(chosen ? { pick: chosen } : {}) }
+        spawned = {
+          agent: agent.value,
+          at: Date.now(),
+          sub: made.value.sub,
+          ...(made.value.turn ? { turn: made.value.turn } : {}),
+          ...(chosen ? { pick: chosen } : {}),
+        }
         budgeted = guards.bound && !made.value.turn
         counted(self, agent.value)
         const last = steers.at(-1)
@@ -397,11 +538,19 @@ async function running(self: Swarm, task: Work.Task, lease: Board.PoolLease): Pr
   }
 }
 
-async function bind(self: Swarm, swarm: string, task: Work.Task, lease: Board.PoolLease, budget: bigint, attempt: Extract<Attempt.Attempt, { kind: 'Spawned' }>) {
+async function bind(
+  self: Swarm,
+  swarm: string,
+  task: Work.Task,
+  lease: Board.PoolLease,
+  budget: bigint,
+  attempt: Extract<Attempt.Attempt, { kind: 'Spawned' }>,
+) {
   const spawned = attempt.spawned
   const room = budget - (await dispatched(self, swarm, spawned))
-  const set = await Gateway.budget(self.env, swarm, spawned.agent, spawned.sub, Flow.number(room > 0n ? room : 0n))
-  const retry = !set.ok && (set.status === Limits.Http.paymentRequired || (guards.rebind && (set.status === Limits.Http.conflict || set.status >= Limits.Http.failed)))
+  const set = await SwarmRuntime.budget(self.env, swarm, spawned.agent, spawned.sub, Flow.number(room > 0n ? room : 0n))
+  const retry =
+    !set.ok && (set.status === Limits.Http.paymentRequired || (guards.rebind && (set.status === Limits.Http.conflict || set.status >= Limits.Http.failed)))
   if (retry) return refusal(self, task, lease, set)
   return Attempt.write(self.kv, task.id, attempt, { type: 'bound' })
 }
@@ -427,9 +576,12 @@ function stepped(self: Swarm, agent: string, block: string) {
   if (!rt.doing.size) return
   const found = Follow.frame(block)
   if (!found) return
-  const event = json(found.data) as Gateway.Event | null
+  const event = json(found.data) as SwarmRuntime.Event | null
   const outer = event?.event
-  const update = outer?.source === 'subagent' ? (outer.update as { event?: { payload?: Record<string, unknown>; type?: string }; id?: unknown; type?: string } | undefined) : undefined
+  const update =
+    outer?.source === 'subagent'
+      ? (outer.update as { event?: { payload?: Record<string, unknown>; type?: string }; id?: unknown; type?: string } | undefined)
+      : undefined
   const held = update?.type === 'event' ? rt.doing.get(agent + ':' + String(update.id)) : undefined
   if (!event || !held) return
   const type = update?.event?.type
@@ -437,7 +589,12 @@ function stepped(self: Swarm, agent: string, block: string) {
   let text: string | undefined
   if (type === 'reasoning.summary.delta') {
     const item = String(payload['item_id'] ?? payload['model_call_index'] ?? '')
-    const next = placed(held.held?.item === item ? held.held : undefined, item, typeof payload['offset'] === 'number' ? payload['offset'] : null, String(payload['text'] ?? ''))
+    const next = placed(
+      held.held?.item === item ? held.held : undefined,
+      item,
+      typeof payload['offset'] === 'number' ? payload['offset'] : null,
+      String(payload['text'] ?? ''),
+    )
     held.held = typeof next === 'object' ? next : undefined
     text = held.held ? gist(held.held.text) : undefined
   } else if (type === 'tool.call') {
@@ -451,12 +608,15 @@ function stepped(self: Swarm, agent: string, block: string) {
     held.sent = Date.now()
     Nodes.doing(self, held.nid)
   } else
-    held.timer ??= setTimeout(() => {
-      held.timer = undefined
-      if (!self.treeDoing.has(held.task)) return
-      held.sent = Date.now()
-      Nodes.doing(self, held.nid)
-    }, Math.min(due, timing.doingMs))
+    held.timer ??= setTimeout(
+      () => {
+        held.timer = undefined
+        if (!self.treeDoing.has(held.task)) return
+        held.sent = Date.now()
+        Nodes.doing(self, held.nid)
+      },
+      Math.min(due, timing.doingMs),
+    )
 }
 
 async function watch(self: Swarm, swarm: string, task: Work.Task, lease: Board.PoolLease, spawned: Nodes.Spawned, signal: AbortSignal): Promise<Board.Outcome> {
@@ -464,7 +624,7 @@ async function watch(self: Swarm, swarm: string, task: Work.Task, lease: Board.P
   follow(self, swarm, spawned.agent)
   let seen = Date.now()
   let spent = -1n
-  let sub: Gateway.Subagent | undefined
+  let sub: SwarmRuntime.Subagent | undefined
   let relayed = 0
   let topped: { spent: bigint; version: number } | undefined
   let stalled = false
@@ -488,12 +648,12 @@ async function watch(self: Swarm, swarm: string, task: Work.Task, lease: Board.P
       if (finished.has(sub.status.state)) break
       if (!guards.topped || topped?.spent !== now || topped.version !== self.treeVersion) {
         const total = await Nodes.topUp(self, task.id, now)
-        if (total !== null) await Gateway.budget(self.env, swarm, spawned.agent, spawned.sub, Flow.number(total))
+        if (total !== null) await SwarmRuntime.budget(self.env, swarm, spawned.agent, spawned.sub, Flow.number(total))
         topped = { spent: now, version: self.treeVersion }
       }
     }
     for (const steer of guards.relay ? (await lease.steers()).filter((one) => one.seq > relayed) : []) {
-      const told = await Gateway.tell(self.env, swarm, spawned.agent, spawned.sub, steer.body, priority(self, steer.body))
+      const told = await SwarmRuntime.tell(self.env, swarm, spawned.agent, spawned.sub, steer.body, priority(self, steer.body))
       if (!told.ok) break
       await lease.heed(steer.seq)
       relayed = steer.seq
@@ -505,14 +665,16 @@ async function watch(self: Swarm, swarm: string, task: Work.Task, lease: Board.P
   const state = sub?.status.state ?? 'gone'
   const ended = sub ? finished.has(state) : true
   if (!sub || !ended || state === 'completed') {
-    const closed = await Gateway.close(self.env, swarm, spawned.agent, spawned.sub)
-    if (!closed.ok && closed.status !== Limits.Http.missing) throw new Error('Closing run ' + task.id + ' failed, so its budget stays committed: ' + closed.detail)
+    const closed = await SwarmRuntime.close(self.env, swarm, spawned.agent, spawned.sub)
+    if (!closed.ok && closed.status !== Limits.Http.missing)
+      throw new Error('Closing run ' + task.id + ' failed, so its budget stays committed: ' + closed.detail)
     sub = await observed(self, swarm, spawned, await list(self, swarm, spawned.agent, true), sub)
   }
   const final = sub?.status.state ?? 'gone'
   const ran = sub ? Flow.micro(sub.spent_usd) : Memo.units(self.kv.get<Nodes.Live>('live:' + task.id)?.spent ?? '0')
   const used = ran + (await dispatched(self, swarm, spawned))
-  for (const steer of await lease.steers().catch(() => [])) if (steer.seq > relayed) await self.board.steer(Nodes.nodeId(nid), steer.body, { key: 'relay:' + task.id + ':' + steer.seq })
+  for (const steer of await lease.steers().catch(() => []))
+    if (steer.seq > relayed) await self.board.steer(Nodes.nodeId(nid), steer.body, { key: 'relay:' + task.id + ':' + steer.seq })
   const why = !sub ? 'The run is gone from the gateway.' : !ended ? 'The run stalled and was stopped.' : (sub.status.error ?? 'The run ' + final + '.')
   const shown = Sub.done(Sub.get(self.kv, spawned.agent, spawned.sub))
   await Nodes.settleRun(self, task.id, used, guards.hold && !shown)
@@ -534,11 +696,13 @@ async function watch(self: Swarm, swarm: string, task: Work.Task, lease: Board.P
   return { done: JSON.stringify(outcome) }
 }
 
-function outcomeOf(sub: Gateway.Subagent | undefined, why: string): Nodes.Result {
-  return sub?.status.state === 'completed' ? result(sub.result, why) : { ...result(sub?.result, why), outcome: 'stuck', summary: clip(why, Limits.Runner.summaryChars) }
+function outcomeOf(sub: SwarmRuntime.Subagent | undefined, why: string): Nodes.Result {
+  return sub?.status.state === 'completed'
+    ? result(sub.result, why)
+    : { ...result(sub?.result, why), outcome: 'stuck', summary: clip(why, Limits.Runner.summaryChars) }
 }
 
-async function folding(self: Swarm, run: string, sub: Gateway.Subagent | undefined, outcome: Nodes.Result) {
+async function folding(self: Swarm, run: string, sub: SwarmRuntime.Subagent | undefined, outcome: Nodes.Result) {
   const nid = Flow.runNode(run)
   if (sub?.status.state === 'failed' && /over_limit/.test(sub.status.error ?? '')) self.kv.put('bounded:' + nid, Date.now())
   else self.kv.delete('bounded:' + nid)
@@ -547,7 +711,13 @@ async function folding(self: Swarm, run: string, sub: Gateway.Subagent | undefin
   await Nodes.consider(self)
 }
 
-async function observed(self: Swarm, swarm: string, spawned: Nodes.Spawned, listed: Gateway.Result<Gateway.Subagent[]>, last: Gateway.Subagent | undefined): Promise<Gateway.Subagent | undefined> {
+async function observed(
+  self: Swarm,
+  swarm: string,
+  spawned: Nodes.Spawned,
+  listed: SwarmRuntime.Result<SwarmRuntime.Subagent[]>,
+  last: SwarmRuntime.Subagent | undefined,
+): Promise<SwarmRuntime.Subagent | undefined> {
   if (!listed.ok) return last
   const found = listed.value.find((one) => one.agent_id === spawned.sub)
   if (found) return Sub.view(Sub.observe(self.kv, spawned.agent, found))
@@ -628,7 +798,9 @@ async function checking(self: Swarm, task: Work.Task, lease: Board.PoolLease): P
   )
   if (waited.kind === 'refused') return { failed: 'The verifier did not take the check: ' + waited.detail }
   if (waited.kind === 'expired') {
-    await self.board.steer(Nodes.nodeId(nid), 'The Lean check of ' + sha.slice(0, Limits.SharedTree.shortSha) + ' did not come back in time.', { key: 'expired:' + vid })
+    await self.board.steer(Nodes.nodeId(nid), 'The Lean check of ' + sha.slice(0, Limits.SharedTree.shortSha) + ' did not come back in time.', {
+      key: 'expired:' + vid,
+    })
     Nodes.emit(self, nid, 'progress', 'Lean check expired for ' + sha.slice(0, Limits.SharedTree.shortSha))
     await Nodes.consider(self)
     return { failed: 'The check did not come back in time.' }
@@ -636,7 +808,11 @@ async function checking(self: Swarm, task: Work.Task, lease: Board.PoolLease): P
   const outcome = waited.outcome
   if ('failed' in outcome || !trusted(outcome, sha, node.labels['stmt'])) {
     const log = 'failed' in outcome ? outcome.failed : 'The check did not match the commit or the frozen statement.'
-    await self.board.steer(Nodes.nodeId(nid), 'The Lean check of ' + sha.slice(0, Limits.SharedTree.shortSha) + ' failed:\n' + log.slice(-Limits.Runner.steerLogChars), { key: 'failed:' + vid })
+    await self.board.steer(
+      Nodes.nodeId(nid),
+      'The Lean check of ' + sha.slice(0, Limits.SharedTree.shortSha) + ' failed:\n' + log.slice(-Limits.Runner.steerLogChars),
+      { key: 'failed:' + vid },
+    )
     Nodes.emit(self, nid, 'progress', 'Lean check failed for ' + sha.slice(0, Limits.SharedTree.shortSha))
     await Nodes.consider(self)
     return { failed: log.slice(-Limits.Runner.failedLogChars) }
@@ -682,7 +858,14 @@ export const lateMs = Limits.Runner.lateMs
 export const lateMostMs = Limits.Runner.lateMostMs
 
 function charged(self: Swarm, run: string, spawned: Nodes.Spawned, spent: bigint, pending: { fold?: boolean; held?: boolean } = {}) {
-  self.kv.put('charged:' + run, { agent: spawned.agent, at: Date.now(), ...(pending.fold ? { fold: true } : {}), ...(pending.held ? { held: true } : {}), spent: Memo.decimal(spent), sub: spawned.sub } satisfies Charged)
+  self.kv.put('charged:' + run, {
+    agent: spawned.agent,
+    at: Date.now(),
+    ...(pending.fold ? { fold: true } : {}),
+    ...(pending.held ? { held: true } : {}),
+    spent: Memo.decimal(spent),
+    sub: spawned.sub,
+  } satisfies Charged)
   setTimeout(() => void late(self).catch(() => undefined), Limits.Runner.chargeAfterMs)
 }
 
@@ -708,7 +891,14 @@ async function sweep(self: Swarm, swarm: string, key: string, held: Charged) {
     return
   }
   if (age > lateMostMs) {
-    const text = 'The gateway never showed run ' + run + ' ended within ' + lateMostMs / Limits.Clock.minuteMs + ' minutes of its settling; what it charged past ' + Flow.usd(Memo.units(held.spent)) + ' is not booked.'
+    const text =
+      'The gateway never showed run ' +
+      run +
+      ' ended within ' +
+      lateMostMs / Limits.Clock.minuteMs +
+      ' minutes of its settling; what it charged past ' +
+      Flow.usd(Memo.units(held.spent)) +
+      ' is not booked.'
     console.error(text)
     Nodes.emit(self, Flow.runNode(run), 'progress', text)
     if (held.held) await Nodes.release(self, run)
@@ -722,7 +912,7 @@ async function sweep(self: Swarm, swarm: string, key: string, held: Charged) {
   const sub = listed.ok ? listed.value.find((one) => (held.sub ? one.agent_id === held.sub : one.parent_agent_id === null && one.role === role)) : undefined
   if (!sub) return
   const kept = Sub.observe(self.kv, held.agent, sub)
-  if (!held.sub && !Sub.done(kept)) await Gateway.close(self.env, swarm, held.agent, sub.agent_id)
+  if (!held.sub && !Sub.done(kept)) await SwarmRuntime.close(self.env, swarm, held.agent, sub.agent_id)
   const now = Sub.spent(kept)
   const done = Sub.done(kept)
   const final = held.final ?? (done ? Date.now() : undefined)
@@ -733,7 +923,12 @@ async function sweep(self: Swarm, swarm: string, key: string, held: Charged) {
       const rows = await Flow.rows(self.env, swarm)
       const funders = new Set(rows.filter((row) => row.run === run && row.kind === 'commit').map((row) => row.contributor))
       const runs = [...new Set(rows.filter((row) => row.node === nid && row.run !== null && row.run !== run).map((row) => row.run as string))]
-      const buckets: Flow.Bucket[] = [{ node: nid, run }, { node: nid, run: null }, ...runs.map((other) => ({ node: nid, run: other })), { node: Flow.free, run: null }]
+      const buckets: Flow.Bucket[] = [
+        { node: nid, run },
+        { node: nid, run: null },
+        ...runs.map((other) => ({ node: nid, run: other })),
+        { node: Flow.free, run: null },
+      ]
       for (const bucket of buckets) {
         const held = new Map([...Flow.shares(rows, bucket)].filter(([contributor]) => bucket.node !== Flow.free || funders.has(contributor)))
         if (Flow.sum(held.values()) < extra) continue
@@ -749,16 +944,23 @@ async function sweep(self: Swarm, swarm: string, key: string, held: Charged) {
   const { fold, held: holding, ...rest } = held
   const settled = done && (fold !== undefined || holding !== undefined)
   if (extra <= 0n && final === held.final && !settled) return
-  self.kv.put(key, { ...(done ? rest : held), ...(final === undefined ? {} : { final }), spent: Memo.decimal(extra > 0n ? now : Memo.units(held.spent)), sub: sub.agent_id } satisfies Charged)
+  self.kv.put(key, {
+    ...(done ? rest : held),
+    ...(final === undefined ? {} : { final }),
+    spent: Memo.decimal(extra > 0n ? now : Memo.units(held.spent)),
+    sub: sub.agent_id,
+  } satisfies Charged)
   if (extra > 0n || settled) Nodes.changed(self)
 }
 
 export async function dispatched(self: Swarm, swarm: string, spawned: Nodes.Spawned) {
-  const reports = await Promise.all([spawned.turn, spawned.pick?.turn].map((turn) => (turn ? Gateway.turn(self.env, swarm, spawned.agent, turn) : undefined)))
+  const reports = await Promise.all(
+    [spawned.turn, spawned.pick?.turn].map((turn) => (turn ? SwarmRuntime.turn(self.env, swarm, spawned.agent, turn) : undefined)),
+  )
   return reports.reduce((total, report) => (report?.ok ? total + Flow.micro(report.value.spent_usd) : total), Memo.units(spawned.pick?.spent ?? '0'))
 }
 
-type Lister = (agent: string) => Promise<Gateway.Result<Gateway.Subagent[]>>
+type Lister = (agent: string) => Promise<SwarmRuntime.Result<SwarmRuntime.Subagent[]>>
 
 export async function spentOf(self: Swarm, run: string, close = false, fresh?: Lister): Promise<bigint | null> {
   const spawned = self.kv.get<Nodes.Spawned>('run:' + run)
@@ -768,7 +970,10 @@ export async function spentOf(self: Swarm, run: string, close = false, fresh?: L
     const prompted = self.kv.get<string>('prompted:' + run)
     const pick = self.kv.get<Nodes.Pick>('picked:' + run)
     const agent = self.kv.get<Dispatcher>('dispatcher')?.id
-    const base = (prompted || pick) && agent ? await dispatched(self, swarm, { agent, at: 0, sub: 0, ...(prompted ? { turn: prompted } : {}), ...(pick ? { pick } : {}) }) : 0n
+    const base =
+      (prompted || pick) && agent
+        ? await dispatched(self, swarm, { agent, at: 0, sub: 0, ...(prompted ? { turn: prompted } : {}), ...(pick ? { pick } : {}) })
+        : 0n
     if (!close || !agent) return base
     const listed = await lister(agent)
     if (!listed.ok) return null
@@ -776,7 +981,7 @@ export async function spentOf(self: Swarm, run: string, close = false, fresh?: L
     const stray = listed.value.find((one) => one.parent_agent_id === null && one.role === role)
     if (!stray) return base
     if (!finished.has(stray.status.state)) {
-      const closed = await Gateway.close(self.env, swarm, agent, stray.agent_id)
+      const closed = await SwarmRuntime.close(self.env, swarm, agent, stray.agent_id)
       if (!closed.ok) return null
     }
     const again = await list(self, swarm, agent, true)
@@ -787,7 +992,7 @@ export async function spentOf(self: Swarm, run: string, close = false, fresh?: L
   if (!listed.ok) return null
   let sub = await observed(self, swarm, spawned, listed, undefined)
   if (close && sub && !finished.has(sub.status.state)) {
-    await Gateway.close(self.env, swarm, spawned.agent, spawned.sub)
+    await SwarmRuntime.close(self.env, swarm, spawned.agent, spawned.sub)
     sub = await observed(self, swarm, spawned, await list(self, swarm, spawned.agent, true), sub)
   }
   return Flow.micro(sub?.spent_usd) + (await dispatched(self, swarm, spawned))
@@ -796,7 +1001,7 @@ export async function spentOf(self: Swarm, run: string, close = false, fresh?: L
 export async function live(self: Swarm) {
   const running = (await self.board.tasks()).filter((task) => task.labels['kind'] === 'run' && !Work.terminal(task.phase))
   const swarm = Nodes.swarm(self)
-  const lists = new Map<string, Promise<Gateway.Result<Gateway.Subagent[]>>>()
+  const lists = new Map<string, Promise<SwarmRuntime.Result<SwarmRuntime.Subagent[]>>>()
   const once: Lister = (agent) => lists.get(agent) ?? lists.set(agent, list(self, swarm, agent, true)).get(agent)!
   const spent = await Promise.all(
     running.map(async (task) => {
@@ -822,7 +1027,7 @@ export function follow(self: Swarm, swarm: string, agent: string) {
       if (rt.aborts.size === 0 && Date.now() - quiet > timing.idleMs) break
       following.at = 'connecting'
       try {
-        const response = await Gateway.stream(self.env, swarm, agent, after, stop.signal)
+        const response = await SwarmRuntime.stream(self.env, swarm, agent, after, stop.signal)
         if (!response.ok || !response.body) throw new Error('The event stream answered ' + response.status)
         following.at = 'up'
         fails = 0
@@ -863,7 +1068,10 @@ function backoff(fails: number, signal: AbortSignal) {
       signal.removeEventListener('abort', done)
       resolve()
     }
-    const timer = setTimeout(done, Math.min(Limits.Runner.followBackoffMostMs, Limits.Runner.followBackoffMs * 2 ** Math.min(fails, Limits.Runner.followBackoffDoublings)))
+    const timer = setTimeout(
+      done,
+      Math.min(Limits.Runner.followBackoffMostMs, Limits.Runner.followBackoffMs * 2 ** Math.min(fails, Limits.Runner.followBackoffDoublings)),
+    )
     if (guards.pause) signal.addEventListener('abort', done, { once: true })
   })
 }
@@ -886,9 +1094,25 @@ export function ensure(self: Swarm) {
   const board = resting(self)
   const kicks = [...rt.kicks]
   if (!rt.pools.runs || rt.pools.runs.stats().state !== 'running')
-    rt.pools.runs = Board.pool(board, { concurrency: Nodes.units(self).slots, idleMs: timing.idleMs, label: ['kind', 'run'], leaseMs: leased(self), pollMs: timing.pollMs, run: (task, lease) => run(self, task, lease), wake: woken(rt) })
+    rt.pools.runs = Board.pool(board, {
+      concurrency: Nodes.units(self).slots,
+      idleMs: timing.idleMs,
+      label: ['kind', 'run'],
+      leaseMs: leased(self),
+      pollMs: timing.pollMs,
+      run: (task, lease) => run(self, task, lease),
+      wake: woken(rt),
+    })
   if (!rt.pools.verifies || rt.pools.verifies.stats().state !== 'running')
-    rt.pools.verifies = Board.pool(board, { concurrency: verifiers, idleMs: timing.idleMs, label: ['kind', 'verify'], leaseMs: leased(self), pollMs: timing.pollMs, run: (task, lease) => check(self, task, lease), wake: woken(rt) })
+    rt.pools.verifies = Board.pool(board, {
+      concurrency: verifiers,
+      idleMs: timing.idleMs,
+      label: ['kind', 'verify'],
+      leaseMs: leased(self),
+      pollMs: timing.pollMs,
+      run: (task, lease) => check(self, task, lease),
+      wake: woken(rt),
+    })
   if (guards.kick) for (const kick of kicks) kick()
 }
 
@@ -906,7 +1130,11 @@ export async function tick(self: Swarm): Promise<number | null> {
   if (rt.first) {
     rt.first = false
     const stale = (await self.board.held()).flatMap((task) =>
-      task.claim && (((task.labels['kind'] === 'run' || task.labels['kind'] === 'verify') && !(guards.claims && rt.claims.has(task.claim))) || (task.labels['kind'] === 'settle' && !self.settling.has(task.claim))) ? [{ claim: task.claim, id: task.id }] : [],
+      task.claim &&
+      (((task.labels['kind'] === 'run' || task.labels['kind'] === 'verify') && !(guards.claims && rt.claims.has(task.claim))) ||
+        (task.labels['kind'] === 'settle' && !self.settling.has(task.claim)))
+        ? [{ claim: task.claim, id: task.id }]
+        : [],
     )
     await Promise.all(stale.map((task) => self.board.release(task.id, task.claim, 'its worker restarted')))
     await Nodes.reconcile(self, (run) => spentOf(self, run, true))
@@ -921,7 +1149,12 @@ export async function tick(self: Swarm): Promise<number | null> {
   if (open.length) ensure(self)
   const rests = open.map((task) => self.kv.get<number>('rest:' + task.id) ?? 0).filter((at) => at > now)
   const leases = open.flatMap((task) => (task.untilMs && task.untilMs > now ? [task.untilMs + Limits.Runner.leaseSlackMs] : []))
-  const due = [...rests, ...leases, Triage.due(self, now), open.length || Nodes.gitDue(self) || [...self.kv.list({ limit: 1, prefix: 'charged:' })].length ? now + Limits.Clock.minuteMs : Infinity]
+  const due = [
+    ...rests,
+    ...leases,
+    Triage.due(self, now),
+    open.length || Nodes.gitDue(self) || [...self.kv.list({ limit: 1, prefix: 'charged:' })].length ? now + Limits.Clock.minuteMs : Infinity,
+  ]
   const next = Math.min(...due)
   return Number.isFinite(next) ? next : null
 }

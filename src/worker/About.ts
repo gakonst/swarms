@@ -1,7 +1,7 @@
 import * as Memo from '../shared/Memo.ts'
 import { clip, redact } from '../shared/Trail.ts'
 import * as Flow from './Flow.ts'
-import * as Gateway from './Gateway.ts'
+import * as Runtime from './Runtime.ts'
 import * as Machine from './machines/About.ts'
 import * as Nodes from './Nodes.ts'
 import * as Persona from './Persona.ts'
@@ -47,7 +47,7 @@ export async function ensure(self: Swarm) {
   if (left < least) return
   const asking = move(self, { now: Date.now(), type: 'ask' })
   if (asking?.at !== 'asking') return
-  const asked = await Gateway.side(self.env, id, agent, Persona.about(row.goal))
+  const asked = await Runtime.side(self.env, id, agent, Persona.about(row.goal))
   if (!asked.ok) return void move(self, { now: Date.now(), type: 'failed' })
   const spent = Flow.micro(asked.value.usage?.estimated_cost?.total_usd)
   const answered = move(self, { owed: spent > 0n ? Memo.decimal(spent) : null, text: clean(asked.value.text), type: 'answered' })

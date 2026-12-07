@@ -1,11 +1,11 @@
 import * as Memo from '../shared/Memo.ts'
-import * as Gateway from './Gateway.ts'
+import * as Runtime from './Runtime.ts'
 import * as Store from './Store.ts'
 import type { Swarm } from './Swarm.ts'
 import * as Work from './Work.ts'
 import * as Limits from '../shared/Limits.ts'
 
-function unspent(branch: Gateway.Subagent) {
+function unspent(branch: Runtime.Subagent) {
   if (branch.budget_usd === undefined) return null
   const left = Memo.units(branch.budget_usd.toFixed(Limits.SharedMemo.decimals)) - Memo.units((branch.spent_usd ?? 0).toFixed(Limits.SharedMemo.decimals))
   return left > 0n ? left : 0n
@@ -19,11 +19,17 @@ export const listingMs = Limits.Branching.listingMs
 
 export const patienceMs = Limits.Branching.patienceMs
 
-export async function list(self: Swarm, swarm: string, agent: string): Promise<Gateway.Result<{ agent: string | null; list: Gateway.Subagent[] }>> {
-  const value = Gateway.subagents(self.env, swarm, agent).then((listed): Gateway.Result<{ agent: string | null; list: Gateway.Subagent[] }> => (listed.ok ? { ok: true, value: { agent, list: listed.value } } : listed))
+export async function list(self: Swarm, swarm: string, agent: string): Promise<Runtime.Result<{ agent: string | null; list: Runtime.Subagent[] }>> {
+  const value = Runtime.subagents(self.env, swarm, agent).then((listed): Runtime.Result<{ agent: string | null; list: Runtime.Subagent[] }> =>
+    listed.ok ? { ok: true, value: { agent, list: listed.value } } : listed,
+  )
   const flight = { agent, at: Date.now(), pending: true, value }
   self.listing = flight
-  const result = await value.catch((error: unknown) => ({ detail: error instanceof Error ? error.message : String(error), ok: false as const, status: Limits.Http.unavailable }))
+  const result = await value.catch((error: unknown) => ({
+    detail: error instanceof Error ? error.message : String(error),
+    ok: false as const,
+    status: Limits.Http.unavailable,
+  }))
   if (self.listing !== flight) return result
   self.listing = result.ok ? { ...flight, at: Date.now(), pending: false } : undefined
   if (result.ok && JSON.stringify(result.value.list).length < keptBytes) self.ctx.storage.kv.put('subagents', { agent, at: flight.at, list: result.value.list })
@@ -37,7 +43,7 @@ export function rebudget(self: Swarm, swarm: string, agent: string, branch: numb
     const money = await Store.funds(self.env, swarm, agent)
     const funded = [...(money.shares.get(branch)?.values() ?? [])].reduce((sum, amount) => sum + amount, 0n)
     const total = (money.bases.get(branch) ?? 0n) + funded
-    return Gateway.budget(self.env, swarm, agent, branch, Number(total > 0n ? total : 1n) / Limits.SharedSetup.microsPerDollar)
+    return Runtime.budget(self.env, swarm, agent, branch, Number(total > 0n ? total : 1n) / Limits.SharedSetup.microsPerDollar)
   })
 }
 
@@ -52,11 +58,12 @@ export async function settled(self: Swarm, row: Store.Row) {
   const agent = self.agent()?.id
   if (!agent) return
   const at = Date.now()
-  const listed = await Gateway.subagents(self.env, row.id, agent)
+  const listed = await Runtime.subagents(self.env, row.id, agent)
   if (!listed.ok) return
   const closed = listed.value.filter((found) => found.parent_agent_id === null && found.status.state === 'closed')
   const settled = closed.length ? (await Store.funds(self.env, row.id, agent)).settled : new Set<number>()
-  for (const branch of closed.filter((found) => !settled.has(found.agent_id))) await settle(self, { agent, branch: branch.agent_id, left: unspent(branch), swarm: row.id })
+  for (const branch of closed.filter((found) => !settled.has(found.agent_id)))
+    await settle(self, { agent, branch: branch.agent_id, left: unspent(branch), swarm: row.id })
   self.kv.put('settledAt', at)
 }
 
@@ -64,8 +71,15 @@ export const guards = { unread: true }
 
 export async function release(self: Swarm, swarm: string, current: string) {
   for (const old of await Store.replaced(self.env, swarm, current)) {
-    const listed = old.agent ? await Gateway.subagents(self.env, swarm, old.agent).catch((error: unknown) => ({ detail: String(error), ok: false as const, status: Limits.Http.unavailable })) : undefined
-    if (guards.unread && listed && !listed.ok && listed.status !== Limits.Http.missing) throw new Error("The old agent's branches were not settled, since what they spent could not be read: " + listed.detail)
+    const listed = old.agent
+      ? await Runtime.subagents(self.env, swarm, old.agent).catch((error: unknown) => ({
+          detail: String(error),
+          ok: false as const,
+          status: Limits.Http.unavailable,
+        }))
+      : undefined
+    if (guards.unread && listed && !listed.ok && listed.status !== Limits.Http.missing)
+      throw new Error("The old agent's branches were not settled, since what they spent could not be read: " + listed.detail)
     for (const branch of old.branches) {
       const found = listed?.ok ? listed.value.find((agent) => agent.agent_id === branch) : undefined
       await settle(self, { agent: old.agent, branch, left: found ? unspent(found) : null, swarm })

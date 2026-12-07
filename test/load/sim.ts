@@ -35,19 +35,72 @@ const HandMachine: typeof HandModule = await import('../../src/worker/machines/H
 const Run: typeof RunModule2 = await import('../../src/worker/machines/Run.ts')
 const older = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'rpc-older.json'), 'utf8')) as { methods: string[] }
 
-export const faultNames = ['evict', 'crash', 'dup', 'reorder', 'stale', 'staleList', 'staleLong', 'retry', 'move', 'refuse', 'partition', 'lag', 'skew', 'stranded', 'chainLag'] as const
+export const faultNames = [
+  'evict',
+  'crash',
+  'dup',
+  'reorder',
+  'stale',
+  'staleList',
+  'staleLong',
+  'retry',
+  'move',
+  'refuse',
+  'partition',
+  'lag',
+  'skew',
+  'stranded',
+  'chainLag',
+] as const
 
 export type Fault = (typeof faultNames)[number]
 
-export const rates: Record<Fault, number> = { chainLag: 0.3, crash: 0.004, dup: 0.2, evict: 0.04, lag: 0.1, move: 0.3, partition: 0.03, refuse: 0.05, reorder: 0.2, retry: 0.3, skew: 0.3, stale: 0.1, staleList: 0.05, staleLong: 0.02, stranded: 0.15 }
+export const rates: Record<Fault, number> = {
+  chainLag: 0.3,
+  crash: 0.004,
+  dup: 0.2,
+  evict: 0.04,
+  lag: 0.1,
+  move: 0.3,
+  partition: 0.03,
+  refuse: 0.05,
+  reorder: 0.2,
+  retry: 0.3,
+  skew: 0.3,
+  stale: 0.1,
+  staleList: 0.05,
+  staleLong: 0.02,
+  stranded: 0.15,
+}
 
 export const limits = { attempts: 120, chainLagMs: 60_000, partitionMostMs: 5 * 60_000, partitionLeastMs: 20_000, retryMostMs: 10_000, retryLeastMs: 500 }
 
-export type Options = { log?: boolean; activeMs: number; children: number; deadlineMs: number; faults: readonly Fault[]; offset: number; pledges: number; seed: string; swarms: number; tailMs: number }
+export type Options = {
+  log?: boolean
+  activeMs: number
+  children: number
+  deadlineMs: number
+  faults: readonly Fault[]
+  offset: number
+  pledges: number
+  seed: string
+  swarms: number
+  tailMs: number
+}
 
 export const frozenMs = { least: 11 * 60_000, most: 25 * 60_000 }
 
-export const defaults: Options = { activeMs: 45 * 60_000, children: 6, deadlineMs: 15 * 60_000, faults: faultNames.filter((fault) => fault !== 'staleLong'), offset: 0, pledges: 6, seed: '1', swarms: 4, tailMs: 4 * 60 * 60_000 }
+export const defaults: Options = {
+  activeMs: 45 * 60_000,
+  children: 6,
+  deadlineMs: 15 * 60_000,
+  faults: faultNames.filter((fault) => fault !== 'staleLong'),
+  offset: 0,
+  pledges: 6,
+  seed: '1',
+  swarms: 4,
+  tailMs: 4 * 60 * 60_000,
+}
 
 export type Invariant =
   | 'duplicate fold'
@@ -70,7 +123,17 @@ export type Invariant =
 export type Violation = { detail: string; invariant: Invariant; swarm: number }
 
 export type Report = {
-  counts: { children: number; evictions: number; folds: number; gatewayCalls: number; moves: number; pledges: number; redeliveries: number; steps: number; subagents: number }
+  counts: {
+    children: number
+    evictions: number
+    folds: number
+    gatewayCalls: number
+    moves: number
+    pledges: number
+    redeliveries: number
+    steps: number
+    subagents: number
+  }
   ledger: { contributed: string; drift: string; held: string; spentGateway: string; spentLedger: string }
   options: Options
   slowestFoldMs: number
@@ -226,7 +289,15 @@ type Sub = {
 
 type Stream = { agent: string; controller: ReadableStreamDefaultController<Uint8Array>; inc: Incarnation }
 
-type Incarnation = { alive: boolean; die: () => void; died: Promise<void>; env: Cloudflare.Env; gen: number; previous: boolean; swarm: InstanceType<typeof Swarm> }
+type Incarnation = {
+  alive: boolean
+  die: () => void
+  died: Promise<void>
+  env: Cloudflare.Env
+  gen: number
+  previous: boolean
+  swarm: InstanceType<typeof Swarm>
+}
 
 type Pledge = { acked: number | null; amount: bigint; contributor: string; hash: string; nid: string | null; stranded: boolean; to: string | null }
 
@@ -382,7 +453,7 @@ function install(sim: Sim) {
 }
 
 async function drain(clock: Clock) {
-  for (let idle = 0; idle < 2; ) {
+  for (let idle = 0; idle < 2;) {
     const before = clock.activity
     await new Promise((resolve) => real.setImmediate(resolve))
     idle = clock.activity === before ? idle + 1 : 0
@@ -526,7 +597,8 @@ function fencedDb(sim: Sim, sw: SimSwarm, inc: Incarnation, db: D1Database): D1D
       run: () => guard(sim, sw, inc, 'd1', () => inner.run()),
     }) as unknown as D1PreparedStatement
   const fenced = {
-    batch: (statements: D1PreparedStatement[]) => guard(sim, sw, inc, 'd1', () => db.batch(statements.map((one) => (one as unknown as Record<symbol, D1PreparedStatement>)[statement] ?? one))),
+    batch: (statements: D1PreparedStatement[]) =>
+      guard(sim, sw, inc, 'd1', () => db.batch(statements.map((one) => (one as unknown as Record<symbol, D1PreparedStatement>)[statement] ?? one))),
     prepare: (query: string) => wrap(db.prepare(query)),
     withSession: () => fenced,
   }
@@ -562,14 +634,17 @@ function version(value: unknown) {
 export function record(sim: Sim, sw: SimSwarm, key: string, before: unknown, after: unknown) {
   sim.steps += 1
   if (after === undefined) {
-    if (before !== undefined && settledMarks.some((prefix) => key.startsWith(prefix))) wrong(sim, sw, 'illegal transition', key + ' was deleted; a settled mark never reopens')
+    if (before !== undefined && settledMarks.some((prefix) => key.startsWith(prefix)))
+      wrong(sim, sw, 'illegal transition', key + ' was deleted; a settled mark never reopens')
     return
   }
-  if (versioned.some((prefix) => key.startsWith(prefix)) && typeof version(after) !== 'number') wrong(sim, sw, 'unversioned record', key + ' was stored without a version')
+  if (versioned.some((prefix) => key.startsWith(prefix)) && typeof version(after) !== 'number')
+    wrong(sim, sw, 'unversioned record', key + ' was stored without a version')
   if (key.startsWith('ran:')) {
     const was = Tree.readFold(before)
     const next = Tree.readFold(after)
-    if (was && next && (foldRank[next.state] ?? 0) < (foldRank[was.state] ?? 0)) wrong(sim, sw, 'illegal transition', key + ' fell from ' + was.state + ' to ' + next.state)
+    if (was && next && (foldRank[next.state] ?? 0) < (foldRank[was.state] ?? 0))
+      wrong(sim, sw, 'illegal transition', key + ' fell from ' + was.state + ' to ' + next.state)
   } else if (key.startsWith('seen:')) {
     const was = SubMachine.read(before)
     const next = SubMachine.read(after)
@@ -578,19 +653,22 @@ export function record(sim: Sim, sw: SimSwarm, key: string, before: unknown, aft
       const from = SubMachine.rank(was.sub.status.state)
       const to = SubMachine.rank(next.sub.status.state)
       if (to < from) wrong(sim, sw, 'illegal transition', key + ' went back from ' + was.sub.status.state + ' to ' + next.sub.status.state)
-      else if (from === 2 && next.sub.status.state !== was.sub.status.state) wrong(sim, sw, 'illegal transition', key + ' changed its ended state ' + was.sub.status.state + ' to ' + next.sub.status.state)
+      else if (from === 2 && next.sub.status.state !== was.sub.status.state)
+        wrong(sim, sw, 'illegal transition', key + ' changed its ended state ' + was.sub.status.state + ' to ' + next.sub.status.state)
       if (Memo.units(next.spent) < Memo.units(was.spent)) wrong(sim, sw, 'illegal transition', key + ' spent fell from ' + was.spent + ' to ' + next.spent)
     }
   } else if (key.startsWith('lent:')) {
     const was = HandMachine.read(before)
     const next = HandMachine.read(after)
     if (!next) wrong(sim, sw, 'unversioned record', key + ' is not a readable hand record')
-    else if (was?.state === 'returned' && next.state !== 'returned' && next.life === was.life) wrong(sim, sw, 'illegal transition', key + ' left returned for ' + next.state)
+    else if (was?.state === 'returned' && next.state !== 'returned' && next.life === was.life)
+      wrong(sim, sw, 'illegal transition', key + ' left returned for ' + next.state)
   } else if (key === 'run' && before !== undefined) {
     const was = (before ?? { state: 'new' }) as Parameters<typeof Run.kind>[0]
     const next = after as Parameters<typeof Run.kind>[0]
     if (!Run.can(Run.kind(was), Run.kind(next))) wrong(sim, sw, 'illegal transition', 'run went ' + Run.kind(was) + ' -> ' + Run.kind(next))
-    if (Run.rev(next as never) !== Run.rev(was as never) + 1) wrong(sim, sw, 'illegal transition', 'run rev went ' + Run.rev(was as never) + ' -> ' + Run.rev(next as never))
+    if (Run.rev(next as never) !== Run.rev(was as never) + 1)
+      wrong(sim, sw, 'illegal transition', 'run rev went ' + Run.rev(was as never) + ' -> ' + Run.rev(next as never))
   } else if (key.startsWith('pay:')) {
     const at = (after as { at?: unknown }).at
     if (at !== 'owed' && at !== 'paying') wrong(sim, sw, 'illegal transition', key + ' holds ' + String(at))
@@ -646,11 +724,11 @@ function incarnation(sim: Sim, sw: SimSwarm, gen: number, previous = false): Inc
   const inc = { alive: true, die, died, gen, previous } as Incarnation
   inc.env = {
     DB: fencedDb(sim, sw, inc, sim.db.env.DB),
-    GATEWAY: { fetch: (request: Request) => guard(sim, sw, inc, 'gateway', () => gateway(sim, sw, inc, request)) },
+    RUNTIME_FETCH: { fetch: (request: Request) => guard(sim, sw, inc, 'gateway', () => gateway(sim, sw, inc, request)) },
     GATEWAY_URL: 'https://gateway.test',
     GITHUB: { fetch: async (request: Request) => (request.method === 'GET' ? Response.json({ workflow_runs: [] }) : new Response(null, { status: 204 })) },
     LOBBY: { getByName: () => ({ changed: async () => undefined }) },
-    SWARMS_GATEWAY_KEY: 'test',
+    SWARMS_WALLET_KEY: 'test',
     SWARMS_GITHUB_TOKEN: 't',
     SWARMS_URL: 'https://swarms.test',
   } as unknown as Cloudflare.Env
@@ -689,7 +767,14 @@ function changed(sim: Sim, sw: SimSwarm, sub: Sub) {
   if (history.length > 8) history.shift()
   sw.history.set(sub.agent, history)
   const frames = sw.frames.get(sub.agent) ?? []
-  const frame = 'data: ' + JSON.stringify({ created_at: sim.clock.now, event: { source: 'subagent', update: { id: sub.id, status: rawSub(sub).status, type: 'status' } }, seq: frames.length + 1 }) + '\n\n'
+  const frame =
+    'data: ' +
+    JSON.stringify({
+      created_at: sim.clock.now,
+      event: { source: 'subagent', update: { id: sub.id, status: rawSub(sub).status, type: 'status' } },
+      seq: frames.length + 1,
+    }) +
+    '\n\n'
   frames.push(frame)
   sw.frames.set(sub.agent, frames)
   const faults = sim.faulty ? sim.options.faults : []
@@ -732,7 +817,9 @@ function output(sim: Sim, sw: SimSwarm, sub: Sub) {
 function raised(sim: Sim, sw: SimSwarm, at: string) {
   if (sw.overspent) return
   const row = sim.db.sqlite
-    .prepare("select coalesce(sum(case when kind = 'pledge' then amount else 0 end), 0) as pledged, coalesce(sum(case when kind = 'spend' then -amount else 0 end), 0) as spent from flows where swarm = ?")
+    .prepare(
+      "select coalesce(sum(case when kind = 'pledge' then amount else 0 end), 0) as pledged, coalesce(sum(case when kind = 'spend' then -amount else 0 end), 0) as spent from flows where swarm = ?",
+    )
     .get(sw.id) as { pledged: number; spent: number }
   const pledged = BigInt(row.pledged)
   let charged = 0n
@@ -743,11 +830,14 @@ function raised(sim: Sim, sw: SimSwarm, at: string) {
   }
   const when = 'at +' + Math.round((sim.clock.now - start) / 1000) + 's (' + at + ')'
   sw.charged = charged
-  if (charged > sw.deposited) wrong(sim, sw, 'charged past deposit', 'the gateway charged ' + decimal(charged) + ' past ' + decimal(sw.deposited) + ' deposited (' + at + ')')
+  if (charged > sw.deposited)
+    wrong(sim, sw, 'charged past deposit', 'the gateway charged ' + decimal(charged) + ' past ' + decimal(sw.deposited) + ' deposited (' + at + ')')
   if (BigInt(row.spent) > pledged) sw.overspent = 'the ledger spent ' + decimal(BigInt(row.spent)) + ' of ' + decimal(pledged) + ' raised ' + when
   else if (charged > pledged) sw.overspent = 'the gateway charged ' + decimal(charged) + ' of ' + decimal(pledged) + ' raised ' + when
   else if (allowed > pledged) sw.overspent = 'the gateway was allowed ' + decimal(allowed) + ' of ' + decimal(pledged) + ' raised ' + when
-  if (sw.overspent && sim.options.log) for (const sub of sw.subs) note(sim, sw, 'at overspend ' + sub.summary + ' ' + sub.role + ' ' + sub.state + ' budget ' + decimal(sub.budget) + ' spent ' + decimal(sub.spent))
+  if (sw.overspent && sim.options.log)
+    for (const sub of sw.subs)
+      note(sim, sw, 'at overspend ' + sub.summary + ' ' + sub.role + ' ' + sub.state + ' budget ' + decimal(sub.budget) + ' spent ' + decimal(sub.spent))
 }
 
 function life(sim: Sim, sw: SimSwarm, sub: Sub) {
@@ -855,7 +945,8 @@ async function gateway(sim: Sim, sw: SimSwarm, inc: Incarnation | null, request:
     life(sim, sw, sub)
     return Response.json({ agent: rawSub(sub), created: true }, { status: 201 })
   }
-  if (agent && path === `/v1/agents/${agent}/subagents` && lagging) return Response.json({ code: 'unavailable', detail: 'The subagent list is behind' }, { status: 503 })
+  if (agent && path === `/v1/agents/${agent}/subagents` && lagging)
+    return Response.json({ code: 'unavailable', detail: 'The subagent list is behind' }, { status: 503 })
   if (agent && path === `/v1/agents/${agent}/subagents`) {
     const history = sw.history.get(agent) ?? []
     const frozen = sw.frozen.get(agent)
@@ -865,7 +956,8 @@ async function gateway(sim: Sim, sw: SimSwarm, inc: Incarnation | null, request:
       sw.frozen.set(agent, { agents, until: sim.clock.now + sw.random.faults.int(frozenMs.least, frozenMs.most) })
       return Response.json({ agents: JSON.parse(agents) as unknown[] })
     }
-    if (faults.includes('staleList') && history.length > 1 && sw.random.faults.chance(sim.rate.staleList)) return Response.json({ agents: JSON.parse(sw.random.faults.pick(history.slice(0, -1))) as unknown[] })
+    if (faults.includes('staleList') && history.length > 1 && sw.random.faults.chance(sim.rate.staleList))
+      return Response.json({ agents: JSON.parse(sw.random.faults.pick(history.slice(0, -1))) as unknown[] })
     return Response.json({ agents: JSON.parse(listing(sw, agent)) as unknown[] })
   }
   const one = agent ? path.match(/^\/v1\/agents\/[^/]+\/subagents\/(\d+)\/(budget|close|messages)$/) : null
@@ -938,10 +1030,13 @@ async function rpc(sim: Sim, sw: SimSwarm, method: string, args: unknown[]): Pro
 }
 
 function workerEnv(sim: Sim, sw: SimSwarm): Cloudflare.Env {
-  const stub = new Proxy({}, { get: (_, method) => (typeof method !== 'string' || method === 'then' ? undefined : (...args: unknown[]) => rpc(sim, sw, method, args)) })
+  const stub = new Proxy(
+    {},
+    { get: (_, method) => (typeof method !== 'string' || method === 'then' ? undefined : (...args: unknown[]) => rpc(sim, sw, method, args)) },
+  )
   return {
     DB: sim.db.env.DB,
-    GATEWAY: {
+    RUNTIME_FETCH: {
       fetch: async (request: Request) => {
         sim.clock.activity += 1
         await null
@@ -951,7 +1046,7 @@ function workerEnv(sim: Sim, sw: SimSwarm): Cloudflare.Env {
     GATEWAY_URL: 'https://gateway.test',
     LOBBY: { getByName: () => ({ changed: async () => undefined }) },
     SWARMS: { get: () => stub, idFromName: (name: string) => name },
-    SWARMS_GATEWAY_KEY: 'test',
+    SWARMS_WALLET_KEY: 'test',
     SWARMS_URL: 'https://swarms.test',
   } as unknown as Cloudflare.Env
 }
@@ -1096,15 +1191,22 @@ async function check(sim: Sim, sw: SimSwarm, violations: Violation[]) {
     folds += marks.length
     if (marks.length > 1) {
       const between = sw.evictions.filter((one) => one.at >= (marks[0]?.at ?? 0) && one.at <= (marks.at(-1)?.at ?? 0)).map((one) => one.why)
-      add('duplicate fold', `${sub.summary} (${sub.role}) folded ${marks.length} times, at ${marks.map((mark) => '+' + Math.round((mark.at - start) / 1000) + 's').join(' and ')}; evicted in between: ${between.join(', ') || 'never'}`)
+      add(
+        'duplicate fold',
+        `${sub.summary} (${sub.role}) folded ${marks.length} times, at ${marks.map((mark) => '+' + Math.round((mark.at - start) / 1000) + 's').join(' and ')}; evicted in between: ${between.join(', ') || 'never'}`,
+      )
     }
     const match = sub.role.match(/^n:(.+)#(\d+)$/)
     const run = match ? Nodes.runId(match[1] ?? '', Number(match[2])) : null
     const task = run ? await board.task(run) : null
-    if (sub.state === 'running' && (!task || ended.includes(task.phase))) add('leaked subagent', `${sub.summary} (${sub.role}) still running at the end; its run is ${task?.phase ?? 'missing'}`)
+    if (sub.state === 'running' && (!task || ended.includes(task.phase)))
+      add('leaked subagent', `${sub.summary} (${sub.role}) still running at the end; its run is ${task?.phase ?? 'missing'}`)
     if (sub.state === 'running' && run) flying.add(run)
     if ((sub.state === 'completed' || sub.state === 'failed') && marks.length === 0 && task?.phase !== 'cancelled')
-      add('lost result', `${sub.summary} (${sub.role}) ${sub.state} at +${Math.round(((sub.completed ?? start) - start) / 1000)}s but never folded; its run is ${task?.phase ?? 'missing'}`)
+      add(
+        'lost result',
+        `${sub.summary} (${sub.role}) ${sub.state} at +${Math.round(((sub.completed ?? start) - start) / 1000)}s but never folded; its run is ${task?.phase ?? 'missing'}`,
+      )
     const first = marks[0]
     if (first && sub.completed !== null) {
       const late = first.at - sub.completed
@@ -1113,23 +1215,36 @@ async function check(sim: Sim, sw: SimSwarm, violations: Violation[]) {
     }
   }
   const tasks = await board.tasks()
-  const open = tasks.filter((task) => (task.labels['kind'] === 'run' || task.labels['kind'] === 'verify') && !ended.includes(task.phase) && !flying.has(task.id))
+  const open = tasks.filter(
+    (task) => (task.labels['kind'] === 'run' || task.labels['kind'] === 'verify') && !ended.includes(task.phase) && !flying.has(task.id),
+  )
   for (const task of tasks)
-    if (task.untilMs && task.untilMs < now - 60_000 && !ended.includes(task.phase) && task.claim) add('missed deadline', `${task.id} is still held; its lease ran out ${Math.round((now - task.untilMs) / 1000)}s ago`)
+    if (task.untilMs && task.untilMs < now - 60_000 && !ended.includes(task.phase) && task.claim)
+      add('missed deadline', `${task.id} is still held; its lease ran out ${Math.round((now - task.untilMs) / 1000)}s ago`)
   const alarm = sw.store.alarm()
   const listed = open.map((task) => task.id + ' ' + task.phase).join(', ')
   if (open.length && alarm === null) add('stuck without wake', `${listed} open with no alarm set`)
   else if (open.length) add('unfinished at end', `${listed} still open ${Math.round(sim.options.tailMs / 60_000)} minutes after the last fault`)
   if (sw.overspent) add('overspent', sw.overspent)
-  for (const pledge of sw.pledges) if (pledge.acked === null && !pledge.stranded) add('lost pledge', `${pledge.hash.slice(0, 10)} for ${decimal(pledge.amount)} was never acknowledged` + (sw.credited.has(pledge.hash) ? ', though the gateway credited it' : ', and the gateway never credited it'))
+  for (const pledge of sw.pledges)
+    if (pledge.acked === null && !pledge.stranded)
+      add(
+        'lost pledge',
+        `${pledge.hash.slice(0, 10)} for ${decimal(pledge.amount)} was never acknowledged` +
+          (sw.credited.has(pledge.hash) ? ', though the gateway credited it' : ', and the gateway never credited it'),
+      )
   for (const one of sw.wrong) add(one.invariant, one.detail)
   for (const pledge of sw.pledges) {
     if (!pledge.stranded) continue
-    const taken = sim.db.sqlite.prepare("select count(*) as n from flows where swarm = ? and id like ? || '%'").get(sw.id, sw.id + ':' + pledge.hash.toLowerCase()) as { n: number }
+    const taken = sim.db.sqlite
+      .prepare("select count(*) as n from flows where swarm = ? and id like ? || '%'")
+      .get(sw.id, sw.id + ':' + pledge.hash.toLowerCase()) as { n: number }
     if (taken.n > 0) add('stranded counted', pledge.hash.slice(0, 10) + ' named no swarm but reached the ledger')
   }
   const landed = sw.pledges.filter((pledge) => !pledge.stranded && pledge.acked !== null).length
-  const funded = sw.store.storage.sql.exec("SELECT COUNT(*) AS n FROM tree_deltas WHERE event = 'funded' AND text LIKE '% rode it with $%'").one() as { n: number }
+  const funded = sw.store.storage.sql.exec("SELECT COUNT(*) AS n FROM tree_deltas WHERE event = 'funded' AND text LIKE '% rode it with $%'").one() as {
+    n: number
+  }
   if (Number(funded.n) > landed) add('duplicate payment', funded.n + ' pledges were announced for ' + landed + ' transfers')
   const moved = sim.db.sqlite.prepare("select count(*) as n from flows where swarm = ? and kind = 'move' and amount > 0").get(sw.id) as { n: number }
   if (Number(moved.n) > sw.moveKeys.size) add('duplicate payment', moved.n + ' moves landed for ' + sw.moveKeys.size + ' asked')
@@ -1146,15 +1261,31 @@ async function check(sim: Sim, sw: SimSwarm, violations: Violation[]) {
   const inFlight = sw.subs.reduce((sum, sub) => sum + (sub.state === 'running' ? sub.spent : 0n), 0n)
   const drift = contributed - spentGateway - totals.held
   if (totals.pledged !== contributed) add('ledger drift', `the ledger holds ${decimal(totals.pledged)} pledged; riders sent ${decimal(contributed)}`)
-  if (totals.spent !== spentGateway - inFlight) add('ledger drift', `the ledger spent ${decimal(totals.spent)}; the gateway charged ${decimal(spentGateway)}, ${decimal(inFlight)} of it by runs still working`)
-  if (drift !== -inFlight) add('ledger drift', `contributed ${decimal(contributed)} − charged ${decimal(spentGateway)} − held ${decimal(totals.held)} = ${decimal(drift)}`)
+  if (totals.spent !== spentGateway - inFlight)
+    add(
+      'ledger drift',
+      `the ledger spent ${decimal(totals.spent)}; the gateway charged ${decimal(spentGateway)}, ${decimal(inFlight)} of it by runs still working`,
+    )
+  if (drift !== -inFlight)
+    add('ledger drift', `contributed ${decimal(contributed)} − charged ${decimal(spentGateway)} − held ${decimal(totals.held)} = ${decimal(drift)}`)
   return { contributed, drift, folds, held: totals.held, slowest, spentGateway, spentLedger: totals.spent }
 }
 
 export async function simulate(input: Partial<Options> = {}): Promise<Report> {
   const options = { ...defaults, ...input }
   const began = performance.now()
-  const sim: Sim = { calls: 0, clock: new Clock(start), db: open(), errors: [], faulty: false, options, rate: { ...rates }, steps: 0, swarms: [], trace: createHash('sha256') }
+  const sim: Sim = {
+    calls: 0,
+    clock: new Clock(start),
+    db: open(),
+    errors: [],
+    faulty: false,
+    options,
+    rate: { ...rates },
+    steps: 0,
+    swarms: [],
+    trace: createHash('sha256'),
+  }
   const timing = { ...Runner.timing }
   const restore = install(sim)
   try {
@@ -1235,7 +1366,13 @@ export async function simulate(input: Partial<Options> = {}): Promise<Report> {
         steps: sim.steps,
         subagents: sum((sw) => sw.subs.length),
       },
-      ledger: { contributed: decimal(ledger.contributed), drift: decimal(ledger.drift), held: decimal(ledger.held), spentGateway: decimal(ledger.spentGateway), spentLedger: decimal(ledger.spentLedger) },
+      ledger: {
+        contributed: decimal(ledger.contributed),
+        drift: decimal(ledger.drift),
+        held: decimal(ledger.held),
+        spentGateway: decimal(ledger.spentGateway),
+        spentLedger: decimal(ledger.spentLedger),
+      },
       options,
       slowestFoldMs: slowest,
       trace: sim.trace.digest('hex').slice(0, 16),

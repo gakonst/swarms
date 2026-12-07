@@ -2,7 +2,7 @@ import type { Hand } from '../shared/Api.ts'
 import * as Credit from '../shared/Credit.ts'
 import * as Memo from '../shared/Memo.ts'
 import * as Branching from './Branching.ts'
-import * as Gateway from './Gateway.ts'
+import * as Runtime from './Runtime.ts'
 import * as Hands from './Hands.ts'
 import * as Store from './Store.ts'
 import * as Clock from './Clock.ts'
@@ -10,7 +10,7 @@ import * as Words from './Words.ts'
 import type { Swarm } from './Swarm.ts'
 import * as Limits from '../shared/Limits.ts'
 
-type Money = { known: boolean; left: bigint; listed: Gateway.Listed[] | undefined; row: Store.Row }
+type Money = { known: boolean; left: bigint; listed: Runtime.Listed[] | undefined; row: Store.Row }
 
 type Plan = { credit: boolean; hands: boolean }
 
@@ -20,25 +20,35 @@ const unbackedMs = Limits.Money.unbackedMs
 
 export const guards = { fresh: true, lower: true }
 
-function earned(hand: Gateway.Listed) {
+function earned(hand: Runtime.Listed) {
   const charges = hand['charges'] as { usd?: unknown } | null | undefined
   return typeof charges?.usd === 'number' && charges.usd > 0 ? Memo.units(charges.usd.toFixed(Limits.SharedMemo.decimals)) : 0n
 }
 
-async function settle(self: Swarm, row: Store.Row, listed: Gateway.Backing[]) {
+async function settle(self: Swarm, row: Store.Row, listed: Runtime.Backing[]) {
   if (!listed.length) return false
   const known = new Map((await Store.backings(self.env, row.id)).map((gift) => [gift.id, gift]))
   let changed = false
-  const raising: [Gateway.Backing, Store.Gift, bigint][] = []
-  const lowering: [Gateway.Backing, Store.Gift, bigint][] = []
+  const raising: [Runtime.Backing, Store.Gift, bigint][] = []
+  const lowering: [Runtime.Backing, Store.Gift, bigint][] = []
   for (const each of listed) {
     const id = Credit.backing(each.key)
     const gift = known.get(id)
     const spent = Memo.units(each.spent)
     if (!gift) {
       if (spent === 0n) continue
-      const adopted = await Store.give(self.env, { amount: String(spent), channel: each.key, contributor: each.backer, id, note: null, note_id: null, swarm: row.id, token: 'mach' })
-      if (adopted) self.log('funds', `A key ${Words.short(each.backer)} approved at the gateway paid $${Words.trim(Memo.decimal(spent))} for the swarm`, each.key)
+      const adopted = await Store.give(self.env, {
+        amount: String(spent),
+        channel: each.key,
+        contributor: each.backer,
+        id,
+        note: null,
+        note_id: null,
+        swarm: row.id,
+        token: 'mach',
+      })
+      if (adopted)
+        self.log('funds', `A key ${Words.short(each.backer)} approved at the gateway paid $${Words.trim(Memo.decimal(spent))} for the swarm`, each.key)
       changed = changed || adopted !== null
       continue
     }
@@ -81,9 +91,9 @@ export async function refresh(self: Swarm, row: Store.Row, plan: Plan = everythi
   const unbacked = self.kv.get<number>('unbacked')
   const backable = plan.credit && !(typeof unbacked === 'number' && Date.now() - unbacked < unbackedMs)
   const [hands, credit, backings] = await Promise.all([
-    plan.hands ? Gateway.hands(self.env, row.id) : undefined,
-    plan.credit ? Gateway.credit(self.env, row.id) : undefined,
-    backable ? Gateway.backings(self.env, row.id) : undefined,
+    plan.hands ? Runtime.hands(self.env, row.id) : undefined,
+    plan.credit ? Runtime.credit(self.env, row.id) : undefined,
+    backable ? Runtime.backings(self.env, row.id) : undefined,
   ])
   const credited = credit?.ok ? Memo.units(credit.value.left) : BigInt(row.pool_left)
   const spent = credit?.ok ? Memo.units(credit.value.spent) : BigInt(row.pool_spent)
@@ -93,7 +103,13 @@ export async function refresh(self: Swarm, row: Store.Row, plan: Plan = everythi
   const known = !plan.credit || (!!credit?.ok && (!backable || !!backings?.ok))
   const previous = self.kv.get<Hand[]>('hands') ?? []
   const connected = hands?.ok ? hands.value.hands.filter((hand) => hand.connected) : undefined
-  const pool = { machines: connected?.length ?? previous.length, pool_left: Number(credited), pool_spent: Number(spent), sponsor_left: Number(backed), sponsor_spent: Number(used) }
+  const pool = {
+    machines: connected?.length ?? previous.length,
+    pool_left: Number(credited),
+    pool_spent: Number(spent),
+    sponsor_left: Number(backed),
+    sponsor_spent: Number(used),
+  }
   const same =
     Number(row.machines) === pool.machines &&
     Number(row.pool_left) === pool.pool_left &&
@@ -102,8 +118,13 @@ export async function refresh(self: Swarm, row: Store.Row, plan: Plan = everythi
     Number(row.sponsor_spent) === pool.sponsor_spent
   const first = guards.fresh && !same
   if (first) await Store.update(self.env, row.id, pool)
-  const settling = backings?.ok ? await settle(self, row, backings.value.backings).catch((error: unknown) => (console.error('Settling backings failed', error), undefined)) : undefined
-  const recovered = credit?.ok && Memo.units(credit.value.deposited) > 0n ? await recover(self, row, credit.value.deposited).catch((error: unknown) => (console.error('Recovering credited transfers failed', error), 0)) : 0
+  const settling = backings?.ok
+    ? await settle(self, row, backings.value.backings).catch((error: unknown) => (console.error('Settling backings failed', error), undefined))
+    : undefined
+  const recovered =
+    credit?.ok && Memo.units(credit.value.deposited) > 0n
+      ? await recover(self, row, credit.value.deposited).catch((error: unknown) => (console.error('Recovering credited transfers failed', error), 0))
+      : 0
   const settled = settling === true || recovered > 0
   if (backings?.ok && settling !== undefined && backings.value.backings.every((each) => each.ended)) self.kv.put('unbacked', Date.now())
 
@@ -128,9 +149,9 @@ export function room(left: bigint, row: Pick<Store.Row, 'balance' | 'spent'>) {
 
 export async function recover(self: Swarm, row: Store.Row, deposited: string) {
   if (self.kv.get<string>('deposited') === deposited) return 0
-  const listed = await Gateway.deposits(self.env, row.id)
+  const listed = await Runtime.deposits(self.env, row.id)
   if (!listed.ok) return 0
-  const transfers = new Map<string, Gateway.Credited[]>()
+  const transfers = new Map<string, Runtime.Credited[]>()
   for (const deposit of listed.value.deposits) {
     const hash = deposit.hash.toLowerCase()
     transfers.set(hash, [...(transfers.get(hash) ?? []), deposit])
@@ -141,23 +162,41 @@ export async function recover(self: Swarm, row: Store.Row, deposited: string) {
     const first = logs[0]
     if (!first || counted.has(hash)) continue
     const total = logs.reduce((sum, deposit) => sum + Memo.units(deposit.amount), 0n)
-    const gift = await Store.give(self.env, { amount: String(total), channel: null, contributor: first.from, id: hash, note: null, note_id: null, swarm: row.id, token: first.token })
+    const gift = await Store.give(self.env, {
+      amount: String(total),
+      channel: null,
+      contributor: first.from,
+      id: hash,
+      note: null,
+      note_id: null,
+      swarm: row.id,
+      token: first.token,
+    })
     if (gift) written.push(gift)
   }
   self.kv.put('deposited', deposited)
   for (const gift of written)
-    await self.contributed({ amount: Memo.decimal(BigInt(gift.amount)), contributor: gift.contributor, hash: gift.id, kind: 'new', note: null, noteId: null, swarm: row.id, token: gift.token })
+    await self.contributed({
+      amount: Memo.decimal(BigInt(gift.amount)),
+      contributor: gift.contributor,
+      hash: gift.id,
+      kind: 'new',
+      note: null,
+      noteId: null,
+      swarm: row.id,
+      token: gift.token,
+    })
   return written.length
 }
 
-export async function joined(self: Swarm, row: Store.Row, connected: Gateway.Listed[], previous: ReadonlySet<string>) {
+export async function joined(self: Swarm, row: Store.Row, connected: Runtime.Listed[], previous: ReadonlySet<string>) {
   const arrived = connected.some((hand) => !previous.has(hand.name))
   const issued = new Map((arrived ? await Hands.seen(self, row.id, await Hands.list(self.env, row.id), connected) : []).map((hand) => [hand.name, hand]))
   const fresh = connected.filter((hand) => !previous.has(hand.name))
   await Promise.all(
     fresh
       .filter((hand) => issued.has(hand.name) && 'cap' in hand && self.turn())
-      .map((hand) => Gateway.cap(self.env, row.id, hand.name, Number(Memo.decimal(allowance(self, row, hand, BigInt(self.kv.get<string>('handCap') ?? '0')))))),
+      .map((hand) => Runtime.cap(self.env, row.id, hand.name, Number(Memo.decimal(allowance(self, row, hand, BigInt(self.kv.get<string>('handCap') ?? '0')))))),
   )
   for (const hand of fresh) {
     const guest = issued.get(hand.name)
@@ -168,28 +207,30 @@ export async function joined(self: Swarm, row: Store.Row, connected: Gateway.Lis
         : `Machine ${hand.name} joined the swarm.`,
     )
   }
-  for (const name of previous)
-    if (!connected.some((hand) => hand.name === name)) self.log('machine', `Machine ${name} left.`)
+  for (const name of previous) if (!connected.some((hand) => hand.name === name)) self.log('machine', `Machine ${name} left.`)
   if (connected.length === previous.size && connected.every((hand) => previous.has(hand.name))) return
-  self.kv.put('hands', connected.map((hand) => ({ connected: true, name: hand.name })))
+  self.kv.put(
+    'hands',
+    connected.map((hand) => ({ connected: true, name: hand.name })),
+  )
   self.changed('hands', 'members')
 }
 
-export async function cap(self: Swarm, row: Store.Row, amount: bigint, known: Gateway.Listed[] | undefined) {
+export async function cap(self: Swarm, row: Store.Row, amount: bigint, known: Runtime.Listed[] | undefined) {
   self.kv.put('handCap', String(amount))
   if (!known && !(self.kv.get<Hand[]>('hands') ?? []).length) return
-  const listed: Gateway.Listed[] = known ?? (await Gateway.hands(self.env, row.id).then((found) => (found.ok ? found.value.hands : [])))
+  const listed: Runtime.Listed[] = known ?? (await Runtime.hands(self.env, row.id).then((found) => (found.ok ? found.value.hands : [])))
   await Promise.all(
     listed
       .filter((found) => found.connected && 'cap' in found)
       .map((hand) => {
         self.kv.put('handTurn:' + hand.name, String(earned(hand)))
-        return Gateway.cap(self.env, row.id, hand.name, Number(Memo.decimal(allowance(self, row, hand, amount))))
+        return Runtime.cap(self.env, row.id, hand.name, Number(Memo.decimal(allowance(self, row, hand, amount))))
       }),
   )
 }
 
-export function allowance(self: Swarm, row: Store.Row, hand: Gateway.Listed, perTurn: bigint) {
+export function allowance(self: Swarm, row: Store.Row, hand: Runtime.Listed, perTurn: bigint) {
   const now = Date.now()
   const total = earned(hand)
   const known = self.kv.get<{ at: number; usd: string }>('handDay:' + hand.name)

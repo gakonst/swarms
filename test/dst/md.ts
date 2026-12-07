@@ -286,7 +286,16 @@ async function skew(seed: string): Promise<Outcome> {
                 'export async function render() { return new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode("<p>page</p>")); c.close() } }) }',
               ),
           }
-        : next(specifier, context),
+        : specifier === './NanocodeApp.ts'
+          ? {
+              shortCircuit: true,
+              url:
+                'data:text/javascript,' +
+                encodeURIComponent(
+                  'export class AgentSession {} export class HandRelay {} export class PlanVault {} export const runtime = { fetch: async () => new Response("", { status: 404 }) }',
+                ),
+            }
+          : next(specifier, context),
     load: (url, context, next) =>
       /\.(wasm|bin)$/.test(url)
         ? {

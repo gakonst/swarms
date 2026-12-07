@@ -500,7 +500,7 @@ async function runs(seed: string): Promise<Outcome> {
     let fetched = 0
     Object.assign(life.self as object, {
       env: {
-        GATEWAY: {
+        RUNTIME_FETCH: {
           fetch: async (request: Request) => {
             fetched += 1
             return new URL(request.url).pathname === '/v1/compute/output'
@@ -509,7 +509,7 @@ async function runs(seed: string): Promise<Outcome> {
           },
         },
         GATEWAY_URL: 'https://gateway.test',
-        SWARMS_GATEWAY_KEY: 'test',
+        SWARMS_WALLET_KEY: 'test',
       },
     })
     const rows = life.db.prepare('SELECT seq, at, kind, text, detail, who, event FROM feed ORDER BY seq').all() as unknown as Entry[]

@@ -25,10 +25,13 @@ importers:
         version: 2.6.2
       accounts:
         specifier: 1.19.20261203022404
-        version: 1.19.20261203022404(mppx@0.20.1)(react@19.3.1)(typescript@6.0.2)(viem@2.58.8)(zod@4.6.7)
+        version: 1.19.20261203022404(mppx@0.21.1)(react@19.3.1)(typescript@6.0.2)(viem@2.58.8)(zod@4.6.7)
       hono:
         specifier: ^4.13.14
         version: 4.13.14
+      mppx:
+        specifier: 0.21.1
+        version: 0.21.1(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.6)(supports-color@10.2.2)(zod@4.6.7))(express@5.3.0(supports-color@10.2.2))(hono@4.13.14)(typescript@6.0.2)(viem@2.58.8)
       nanocode-ts:
         specifier: https://github.com/nanocodexyz/nanocode-ts/releases/download/build-89130f4/nanocode-ts-89130f4.tgz
         version: https://github.com/nanocodexyz/nanocode-ts/releases/download/build-89130f4/nanocode-ts-89130f4.tgz(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.6)(supports-color@10.2.2)(zod@4.6.7))(@pierre/highlights@0.5.2)(express@5.3.0(supports-color@10.2.2))(hono@4.13.14)(react@19.3.1)(supports-color@10.2.2)(typescript@6.0.2)(ws@8.21.0)(zod@4.6.7)
@@ -40,7 +43,7 @@ importers:
         version: 19.3.1(react@19.3.1)
       viem:
         specifier: 2.58.8
-        version: 2.58.8(mppx@0.20.1)(typescript@6.0.2)(zod@4.6.7)
+        version: 2.58.8(mppx@0.21.1)(typescript@6.0.2)(zod@4.6.7)
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -870,11 +873,6 @@ packages:
 
   ajv-formats@3.0.1:
     resolution: {integrity: sha512-8iUql50EUR+uUcdRQ3HDqa6EVyo3docL8g5WJ3FNcWmu62IbkGUue/pEyLBW8VGKKucTPgqeks4fIU1DA4yowQ==}
-    peerDependencies:
-      ajv: ^8.0.0
-    peerDependenciesMeta:
-      ajv:
-        optional: true
 
   ajv@8.20.0:
     resolution: {integrity: sha512-Thbli+OlOj+iMPYFBVBfJ3OmCAnaSyNn4M1vz9T6Gka5Jt9ba/HIR56joy65tY6kx/FCF5VXNB819Y7/GUrBGA==}
@@ -1461,6 +1459,49 @@ packages:
       '@stripe/agent-identity':
         optional: true
       '@x402/core':
+        optional: true
+      '@x402/express':
+        optional: true
+      '@x402/hono':
+        optional: true
+      '@x402/mcp':
+        optional: true
+      '@x402/next':
+        optional: true
+      elysia:
+        optional: true
+      express:
+        optional: true
+      hono:
+        optional: true
+      next:
+        optional: true
+
+  mppx@0.21.1:
+    resolution: {integrity: sha512-71+y/cOamBOH1+UehF9EgttkGkwCFmlbDGIs2fB/+0WvZqWCqw5zPqY0rKjxhru+jb1nZo9tK4/S3D1aSLCn7w==}
+    hasBin: true
+    peerDependencies:
+      '@modelcontextprotocol/sdk': '>=1.25.0'
+      '@stripe/agent-identity': '>=0.3.0'
+      '@x402/core': '>=2.22.0'
+      '@x402/evm': '>=2.22.0'
+      '@x402/express': '>=2.22.0'
+      '@x402/hono': '>=2.22.0'
+      '@x402/mcp': '>=2.22.0'
+      '@x402/next': '>=2.22.0'
+      elysia: '>=1.2.0'
+      express: '>=5'
+      hono: '>=4.12.25'
+      next: '>=16.2.6'
+      viem: '>=2.57.19'
+    peerDependenciesMeta:
+      '@modelcontextprotocol/sdk':
+        optional: true
+      '@stripe/agent-identity':
+        optional: true
+      '@x402/core':
+        optional: true
+      '@x402/evm':
         optional: true
       '@x402/express':
         optional: true
@@ -2529,12 +2570,12 @@ snapshots:
       - typescript
       - zod
 
-  accounts@1.19.20261203022404(mppx@0.20.1)(react@19.3.1)(typescript@6.0.2)(viem@2.58.8)(zod@4.6.7):
+  accounts@1.19.20261203022404(mppx@0.21.1)(react@19.3.1)(typescript@6.0.2)(viem@2.58.8)(zod@4.6.7):
     dependencies:
       jose: 6.2.17
-      mppx: 0.20.1(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.6)(supports-color@10.2.2)(zod@4.6.7))(express@5.3.0(supports-color@10.2.2))(hono@4.13.14)(typescript@6.0.2)(viem@2.58.8)
+      mppx: 0.21.1(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.6)(supports-color@10.2.2)(zod@4.6.7))(express@5.3.0(supports-color@10.2.2))(hono@4.13.14)(typescript@6.0.2)(viem@2.58.8)
       ox: 0.14.67(typescript@6.0.2)(zod@4.6.7)
-      viem: 2.58.8(mppx@0.20.1)(typescript@6.0.2)(zod@4.6.7)
+      viem: 2.58.8(mppx@0.21.1)(typescript@6.0.2)(zod@4.6.7)
       xstate: 5.33.4
     optionalDependencies:
       react: 19.3.1
@@ -3416,11 +3457,11 @@ snapshots:
     transitivePeerDependencies:
       - typescript
 
-  mppx@0.20.1(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.6)(supports-color@10.2.2)(zod@4.6.7))(express@5.3.0(supports-color@10.2.2))(hono@4.13.14)(typescript@6.0.2)(viem@2.58.8):
+  mppx@0.21.1(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.6)(supports-color@10.2.2)(zod@4.6.7))(express@5.3.0(supports-color@10.2.2))(hono@4.13.14)(typescript@6.0.2)(viem@2.58.8):
     dependencies:
       ox: 0.14.65(typescript@6.0.2)(zod@4.6.7)
       structured-headers: 2.1.0
-      viem: 2.58.8(mppx@0.20.1)(typescript@6.0.2)(zod@4.6.7)
+      viem: 2.58.8(mppx@0.21.1)(typescript@6.0.2)(zod@4.6.7)
       zod: 4.6.7
     optionalDependencies:
       '@modelcontextprotocol/sdk': 1.32.2(@cfworker/json-schema@4.1.6)(supports-color@10.2.2)(zod@4.6.7)
@@ -3969,7 +4010,7 @@ snapshots:
       - utf-8-validate
       - zod
 
-  viem@2.58.8(mppx@0.20.1)(typescript@6.0.2)(zod@4.6.7):
+  viem@2.58.8(mppx@0.21.1)(typescript@6.0.2)(zod@4.6.7):
     dependencies:
       '@noble/curves': 1.9.1
       '@noble/hashes': 1.8.0
@@ -3980,7 +4021,7 @@ snapshots:
       ox: 0.14.67(typescript@6.0.2)(zod@4.6.7)
       ws: 8.21.0
     optionalDependencies:
-      mppx: 0.20.1(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.6)(supports-color@10.2.2)(zod@4.6.7))(express@5.3.0(supports-color@10.2.2))(hono@4.13.14)(typescript@6.0.2)(viem@2.58.8)
+      mppx: 0.21.1(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.6)(supports-color@10.2.2)(zod@4.6.7))(express@5.3.0(supports-color@10.2.2))(hono@4.13.14)(typescript@6.0.2)(viem@2.58.8)
       typescript: 6.0.2
     transitivePeerDependencies:
       - bufferutil

@@ -7,7 +7,7 @@ import * as Tree from '../shared/Tree.ts'
 import { clip, redact } from '../shared/Trail.ts'
 import * as Chat from './Chat.ts'
 import * as Flow from './Flow.ts'
-import * as Gateway from './Gateway.ts'
+import * as Runtime from './Runtime.ts'
 import * as Archive from './machines/Archive.ts'
 import * as Payment from './machines/Payment.ts'
 import * as Nodes from './Nodes.ts'
@@ -60,7 +60,16 @@ export async function plant(self: Swarm, input: Plant) {
   self.kv.put('nodeRules', input.rules)
   if (input.reviewed) self.kv.put('seedReviewed', Date.now())
   await Nodes.post(self, { by: 'seed', form: 'goal', needs: [], nid: Nodes.root, parent: null, ...input.root })
-  await Nodes.post(self, { by: 'seed', form: 'triage', needs: [], nid: Nodes.triage, parent: Nodes.root, statement: null, title: 'Triage', words: "Weighs riders' proposals and suggestions for the root's money." })
+  await Nodes.post(self, {
+    by: 'seed',
+    form: 'triage',
+    needs: [],
+    nid: Nodes.triage,
+    parent: Nodes.root,
+    statement: null,
+    title: 'Triage',
+    words: "Weighs riders' proposals and suggestions for the root's money.",
+  })
   for (const node of input.seed) {
     const posted = await Nodes.post(self, node)
     Nodes.weigh(self, posted.nid, 1)
@@ -89,7 +98,10 @@ export async function tree(self: Swarm, query: { depth: number; root: string; st
   const view = await Nodes.view(self)
   if (!view.nodes.has(query.root)) return fail(Limits.Http.missing, 'No node has this id.')
   const most = Texts.most(await self.board.maxText())
-  return { ok: true, value: { headline: Tree.headline([...view.nodes.values()]), nodes: filtered(view, query), seq: view.seq, ...(most === null ? {} : { maxText: most }) } }
+  return {
+    ok: true,
+    value: { headline: Tree.headline([...view.nodes.values()]), nodes: filtered(view, query), seq: view.seq, ...(most === null ? {} : { maxText: most }) },
+  }
 }
 
 export async function node(self: Swarm, nid: string): Promise<Answer<NodeView>> {
@@ -105,7 +117,14 @@ export async function node(self: Swarm, nid: string): Promise<Answer<NodeView>> 
     const live = Memo.units(self.kv.get<Nodes.Live>('live:' + task.id)?.spent ?? '0')
     const committed = found.rows.filter((row) => row.run === task.id && row.kind === 'commit').reduce((sum, row) => sum + row.amount, 0n)
     const outcome = typeof done['outcome'] === 'string' ? (done['outcome'] as NodeRun['outcome']) : null
-    const summary = typeof done['summary'] === 'string' ? done['summary'] : task.outcome && 'failed' in task.outcome ? clip(task.outcome.failed, Limits.Riding.summaryChars) : task.reason ? clip(task.reason, Limits.Riding.summaryChars) : ''
+    const summary =
+      typeof done['summary'] === 'string'
+        ? done['summary']
+        : task.outcome && 'failed' in task.outcome
+          ? clip(task.outcome.failed, Limits.Riding.summaryChars)
+          : task.reason
+            ? clip(task.reason, Limits.Riding.summaryChars)
+            : ''
     return {
       budget: Flow.usd(committed),
       commit: typeof done['commit'] === 'string' ? done['commit'] : null,
@@ -119,17 +138,31 @@ export async function node(self: Swarm, nid: string): Promise<Answer<NodeView>> 
     }
   })
   const steers: NodeSteer[] = self.ctx.storage.sql
-    .exec<{ at: number; text: string }>("SELECT at, text FROM tree_deltas WHERE node = ? AND event = 'steered' ORDER BY seq DESC LIMIT ?", nid, Limits.Riding.steersShown)
+    .exec<{ at: number; text: string }>(
+      "SELECT at, text FROM tree_deltas WHERE node = ? AND event = 'steered' ORDER BY seq DESC LIMIT ?",
+      nid,
+      Limits.Riding.steersShown,
+    )
     .toArray()
     .map((row) => {
       const [, amount, from, note] = String(row.text).match(/^\[\$([\d.]+) behind this, from @([^\]]+)\] ([\s\S]*)$/) ?? []
       const handle = from ?? 'rider'
-      return { amount: Memo.decimal(Memo.units(amount ?? '0')), at: Number(row.at), note: note ?? String(row.text), who: { address: null, agent: null, handle } }
+      return {
+        amount: Memo.decimal(Memo.units(amount ?? '0')),
+        at: Number(row.at),
+        note: note ?? String(row.text),
+        who: { address: null, agent: null, handle },
+      }
     })
-  const { results } = await self.env.DB.prepare('select id, author, text, created_at from ideas where swarm = ? and parent = ? and node is null order by created_at desc limit ?')
+  const { results } = await self.env.DB.prepare(
+    'select id, author, text, created_at from ideas where swarm = ? and parent = ? and node is null order by created_at desc limit ?',
+  )
     .bind(Nodes.swarm(self), nid, Limits.Riding.suggestionsShown)
     .all<{ author: string; created_at: number; id: string; text: string }>()
-  const authors = await Store.handles(self.env, results.map((idea) => idea.author as Address))
+  const authors = await Store.handles(
+    self.env,
+    results.map((idea) => idea.author as Address),
+  )
   const suggestions: Suggestion[] = results.map((idea) => ({ at: idea.created_at, id: idea.id, text: redact(idea.text), who: Nodes.who(idea.author, authors) }))
   return { ok: true, value: { ...shown, funders: Nodes.allFunders(found, nid, names), runs, steers, suggestions } }
 }
@@ -139,7 +172,9 @@ export async function deltas(self: Swarm, input: { after: number; limit: number;
   if (input.nid !== null && !view.nodes.has(input.nid)) return fail(Limits.Http.missing, 'No node has this id.')
   const rows = self.ctx.storage.sql
     .exec<{ at: number; event: Nodes.Event; node: string; seq: number; text: string }>(
-      input.nid === null ? 'SELECT seq, at, node, event, text FROM tree_deltas WHERE seq > ? ORDER BY seq LIMIT ?' : 'SELECT seq, at, node, event, text FROM tree_deltas WHERE seq > ? AND node = ? ORDER BY seq LIMIT ?',
+      input.nid === null
+        ? 'SELECT seq, at, node, event, text FROM tree_deltas WHERE seq > ? ORDER BY seq LIMIT ?'
+        : 'SELECT seq, at, node, event, text FROM tree_deltas WHERE seq > ? AND node = ? ORDER BY seq LIMIT ?',
       ...(input.nid === null ? [input.after, input.limit] : [input.after, input.nid, input.limit]),
     )
     .toArray()
@@ -153,7 +188,9 @@ export async function deltas(self: Swarm, input: { after: number; limit: number;
 const hourMs = Limits.Riding.hourMs
 
 export async function burn(self: Swarm): Promise<Tree.Burn> {
-  const events = self.ctx.storage.sql.exec<{ at: number; event: string; text: string }>("SELECT at, event, text FROM tree_deltas WHERE event IN ('proven', 'ended') ORDER BY seq").toArray()
+  const events = self.ctx.storage.sql
+    .exec<{ at: number; event: string; text: string }>("SELECT at, event, text FROM tree_deltas WHERE event IN ('proven', 'ended') ORDER BY seq")
+    .toArray()
   const spends = await Flow.spends(self.env, Nodes.swarm(self))
   const first = Math.min(...events.map((event) => Number(event.at)), ...spends.map((spend) => spend.at), Infinity)
   if (!Number.isFinite(first)) return []
@@ -200,7 +237,9 @@ export async function propose(self: Swarm, nid: string, proposal: Proposal): Pro
   const refused = Ride.proposable(phase(found.nodes.get(proposal.parent)), proposal.parent, Nodes.triage)
   if (refused) return refuse(refused)
   const limit = await self.board.maxText()
-  const long = Texts.beyond("The node's text", Nodes.spec(proposal), limit, Limits.Sqlite.valueBytes) ?? (proposal.said ? Texts.beyond('The message', proposal.said.text, limit, Limits.Sqlite.valueBytes) : null)
+  const long =
+    Texts.beyond("The node's text", Nodes.spec(proposal), limit, Limits.Sqlite.valueBytes) ??
+    (proposal.said ? Texts.beyond('The message', proposal.said.text, limit, Limits.Sqlite.valueBytes) : null)
   if (long) return fail(Limits.Http.invalid, long)
   self.kv.put('proposal:' + nid, Ride.stored(proposal))
   return { ok: true, value: nid }
@@ -221,11 +260,20 @@ export async function pledge(self: Swarm, input: { amount: bigint; contributor: 
   })
   if (route.at === 'adopt') {
     const adopted = route.proposal
-    await Nodes.post(self, { by: adopted.by, form: adopted.form, needs: [], nid: route.nid, parent: adopted.parent, statement: adopted.statement, title: adopted.title, words: adopted.words })
+    await Nodes.post(self, {
+      by: adopted.by,
+      form: adopted.form,
+      needs: [],
+      nid: route.nid,
+      parent: adopted.parent,
+      statement: adopted.statement,
+      title: adopted.title,
+      words: adopted.words,
+    })
     self.kv.delete('proposal:' + route.nid)
     if (adopted.said) Chat.speak(self, adopted.by as Address, redact(adopted.said.text), adopted.said.mentions, null, null, { node: route.nid })
   }
-  const task = route.at === 'free' ? undefined : found.nodes.get(route.nid) ?? (await self.board.task(Nodes.nodeId(route.nid))) ?? undefined
+  const task = route.at === 'free' ? undefined : (found.nodes.get(route.nid) ?? (await self.board.task(Nodes.nodeId(route.nid))) ?? undefined)
   const landed = Ride.land(route, phase(task), Nodes.triage)
   const target = landed.at === 'free' ? Flow.free : landed.nid
   assert(target !== Nodes.triage, 'a pledge never lands on triage', target)
@@ -235,11 +283,19 @@ export async function pledge(self: Swarm, input: { amount: bigint; contributor: 
   const done = await Payment.settle(
     self.kv,
     'pledge:' + id,
-    { write: () => Flow.write(self.env, { from: null, id, kind: 'pledge', parts: [[contributor, input.amount]], swarm, to: { node: target, run: null } }), written: () => Flow.written(self.env, swarm, id) },
+    {
+      write: () => Flow.write(self.env, { from: null, id, kind: 'pledge', parts: [[contributor, input.amount]], swarm, to: { node: target, run: null } }),
+      written: () => Flow.written(self.env, swarm, id),
+    },
     () => {
       Nodes.resume(self, target)
       Nodes.changed(self)
-      Nodes.emit(self, target === Flow.free ? Nodes.root : target, 'funded', '@' + handle + ' rode it with $' + trim(input.amount) + (target === Flow.free ? ', kept free to move' : ''))
+      Nodes.emit(
+        self,
+        target === Flow.free ? Nodes.root : target,
+        'funded',
+        '@' + handle + ' rode it with $' + trim(input.amount) + (target === Flow.free ? ', kept free to move' : ''),
+      )
     },
   )
   if (done.at === 'paid') {
@@ -260,17 +316,29 @@ function trim(amount: bigint) {
   return Memo.decimal(amount).replace(/\.?0+$/, '')
 }
 
-export async function steer(self: Swarm, input: { amount: bigint; contributor: string; key?: string | null; nid: string; note: string }): Promise<Answer<Tree.Node>> {
+export async function steer(
+  self: Swarm,
+  input: { amount: bigint; contributor: string; key?: string | null; nid: string; note: string },
+): Promise<Answer<Tree.Node>> {
   const contributor = input.contributor.toLowerCase()
   const found = await Nodes.state(self)
   const closed = Ride.steerable(phase(found.nodes.get(input.nid)), input.nid === Nodes.triage)
   if (closed) return refuse(closed)
   const handle = (await Store.account(self.env, contributor as Address)).handle
   const said = (behind: bigint) => '[$' + trim(behind) + ' behind this, from @' + handle + '] ' + input.note
-  const long = Texts.beyond('The steer', said((found.ledger.funders.get(input.nid)?.get(contributor)?.amount ?? 0n) + input.amount), await self.board.maxText(), Limits.Sqlite.valueBytes)
+  const long = Texts.beyond(
+    'The steer',
+    said((found.ledger.funders.get(input.nid)?.get(contributor)?.amount ?? 0n) + input.amount),
+    await self.board.maxText(),
+    Limits.Sqlite.valueBytes,
+  )
   if (long) return fail(Limits.Http.invalid, long)
   if (input.amount > 0n) {
-    const moved = await shift(self, { amount: input.amount, contributor, from: Flow.free, id: Payment.id('steer', input.nid, contributor, input.key), to: input.nid }, () => undefined)
+    const moved = await shift(
+      self,
+      { amount: input.amount, contributor, from: Flow.free, id: Payment.id('steer', input.nid, contributor, input.key), to: input.nid },
+      () => undefined,
+    )
     if (moved.at !== 'paid') return fail(Limits.Http.conflict, 'You have less free money in this swarm than that. Ride the node instead.')
   }
   const after = await Nodes.state(self)
@@ -298,25 +366,41 @@ async function shift(self: Swarm, input: { amount: bigint; contributor: string; 
     self.kv,
     input.id,
     {
-      write: () => Flow.write(self.env, { from: { node: input.from, run: null }, id: input.id, kind: 'move', parts: [[input.contributor, input.amount]], swarm, to: { node: input.to, run: null } }),
+      write: () =>
+        Flow.write(self.env, {
+          from: { node: input.from, run: null },
+          id: input.id,
+          kind: 'move',
+          parts: [[input.contributor, input.amount]],
+          swarm,
+          to: { node: input.to, run: null },
+        }),
       written: () => Flow.written(self.env, swarm, input.id),
     },
     effects,
   )
 }
 
-export async function move(self: Swarm, input: { amount: bigint; contributor: string; from: string; key?: string | null; to: string }): Promise<Answer<Tree.Node | null>> {
+export async function move(
+  self: Swarm,
+  input: { amount: bigint; contributor: string; from: string; key?: string | null; to: string },
+): Promise<Answer<Tree.Node | null>> {
   const contributor = input.contributor.toLowerCase()
   const found = await Nodes.state(self)
-  const spot = (nid: string): Ride.Spot => (nid === Flow.free ? { at: 'free' } : { at: 'node', nid, task: phase(found.nodes.get(nid)), triage: nid === Nodes.triage })
+  const spot = (nid: string): Ride.Spot =>
+    nid === Flow.free ? { at: 'free' } : { at: 'node', nid, task: phase(found.nodes.get(nid)), triage: nid === Nodes.triage }
   const unmovable = Ride.movable(spot(input.from), spot(input.to))
   if (unmovable) return refuse(unmovable)
   const handle = (await Store.account(self.env, contributor as Address)).handle
-  const moved = await shift(self, { amount: input.amount, contributor, from: input.from, id: Payment.id('move', input.from + '>' + input.to, contributor, input.key), to: input.to }, () => {
-    Nodes.changed(self)
-    if (input.to !== Flow.free) Nodes.emit(self, input.to, 'moved', '@' + handle + ' moved $' + trim(input.amount) + ' here')
-    if (input.from !== Flow.free) Nodes.emit(self, input.from, 'moved', '@' + handle + ' moved $' + trim(input.amount) + ' away')
-  })
+  const moved = await shift(
+    self,
+    { amount: input.amount, contributor, from: input.from, id: Payment.id('move', input.from + '>' + input.to, contributor, input.key), to: input.to },
+    () => {
+      Nodes.changed(self)
+      if (input.to !== Flow.free) Nodes.emit(self, input.to, 'moved', '@' + handle + ' moved $' + trim(input.amount) + ' here')
+      if (input.from !== Flow.free) Nodes.emit(self, input.from, 'moved', '@' + handle + ' moved $' + trim(input.amount) + ' away')
+    },
+  )
   if (moved.at !== 'paid') return fail(Limits.Http.conflict, 'You have less uncommitted money there than that.')
   await Runner.tick(self).then((next) => (next === null ? undefined : arm(self, next)))
   const view = await Nodes.view(self)
@@ -328,7 +412,13 @@ export async function end(self: Swarm, input: { admin: boolean; contributor: str
   const behind = found.ledger.funders.get(input.nid) ?? new Map<string, { amount: bigint; since: number }>()
   const total = Flow.sum([...behind.values()].map((held) => held.amount))
   const mine = input.contributor ? (behind.get(input.contributor.toLowerCase())?.amount ?? 0n) : 0n
-  const unendable = Ride.endable({ admin: input.admin, fixed: input.nid === Nodes.root || input.nid === Nodes.triage, mine, task: phase(found.nodes.get(input.nid)), total })
+  const unendable = Ride.endable({
+    admin: input.admin,
+    fixed: input.nid === Nodes.root || input.nid === Nodes.triage,
+    mine,
+    task: phase(found.nodes.get(input.nid)),
+    total,
+  })
   if (unendable) return refuse(unendable)
   await Nodes.end(self, input.nid, { at: Date.now(), check: null, into: null, kind: 'withdrawn', why: input.why }, Runner.halt)
   await Runner.tick(self).then((next) => (next === null ? undefined : arm(self, next)))
@@ -363,7 +453,14 @@ export async function standing(self: Swarm, contributor: string): Promise<Standi
     .map(([node, amount]) => ({ amount: Flow.usd(amount), node, title: Nodes.parse(found.nodes.get(node)?.spec ?? '').title }))
   const free = held.get(Flow.free) ?? 0n
   const refundable = free + Flow.sum([...held].filter(([node]) => node !== Flow.free).map(([, amount]) => (amount > 0n ? amount : 0n)))
-  return { buckets, committed: Flow.usd(committed > 0n ? committed : 0n), free: Flow.usd(free > 0n ? free : 0n), refundable: Flow.usd(refundable), spent: Flow.usd(spent), swarm: Nodes.swarm(self) }
+  return {
+    buckets,
+    committed: Flow.usd(committed > 0n ? committed : 0n),
+    free: Flow.usd(free > 0n ? free : 0n),
+    refundable: Flow.usd(refundable),
+    spent: Flow.usd(spent),
+    swarm: Nodes.swarm(self),
+  }
 }
 
 export const tolerance = Limits.Riding.tolerance
@@ -373,13 +470,22 @@ export const guards = { drift: true }
 export async function health(self: Swarm): Promise<Ledgered> {
   const swarm = Nodes.swarm(self)
   await Runner.late(self).catch((error: unknown) => console.error('Charging late spend failed', error))
-  const [rows, live, credit] = await Promise.all([Flow.rows(self.env, swarm), Runner.live(self), Gateway.credit(self.env, swarm)])
+  const [rows, live, credit] = await Promise.all([Flow.rows(self.env, swarm), Runner.live(self), Runtime.credit(self.env, swarm)])
   const totals = Flow.totals(rows)
   const gateway = credit.ok ? { deposited: credit.value.deposited, left: credit.value.left, spent: credit.value.spent } : null
   const drift = gateway && guards.drift ? Memo.units(gateway.left) - (totals.held - live) : 0n
   const balanced = Payment.balanced(Payment.audit(rows))
   const ok = balanced && gateway !== null && (drift < 0n ? -drift : drift) <= tolerance
-  return { drift: Flow.usd(drift), gateway, held: Flow.usd(totals.held), live: Flow.usd(live), ok, pledged: Flow.usd(totals.pledged), spent: Flow.usd(totals.spent), swarm }
+  return {
+    drift: Flow.usd(drift),
+    gateway,
+    held: Flow.usd(totals.held),
+    live: Flow.usd(live),
+    ok,
+    pledged: Flow.usd(totals.pledged),
+    spent: Flow.usd(totals.spent),
+    swarm,
+  }
 }
 
 export async function review(self: Swarm, nid: string, by: string): Promise<Answer<boolean>> {
@@ -389,4 +495,3 @@ export async function review(self: Swarm, nid: string, by: string): Promise<Answ
   Nodes.changed(self)
   return { ok: true, value: true }
 }
-

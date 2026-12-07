@@ -292,7 +292,7 @@ async function verify(seed: string): Promise<Outcome> {
       GATEWAY_URL: 'https://gateway.test',
       GITHUB: github,
       GITHUB_API: 'https://api.github.test',
-      SWARMS_GATEWAY_KEY: 'test',
+      SWARMS_WALLET_KEY: 'test',
       SWARMS_GITHUB_TOKEN: 'token',
       SWARMS_GITHUB_WEBHOOK_SECRET: secret,
       SWARMS_PROOFS_REPO: repo,
@@ -516,7 +516,7 @@ async function verify(seed: string): Promise<Outcome> {
         const createFails = random.chance(1 / L.lines)
         const spawnFails = random.chance(1 / L.lines)
         const machineEnv = {
-          GATEWAY: {
+          RUNTIME_FETCH: {
             fetch: async (request: Request) => {
               const body = (await request.json()) as Record<string, unknown>
               const path = new URL(request.url).pathname
@@ -531,7 +531,7 @@ async function verify(seed: string): Promise<Outcome> {
             },
           },
           GATEWAY_URL: 'https://gateway.test',
-          SWARMS_GATEWAY_KEY: 'test',
+          SWARMS_WALLET_KEY: 'test',
           SWARMS_URL: 'https://swarms.test',
         } as unknown as Verify.Env
         const source = 'https://gateway.test/p/0xabc/swarm-' + swarm + '/git/proofs.git'
@@ -598,7 +598,7 @@ async function verify(seed: string): Promise<Outcome> {
         let exists = random.chance(1 / L.lines)
         const down = random.chance(1 / L.lines)
         const repoEnv = {
-          GATEWAY: {
+          RUNTIME_FETCH: {
             fetch: async (request: Request) => {
               const body = (await request.json()) as Record<string, unknown>
               const path = new URL(request.url).pathname
@@ -610,7 +610,7 @@ async function verify(seed: string): Promise<Outcome> {
             },
           },
           GATEWAY_URL: 'https://gateway.test',
-          SWARMS_GATEWAY_KEY: 'test',
+          SWARMS_WALLET_KEY: 'test',
         } as unknown as Cloudflare.Env
         const id = 'r' + hex(random, L.cut)
         const was = exists

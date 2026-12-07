@@ -1,0 +1,59 @@
+import { DurableObject } from 'cloudflare:workers'
+
+export class Channels extends DurableObject<Cloudflare.Env> {
+  constructor(ctx: DurableObjectState, env: Cloudflare.Env) {
+    super(ctx, env)
+    ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS mpp_store (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL)')
+  }
+
+  get(key: string): string | null {
+    const row = this.ctx.storage.sql.exec<{ value: string }>('SELECT value FROM mpp_store WHERE key = ?', key).toArray()[0]
+    return row ? row.value : null
+  }
+
+  put(key: string, value: string): void {
+    this.ctx.storage.sql.exec('INSERT OR REPLACE INTO mpp_store (key, value, updated_at) VALUES (?, ?, ?)', key, value, Date.now())
+  }
+
+  del(key: string): void {
+    this.ctx.storage.sql.exec('DELETE FROM mpp_store WHERE key = ?', key)
+  }
+}
+
+export type StoreHandle = {
+  delete(key: string): Promise<void>
+  get<value = unknown>(key: string): Promise<value | null>
+  put(key: string, value: unknown): Promise<void>
+}
+
+export function store(env: Cloudflare.Env, scope = 'swarms'): StoreHandle {
+  const ns = (env as unknown as { CHANNELS?: DurableObjectNamespace<Channels> }).CHANNELS
+  if (!ns) {
+    const local = new Map<string, string>()
+    return {
+      async delete(key) {
+        local.delete(key)
+      },
+      async get<value = unknown>(key: string) {
+        const raw = local.get(key)
+        return raw === undefined ? null : (JSON.parse(raw) as value)
+      },
+      async put(key, value) {
+        local.set(key, JSON.stringify(value))
+      },
+    }
+  }
+  const stub = ns.get(ns.idFromName(scope))
+  return {
+    async delete(key) {
+      await stub.del(key)
+    },
+    async get<value = unknown>(key: string) {
+      const raw = await stub.get(key)
+      return raw === null ? null : (JSON.parse(raw) as value)
+    },
+    async put(key, value) {
+      await stub.put(key, JSON.stringify(value))
+    },
+  }
+}

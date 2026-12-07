@@ -58,7 +58,7 @@ async function instructions(seed: string): Promise<Outcome> {
       agent: () => kv.get('agent'),
       ctx: { storage: { sql: { exec: () => ({ one: () => ({ at: null }) }) } } },
       env: {
-        GATEWAY: {
+        RUNTIME_FETCH: {
           fetch: async (request: Request) => {
             const body = request.method === 'GET' ? undefined : await request.json()
             sent.push({ body, method: request.method, path: new URL(request.url).pathname })
@@ -66,7 +66,7 @@ async function instructions(seed: string): Promise<Outcome> {
           },
         },
         GATEWAY_URL: 'https://gateway.test',
-        SWARMS_GATEWAY_KEY: 'test',
+        SWARMS_WALLET_KEY: 'test',
         SWARMS_URL: 'https://swarms.test',
       },
       kv,

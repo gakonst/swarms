@@ -3,7 +3,7 @@ import * as Limits from '../shared/Limits.ts'
 import type * as Progress from '../shared/Progress.ts'
 import { redact } from '../shared/Trail.ts'
 import * as Follow from './Follow.ts'
-import * as Gateway from './Gateway.ts'
+import * as Runtime from './Runtime.ts'
 import * as Nanoversion from './Nanoversion.ts'
 import * as Store from './Store.ts'
 import type { Swarm } from './Swarm.ts'
@@ -32,7 +32,7 @@ function slug(title: string, id: string) {
 export async function gatewayWallet(self: Swarm) {
   const held = self.kv.get<string>('owner')
   if (held) return held
-  const owner = await Gateway.wallet(self.env)
+  const owner = await Runtime.wallet(self.env)
   if (owner) self.kv.put('owner', owner)
   return owner
 }

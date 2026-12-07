@@ -777,7 +777,7 @@ async function overdraw(seed: string): Promise<Outcome> {
     contributed: async () => undefined,
     env: {
       ...d1.env,
-      GATEWAY: {
+      RUNTIME_FETCH: {
         fetch: async (request: Request) => {
           const path = new URL(request.url).pathname
           if (path === '/api/keys/credit') return Response.json({ deposited: '0', left: decimal(0n), spent: decimal(pooled) })
@@ -803,7 +803,7 @@ async function overdraw(seed: string): Promise<Outcome> {
         },
       },
       GATEWAY_URL: 'https://gateway.test',
-      SWARMS_GATEWAY_KEY: 'test',
+      SWARMS_WALLET_KEY: 'test',
     },
     kv: { get: (name: string) => stored.get(name), put: (name: string, value: unknown) => void stored.set(name, value) },
     log: (_kind: string, text: string) => void logged.push(text),
@@ -1228,7 +1228,7 @@ async function gatewayMoney(seed: string): Promise<Outcome> {
     contributed: async (input: { hash: string }) => void told.push(input.hash),
     env: {
       ...env,
-      GATEWAY: {
+      RUNTIME_FETCH: {
         fetch: async (request: Request) => {
           const path = new URL(request.url).pathname
           if (path === '/api/keys/credit') return Response.json({ deposited: Flow.usd(asked.deposited), left: Flow.usd(G.pool), spent: Flow.usd(0n) })
@@ -1264,7 +1264,7 @@ async function gatewayMoney(seed: string): Promise<Outcome> {
         },
       },
       GATEWAY_URL: 'https://gateway.test',
-      SWARMS_GATEWAY_KEY: 'test',
+      SWARMS_WALLET_KEY: 'test',
     },
     kv: { get: (name: string) => stored.get(name), put: (name: string, value: unknown) => void stored.set(name, value) },
     log: (_kind: string, text: string) => void logged.push(text),

@@ -4,7 +4,7 @@ import * as Hand from '../../src/worker/machines/Hand.ts'
 import * as Run from '../../src/worker/machines/Run.ts'
 import * as Sub from '../../src/worker/machines/Sub.ts'
 import * as Tree from '../../src/worker/machines/Tree.ts'
-import type * as Gateway from '../../src/worker/Gateway.ts'
+import type * as Gateway from '../../src/worker/Runtime.ts'
 import type * as SwarmModule from '../../src/worker/Swarm.ts'
 
 export type Violation = { detail: string; invariant: string }

@@ -140,7 +140,7 @@ async function turns(seed: string): Promise<Outcome> {
             beacon: () => undefined,
             env: {
               DB: { prepare: () => ({ bind: () => ({ run: async () => ({}) }) }) },
-              GATEWAY: {
+              RUNTIME_FETCH: {
                 fetch: async (request: Request) => {
                   requests.push(new URL(request.url).pathname)
                   const path = new URL(request.url).pathname
@@ -150,7 +150,7 @@ async function turns(seed: string): Promise<Outcome> {
                 },
               },
               GATEWAY_URL: 'https://gateway.test',
-              SWARMS_GATEWAY_KEY: 'test',
+              SWARMS_WALLET_KEY: 'test',
             },
             kv: { get: () => undefined, put: () => undefined },
             remember: () => undefined,
@@ -235,7 +235,7 @@ async function turns(seed: string): Promise<Outcome> {
             storage: { getAlarm: async () => null, setAlarm: async () => undefined, sql: { exec: () => ({ one: () => ({ n: 1 }), toArray: () => [] }) } },
           },
           env: {
-            GATEWAY: {
+            RUNTIME_FETCH: {
               fetch: async () => {
                 if (!moved) Run.write(store, { since: 1, state: 'waiting', until: 5 }, Run.rev(Run.read(store)))
                 moved = true
@@ -243,7 +243,7 @@ async function turns(seed: string): Promise<Outcome> {
               },
             },
             GATEWAY_URL: 'https://gateway.test',
-            SWARMS_GATEWAY_KEY: 'test',
+            SWARMS_WALLET_KEY: 'test',
           },
           kv,
           last: () => 0,
@@ -300,7 +300,7 @@ async function turns(seed: string): Promise<Outcome> {
           beacon: () => undefined,
           env: {
             DB: { prepare: () => ({ bind: () => ({ run: async () => ({}) }) }) },
-            GATEWAY: {
+            RUNTIME_FETCH: {
               fetch: async (request: Request) => {
                 const path = new URL(request.url).pathname
                 const run = Run.read(store)
@@ -312,7 +312,7 @@ async function turns(seed: string): Promise<Outcome> {
               },
             },
             GATEWAY_URL: 'https://gateway.test',
-            SWARMS_GATEWAY_KEY: 'test',
+            SWARMS_WALLET_KEY: 'test',
           },
           kv: { get: () => undefined, put: () => undefined },
           remember: () => undefined,

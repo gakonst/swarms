@@ -62,7 +62,7 @@ async function picks(seed: string): Promise<Outcome> {
   const riders = Array.from({ length: limits.ridersPool }, (_, k) => address(k))
   const runs = new Map(riders.map((rider) => [rider, random.chance(limits.signedChance)]))
   const env = {
-    GATEWAY: {
+    RUNTIME_FETCH: {
       fetch: async (request: Request) => {
         const rider = decodeURIComponent(new URL(request.url).pathname.split('/')[3] ?? '').replace('rider:', '')
         return Response.json({
@@ -73,7 +73,7 @@ async function picks(seed: string): Promise<Outcome> {
       },
     },
     GATEWAY_URL: 'https://gateway.test',
-    SWARMS_GATEWAY_KEY: 'test',
+    SWARMS_WALLET_KEY: 'test',
   } as unknown as Cloudflare.Env
   let now = 1_800_000_000_000
   const row = { ai: random.chance(0.3) ? random.pick(riders) : null, creator: random.chance(0.3) ? random.pick(riders) : null }
@@ -569,8 +569,8 @@ export const canaries: Canary[] = [
     flip: mutant(
       'pool.lent',
       'src/worker/Turns.ts',
-      '  const credentials = rider\n    ? Gateway.subject(rider)\n',
-      '  const credentials = rider\n    ? Gateway.subject(rider.slice(0, -1) + "0")\n',
+      '  const credentials = rider\n    ? Runtime.subject(rider)\n',
+      '  const credentials = rider\n    ? Runtime.subject(rider.slice(0, -1) + "0")\n',
     ),
     invariant: named.lent,
     name: 'pool.lent',

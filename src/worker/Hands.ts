@@ -1,11 +1,19 @@
 import type { Lent, Terms } from '../shared/Api.ts'
-import * as Gateway from './Gateway.ts'
+import * as Runtime from './Runtime.ts'
 import * as Machine from './machines/Hand.ts'
 import type { Swarm } from './Swarm.ts'
 import type * as Work from './Work.ts'
 import * as Limits from '../shared/Limits.ts'
 
-export type Row = { contributor: string | null; created_at: number; label: string; name: string; returned_at: number | null; seen_at: number | null; swarm: string }
+export type Row = {
+  contributor: string | null
+  created_at: number
+  label: string
+  name: string
+  returned_at: number | null
+  seen_at: number | null
+  swarm: string
+}
 
 export const limit = Limits.Hands.limit
 
@@ -111,7 +119,11 @@ function retired(self: Swarm, name: string, by: 'evicted' | 'failed' | 'owner') 
 }
 
 async function retire(self: Swarm, swarm: string, name: string, by: 'evicted' | 'failed' | 'owner', resumed: boolean) {
-  const revoked = await Gateway.detach(self.env, swarm, name).catch((error: unknown) => ({ detail: String(error), ok: false as const, status: Limits.Http.unavailable }))
+  const revoked = await Runtime.detach(self.env, swarm, name).catch((error: unknown) => ({
+    detail: String(error),
+    ok: false as const,
+    status: Limits.Http.unavailable,
+  }))
   if (!revoked.ok && revoked.status !== Limits.Http.missing) {
     if (by === 'owner' && !resumed) step(self, name, { at: Date.now(), kind: 'kept' })
     return revoked
@@ -136,9 +148,7 @@ export async function repair(self: Swarm, swarm: string) {
 }
 
 export type Issued =
-  | { minted: Gateway.Minted; name: string; ok: true }
-  | { ok: false; reason: 'full' | 'unnamed' }
-  | { detail: string; ok: false; reason: 'upstream' }
+  { minted: Runtime.Minted; name: string; ok: true } | { ok: false; reason: 'full' | 'unnamed' } | { detail: string; ok: false; reason: 'upstream' }
 
 export async function issue(self: Swarm, swarm: string, label: string, contributor: string | null): Promise<Issued> {
   const board = self.board
@@ -207,14 +217,12 @@ export async function remove(self: Swarm, swarm: string, name: string): Promise<
 }
 
 export async function listing(env: Cloudflare.Env, swarm: string) {
-  const listed = await Gateway.hands(env, swarm)
+  const listed = await Runtime.hands(env, swarm)
   return listed.ok ? listed.value.hands : undefined
 }
 
 export async function list(env: Cloudflare.Env, swarm: string) {
-  const { results } = await env.DB.prepare('select * from hands where swarm = ? order by created_at desc')
-    .bind(swarm)
-    .all<Row>()
+  const { results } = await env.DB.prepare('select * from hands where swarm = ? order by created_at desc').bind(swarm).all<Row>()
   return results
 }
 
@@ -230,18 +238,21 @@ export async function free(self: Swarm, swarm: string, name: string) {
   if (found && holder) await board.finish(found.id, holder, { done: 'returned' })
 }
 
-export function used(hand: Gateway.Listed | undefined) {
+export function used(hand: Runtime.Listed | undefined) {
   return !!hand && (hand.connected || (typeof hand['requests'] === 'number' && hand['requests'] > 0))
 }
 
-export async function seen(self: Swarm, swarm: string, rows: readonly Row[], listed: readonly Gateway.Listed[] | undefined) {
+export async function seen(self: Swarm, swarm: string, rows: readonly Row[], listed: readonly Runtime.Listed[] | undefined) {
   const board = self.board
   const now = Date.now()
   await adopt(board, rows, now)
   await Promise.all(
     rows.map(async (row) => {
       const at = record(self, row.name)
-      const found = row.returned_at === null && (!at || at.state === 'minted') && used(listed?.find((hand) => hand.name === row.name)) ? await board.task(task(row.name)) : null
+      const found =
+        row.returned_at === null && (!at || at.state === 'minted') && used(listed?.find((hand) => hand.name === row.name))
+          ? await board.task(task(row.name))
+          : null
       if (found?.phase === 'claimed' && found.claim) await board.renew(found.id, found.claim, unseenMs)
       else if (found?.phase === 'open') await board.claim(found.id, { leaseMs: unseenMs })
     }),
@@ -250,11 +261,13 @@ export async function seen(self: Swarm, swarm: string, rows: readonly Row[], lis
     .filter((row) => (row.seen_at === null || row.seen_at < now - freshMs) && used(listed?.find((hand) => hand.name === row.name)))
     .map((row) => row.name)
   if (!names.length) return rows
-  await self.env.DB.batch(names.map((name) => self.env.DB.prepare('update hands set seen_at = ? where swarm = ? and name = ? and returned_at is null').bind(now, swarm, name)))
+  await self.env.DB.batch(
+    names.map((name) => self.env.DB.prepare('update hands set seen_at = ? where swarm = ? and name = ? and returned_at is null').bind(now, swarm, name)),
+  )
   return rows.map((row) => (names.includes(row.name) ? { ...row, seen_at: now } : row))
 }
 
-export async function evictable(board: Work.Board, listed: readonly Gateway.Listed[] | undefined, now: number) {
+export async function evictable(board: Work.Board, listed: readonly Runtime.Listed[] | undefined, now: number) {
   if (!listed) return []
   const all = await slots(board)
   const idle = all.filter((found) => !listed.find((hand) => hand.name === named(found))?.connected)
@@ -269,7 +282,7 @@ export const share = Limits.Hands.share
 
 const symbols: Record<string, string> = { ousd: 'OUSD', usdce: 'USDC.e' }
 
-export function terms(listed: Gateway.Listed | undefined): Terms {
+export function terms(listed: Runtime.Listed | undefined): Terms {
   const pricing = listed?.['pricing'] as { currency?: unknown; describe?: unknown; payee?: unknown } | null | undefined
   const charges = listed?.['charges'] as { count?: unknown; usd?: unknown } | null | undefined
   const channels = Array.isArray(listed?.['channels']) ? (listed['channels'] as { accepted?: unknown; settled?: unknown }[]) : []
@@ -295,7 +308,7 @@ function usd(value: unknown) {
   return '$' + (typeof value === 'number' ? Number(value.toFixed(Limits.SharedMemo.decimals)) : 0)
 }
 
-export function lent(rows: readonly Row[], listed: readonly Gateway.Listed[] | undefined): Lent[] {
+export function lent(rows: readonly Row[], listed: readonly Runtime.Listed[] | undefined): Lent[] {
   return rows.map((row) => {
     const found = listed?.find((hand) => hand.name === row.name)
     return { at: row.created_at, connected: !!found?.connected, label: row.label, name: row.name, ...terms(found) }

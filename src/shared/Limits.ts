@@ -428,6 +428,48 @@ export const Storage = {
   unpaid: 503,
 }
 
+export const Boundless = {
+  baseUrl: 'https://api.inference.boundless.network/mpp/v1',
+  defaultMaxTokens: 16_384,
+  pricesMs: 10_000,
+  pricesStaleSeconds: 300,
+  pricesWaitMs: 8_000,
+  microScale: 1_000_000,
+  idSlice: 12,
+  maxRetries: 2,
+  retryMs: 1_500,
+} as const
+
+export const E2b = {
+  baseUrl: 'https://mpp.e2b.dev',
+  defaultTemplate: 'base-4',
+  defaultTimeout: 3_600,
+  maxTimeout: 86_400,
+  minTimeout: 60,
+  execTimeoutMs: 120_000,
+  envdPort: 49_983,
+  maxOutputBytes: 256_000,
+  logLimit: 200,
+} as const
+
+export const Shelf = {
+  pageSize: 100,
+  maxObjectBytes: 4_000_000,
+  shortSha: 12,
+  commitLimit: 50,
+} as const
+
+export const Wallet = {
+  rpcTimeoutMs: 10_000,
+  microDigits: 6,
+  microScale: 1_000_000n,
+  teamIdBytes: 12,
+  hexRadix: 16,
+  padTopic: 64,
+  addressSlice: 26,
+  memoTopicIndex: 3,
+} as const
+
 export const Repo = {
   slugChars: 48,
   idChars: 12,

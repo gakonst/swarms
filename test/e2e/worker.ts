@@ -2,15 +2,20 @@ import { registerHooks } from 'node:module'
 
 registerHooks({
   resolve: (specifier, context, next) =>
-    specifier === 'cloudflare:workers' ? { shortCircuit: true, url: 'data:text/javascript,export const waitUntil = () => {}; export class DurableObject { constructor(ctx, env) { this.ctx = ctx; this.env = env } }' } : next(specifier, context),
+    specifier === 'cloudflare:workers'
+      ? {
+          shortCircuit: true,
+          url: 'data:text/javascript,export const waitUntil = () => {}; export class DurableObject { constructor(ctx, env) { this.ctx = ctx; this.env = env } }',
+        }
+      : next(specifier, context),
 })
 
-export const Gateway = await import('../../src/worker/Gateway.ts')
+export const Gateway = await import('../../src/worker/Runtime.ts')
 
 export const Credit = await import('../../src/shared/Credit.ts')
 
 export function env(gateway: { key: string; url: string }) {
-  return { GATEWAY_URL: gateway.url, SWARMS_GATEWAY_KEY: gateway.key } as unknown as Cloudflare.Env
+  return { GATEWAY_URL: gateway.url, SWARMS_WALLET_KEY: gateway.key } as unknown as Cloudflare.Env
 }
 
 export type Frame = { data: Record<string, unknown>; live: boolean }
@@ -29,7 +34,10 @@ export async function frames(response: Response, until: (frame: Frame, all: Fram
       buffer = blocks.pop() ?? ''
       for (const block of blocks) {
         const lines = block.split('\n')
-        const data = lines.filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trimStart()).join('\n')
+        const data = lines
+          .filter((line) => line.startsWith('data:'))
+          .map((line) => line.slice(5).trimStart())
+          .join('\n')
         if (!data) continue
         const frame = { data: JSON.parse(data) as Record<string, unknown>, live: lines.includes('event: live') }
         all.push(frame)

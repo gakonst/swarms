@@ -75,7 +75,7 @@ export function world(route: Route) {
   globalThis.setTimeout = ((work: () => void, ms?: number) => timeout(work, ms === 3_000 ? 0 : ms)) as typeof setTimeout
   const env = {
     DB: d1.env.DB,
-    GATEWAY: {
+    RUNTIME_FETCH: {
       fetch: async (request: Request) => {
         const url = new URL(request.url)
         calls.push(request.method + ' ' + url.pathname + url.search)
@@ -106,7 +106,7 @@ export function world(route: Route) {
       },
     },
     NANOVERSION_URL: 'https://nanoversion.test',
-    SWARMS_GATEWAY_KEY: 'test',
+    SWARMS_WALLET_KEY: 'test',
     SWARMS_URL: 'https://swarms.test',
   } as unknown as Cloudflare.Env
   const ctx = {

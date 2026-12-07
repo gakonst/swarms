@@ -35,7 +35,7 @@ import * as Artifacts from './Artifacts.ts'
 import * as Chain from './Chain.ts'
 import * as Drive from './Drive.ts'
 import * as Peers from './Peers.ts'
-import * as Gateway from './Gateway.ts'
+import * as Runtime from './Runtime.ts'
 import * as Hands from './Hands.ts'
 import * as Nanoversion from './Nanoversion.ts'
 import * as Archive from './machines/Archive.ts'
@@ -261,7 +261,7 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
   checked = 0
   born = Date.now()
   branched = 0
-  reported: Gateway.Report | undefined
+  reported: Runtime.Report | undefined
   memos = new Map<string, { at: number; epoch: number; marked: number; value: unknown }>()
   marked = 0
   boot = crypto.randomUUID().slice(0, Limits.Swarm.bootChars)
@@ -293,7 +293,7 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
 
   runtime: Runner.Runtime | undefined
 
-  listing: { agent: string; at: number; pending: boolean; value: Promise<Gateway.Result<{ agent: string | null; list: Gateway.Subagent[] }>> } | undefined
+  listing: { agent: string; at: number; pending: boolean; value: Promise<Runtime.Result<{ agent: string | null; list: Runtime.Subagent[] }>> } | undefined
 
   constructor(ctx: DurableObjectState, env: Cloudflare.Env) {
     super(ctx, env)
@@ -614,16 +614,16 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     if (run.state === 'paused' || run.state === 'waiting' || run.state === 'new') await this.ctx.storage.setAlarm(Date.now())
   }
 
-  async hand(swarm: string, name: string): Promise<Gateway.Result<Gateway.Minted>> {
+  async hand(swarm: string, name: string): Promise<Runtime.Result<Runtime.Minted>> {
     this.marked += 1
     this.kv.put('id', swarm)
     this.kv.put('issued', Date.now())
     this.changed('hands', 'members')
     this.cue('hands')
-    const listed = await Gateway.hands(this.env, swarm)
+    const listed = await Runtime.hands(this.env, swarm)
     if (listed.ok && listed.value.hands.some((hand) => hand.name === name))
       return { detail: 'A hand of the swarm already has this name.', ok: false, status: Limits.Http.conflict }
-    return Gateway.hand(this.env, swarm, name)
+    return Runtime.hand(this.env, swarm, name)
   }
 
   async lend(swarm: string, label: string, contributor: string | null) {
@@ -640,7 +640,7 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
 
   async lent(swarm: string) {
     const rows = await Hands.list(this.env, swarm)
-    if (this.kv.get<string>('id') !== swarm) return { listed: [] as Gateway.Listed[], rows }
+    if (this.kv.get<string>('id') !== swarm) return { listed: [] as Runtime.Listed[], rows }
     const listed = rows.length ? await Hands.listing(this.env, swarm) : []
     return { listed, rows: await Hands.seen(this, swarm, rows, listed) }
   }
@@ -713,7 +713,7 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
       code:
         id && repo
           ? {
-              app: Gateway.app(id),
+              app: Runtime.app(id),
               backend: 'nanoversion' as const,
               clone: Nanoversion.view(this.env, repo),
               name: repo,
@@ -993,7 +993,7 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     if (told && BigInt(told.weight) >= Memo.units(note.weight)) return note
     if (Turns.heard(this, turn).some(([id, heard]) => id === note.id && heard === weight)) return note
     await Turns.steer(this, [[note.id, weight]])
-    const sent = await Gateway.prompt(this.env, swarm, agent, {
+    const sent = await Runtime.prompt(this.env, swarm, agent, {
       prompt: Turns.weighed(this.tell([note])[0] ?? note),
       steer: true,
     })
@@ -1130,7 +1130,7 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     if (state === 'open') await this.wake('note')
     const agent = this.agent()?.id
     if (state === 'flying' && agent && this.turn())
-      await Gateway.prompt(this.env, input.swarm, agent, {
+      await Runtime.prompt(this.env, input.swarm, agent, {
         prompt: `A rider replied in the thread of Board item #${found.topic.id}, which this turn is working on: ${said.text}`,
         steer: true,
       })
@@ -1186,7 +1186,7 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     const reply = (text: string) => void Chat.speak(this, null, redact(text), [], null, null, { node, parent: root })
     const agent = this.agent()?.id
     if (!agent) return reply('The swarm has no agent running now, so this did not reach it.')
-    const told = await Gateway.tell(this.env, input.swarm, agent, branch, `A rider wrote to you in your thread in the swarm's room: ${said.text}`)
+    const told = await Runtime.tell(this.env, input.swarm, agent, branch, `A rider wrote to you in your thread in the swarm's room: ${said.text}`)
     if (!input.answers) {
       if (!told.ok) reply(`This did not reach the agent: ${told.detail}`)
       return
@@ -1239,13 +1239,13 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     })
   }
 
-  async subagents(swarm: string, fresh = false): Promise<Gateway.Result<{ agent: string | null; list: Gateway.Subagent[] }>> {
+  async subagents(swarm: string, fresh = false): Promise<Runtime.Result<{ agent: string | null; list: Runtime.Subagent[] }>> {
     const agent = this.agent()?.id
     if (!agent) return { ok: true, value: { agent: null, list: [] } }
     if (fresh) return Branching.list(this, swarm, agent)
     const known = this.listing?.agent === agent ? this.listing : undefined
     if (known && !known.pending && Date.now() - known.at < Branching.listingMs) return known.value
-    const kept = this.kv.get<{ agent: string; at: number; list: Gateway.Subagent[] }>('subagents')
+    const kept = this.kv.get<{ agent: string; at: number; list: Runtime.Subagent[] }>('subagents')
     const flight = known?.pending ? known.value : Branching.list(this, swarm, agent)
     if (kept?.agent !== agent) return flight
     const held = { ok: true as const, value: { agent, list: kept.list } }
@@ -1263,7 +1263,7 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
   async direct(
     swarm: string,
     input: { agent: string; branch: number; said: string | null; steer?: { note: string; text: string; who: string }; usd: number | null; wake: string | null },
-  ): Promise<Gateway.Result<Gateway.Subagent | null>> {
+  ): Promise<Runtime.Result<Runtime.Subagent | null>> {
     const agent = this.agent()?.id
     if (!agent) return { detail: 'The swarm has no agent yet: it starts once money arrives.', ok: false, status: Limits.Http.conflict }
     if (agent !== input.agent)
@@ -1272,20 +1272,20 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     if (set && !set.ok) return set
 
     if (input.steer) {
-      const told = await Gateway.tell(this.env, swarm, agent, input.branch, input.steer.text, 'urgent')
+      const told = await Runtime.tell(this.env, swarm, agent, input.branch, input.steer.text, 'urgent')
       if (!told.ok) return told
       this.log('steer', input.steer.note, input.steer.text, { who: input.steer.who })
-    } else if (input.wake) await Gateway.tell(this.env, swarm, agent, input.branch, input.wake)
+    } else if (input.wake) await Runtime.tell(this.env, swarm, agent, input.branch, input.wake)
     if (input.said) {
       if (!input.steer) this.log('funds', input.said)
       Chat.announce(this, input.said)
     }
     this.touch()
     this.changed('branches', 'members')
-    return { ok: true, value: set ? Gateway.subagent(set.value.agent) : null }
+    return { ok: true, value: set ? Runtime.subagent(set.value.agent) : null }
   }
 
-  async voice(swarm: string, text: string): Promise<Gateway.Result<true>> {
+  async voice(swarm: string, text: string): Promise<Runtime.Result<true>> {
     this.kv.put('id', swarm)
     Chat.announce(this, text)
     return { ok: true, value: true }
@@ -1296,15 +1296,15 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     return Branching.settle(this, input)
   }
 
-  async halt(swarm: string, input: { agent: string; branch: number; said: string }): Promise<Gateway.Result<Gateway.Subagent[]>> {
+  async halt(swarm: string, input: { agent: string; branch: number; said: string }): Promise<Runtime.Result<Runtime.Subagent[]>> {
     const agent = this.agent()?.id
     if (!agent) return { detail: 'The swarm has no agent yet.', ok: false, status: Limits.Http.conflict }
     if (agent !== input.agent)
       return { detail: 'The swarm started a new agent since its branches were listed; list them again.', ok: false, status: Limits.Http.conflict }
-    const closed = await Gateway.close(this.env, swarm, agent, input.branch)
+    const closed = await Runtime.close(this.env, swarm, agent, input.branch)
     if (!closed.ok) return closed
     if (this.turn())
-      await Gateway.prompt(this.env, swarm, agent, {
+      await Runtime.prompt(this.env, swarm, agent, {
         prompt: `${input.said} Backers stopped this branch: do not restart it, or give its work to another subagent, unless backers ask for it again.`,
         steer: true,
       })
@@ -1312,7 +1312,7 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     Chat.announce(this, input.said)
     this.touch()
     this.changed('branches', 'members')
-    return { ok: true, value: closed.value.agents.map(Gateway.subagent) }
+    return { ok: true, value: closed.value.agents.map(Runtime.subagent) }
   }
 
   paced(address: Address, kind: 'said' | 'reacted' = 'said') {
@@ -1329,7 +1329,7 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     return seals.every((seal) => known.has(seal))
   }
 
-  async btw(input: { address: Address; branch?: number; prompt: string; question: string; swarm: string }): Promise<Gateway.Result<string>> {
+  async btw(input: { address: Address; branch?: number; prompt: string; question: string; swarm: string }): Promise<Runtime.Result<string>> {
     this.kv.put('id', input.swarm)
     const agent = this.agent()?.id
     if (!agent) return { detail: 'The swarm has no agent yet: it starts once money arrives.', ok: false, status: Limits.Http.conflict }
@@ -1356,8 +1356,8 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
 
     const answered =
       input.branch === undefined
-        ? await Gateway.side(this.env, input.swarm, agent, input.prompt)
-        : await Gateway.ask(this.env, input.swarm, agent, input.branch, input.prompt)
+        ? await Runtime.side(this.env, input.swarm, agent, input.prompt)
+        : await Runtime.ask(this.env, input.swarm, agent, input.branch, input.prompt)
     if (!answered.ok) {
       this.kv.put(key, recent)
       this.kv.put('btw:*', everyone)

@@ -13,7 +13,7 @@ import * as Setup from '../shared/Setup.ts'
 import * as Site from '../shared/Site.ts'
 import * as Status from '../shared/Status.ts'
 import { sponsorless } from '../shared/Status.ts'
-import * as Gateway from './Gateway.ts'
+import * as Runtime from './Runtime.ts'
 import * as Hands from './Hands.ts'
 import * as Persona from './Persona.ts'
 import * as Phase from './Phase.ts'
@@ -176,7 +176,7 @@ export async function step(self: Swarm) {
   if (holding(self.env, row.id)) {
     if (run.state === 'working') {
       const agent = self.agent()
-      if (agent && run.turn) await Gateway.cancel(self.env, row.id, agent.id, run.turn).catch(() => undefined)
+      if (agent && run.turn) await Runtime.cancel(self.env, row.id, agent.id, run.turn).catch(() => undefined)
       return Follow.follow(self, row, await adopted(self, run))
     }
     if (run.state !== 'paused') await hold(self, row, { why: 'idle' }, Run.rev(run))
@@ -332,7 +332,7 @@ export async function heed(self: Swarm, told: readonly Phase.Told[]) {
 export async function remodel(self: Swarm, row: Store.Row): Promise<Store.Row | { detail: string; error: string }> {
   const setup = Store.setup(row)
   if (!setup || ![setup.model, ...(setup.subagents?.models ?? [])].some(Setup.direct)) return row
-  const prices = await Gateway.prices(self.env)
+  const prices = await Runtime.prices(self.env)
   if (!prices) return row
   const next = Setup.moved(setup, prices)
   if (!next) return row
@@ -461,13 +461,13 @@ export async function advance(self: Swarm, found: Store.Row) {
   const lender = choice.source === 'plan' && choice.rider ? { plan: choice.plan, rider: choice.rider } : undefined
   const rider = lender?.rider
   const credentials = rider
-    ? Gateway.subject(rider)
+    ? Runtime.subject(rider)
     : money.row.ai
-      ? Gateway.subject(money.row.ai)
+      ? Runtime.subject(money.row.ai)
       : planned && money.row.creator
-        ? Gateway.subject(money.row.creator)
+        ? Runtime.subject(money.row.creator)
         : undefined
-  const sent = await Gateway.prompt(self.env, row.id, agent.id, { ...(credentials ? { credentials } : {}), id: claim, prompt, steer: false })
+  const sent = await Runtime.prompt(self.env, row.id, agent.id, { ...(credentials ? { credentials } : {}), id: claim, prompt, steer: false })
   if (rider && sent.ok) Pool.used(self.kv, rider)
   const turned = lender && !sent.ok ? Drive.refusal({ detail: sent.detail, now: Date.now(), plan: lender.plan, status: sent.status }) : null
   if (lender && rider && turned) {
@@ -609,7 +609,7 @@ export async function lead(self: Swarm, row: Store.Row): Promise<Lead | { detail
   const known = self.agent()
   if (known) {
     if (known.url === credited) return instructed(self, row, known)
-    const patched = await Gateway.fund(self.env, row.id, known.id)
+    const patched = await Runtime.fund(self.env, row.id, known.id)
     if (patched.ok) {
       const moved = Leader.patch(self.kv, known.id, { url: credited })
       if (!moved) return { detail: known.id, error: 'The agent changed while it was moved to the backers.' }
@@ -623,7 +623,7 @@ export async function lead(self: Swarm, row: Store.Row): Promise<Lead | { detail
   const instructions = Persona.frozen(self.kv, setup)
   const sessions = Session.kv(self.kv)
   const before = Session.read(sessions)
-  const created = await Gateway.agent(self.env, row.id, { instructions, name: row.title.slice(0, 60), setup })
+  const created = await Runtime.agent(self.env, row.id, { instructions, name: row.title.slice(0, 60), setup })
   if (!created.ok) return { detail: created.detail, error: 'The gateway did not create the agent.' }
   Persona.keep(self.kv, instructions)
   const agent: Lead = { at: Date.now(), briefed: false, cursor: 0, id: created.value.id, instructed: true, url: credited }
@@ -646,7 +646,7 @@ export async function lead(self: Swarm, row: Store.Row): Promise<Lead | { detail
 export async function instructed(self: Swarm, row: Store.Row, agent: Lead): Promise<Lead> {
   if (agent.instructed) return agent
   const instructions = Persona.frozen(self.kv, Store.setup(row))
-  const patched = await Gateway.instruct(self.env, row.id, agent.id, instructions)
+  const patched = await Runtime.instruct(self.env, row.id, agent.id, instructions)
   if (!patched.ok && patched.status !== Limits.Http.conflict) {
     failed(self, "The gateway did not give the agent the swarm's own instructions, so it keeps the shared swarm persona for now.", patched.detail)
     return agent
@@ -661,7 +661,7 @@ export async function instructed(self: Swarm, row: Store.Row, agent: Lead): Prom
   return given
 }
 
-export async function finish(self: Swarm, row: Store.Row, run: Turning, report: Gateway.Report) {
+export async function finish(self: Swarm, row: Store.Row, run: Turning, report: Runtime.Report) {
   if (Run.kind(self.run()) === 'working') {
     Relay.ended(self)
     const unpaid = self.kv.get<{ count: number; error: string }>('unpaid')
@@ -867,7 +867,7 @@ export function owed(facts: Run.Facts, now: number): Phase.Pause {
 
 async function probed(self: Swarm, row: Store.Row, run: Run.At<'paused'>, down: Phase.Outage) {
   const target = down.name === 'e2b' ? 'e2b' : undefined
-  const tried = target ? await Gateway.probe(self.env, row.id, target) : undefined
+  const tried = target ? await Runtime.probe(self.env, row.id, target) : undefined
   if (Run.rev(self.run()) !== Run.rev(run)) return null
   const still = tried && !tried.ok ? Provider.found('compute_create', 'HTTP ' + tried.status + ': ' + tried.detail, true) : undefined
   if (!still) {
@@ -894,7 +894,7 @@ async function projected(self: Swarm, swarm: string, answer: ReturnType<typeof A
   if (ended) await Search.report(self.env, swarm, ended).catch((error: unknown) => console.error('Indexing the update failed', error))
 }
 
-export function settledUsd(report: Gateway.Report | undefined) {
+export function settledUsd(report: Runtime.Report | undefined) {
   const usd = report?.spent_usd
   return typeof usd === 'number' && Number.isFinite(usd) && usd >= 0 ? Memo.units(usd.toFixed(Limits.SharedMemo.decimals)) : undefined
 }
@@ -902,14 +902,14 @@ export function settledUsd(report: Gateway.Report | undefined) {
 async function charged(self: Swarm, row: Store.Row, run: Turning) {
   const agent = self.agent()?.id
   if (!agent) return undefined
-  const report = await Gateway.turn(self.env, row.id, agent, run.turn).catch(() => undefined)
+  const report = await Runtime.turn(self.env, row.id, agent, run.turn).catch(() => undefined)
   return report?.ok ? settledUsd(report.value) : undefined
 }
 
 async function quiet(self: Swarm, row: Store.Row) {
   const agent = self.agent()?.id
   if (!agent) return true
-  const listed = await Gateway.subagents(self.env, row.id, agent)
+  const listed = await Runtime.subagents(self.env, row.id, agent)
   if (!listed.ok) return guards.gone && listed.status < Limits.Http.failed
   return listed.value.every((subagent) => !['pending', 'queued', 'running'].includes(subagent.status.state))
 }
@@ -1008,12 +1008,12 @@ export async function expose(self: Swarm, row: Store.Row, kinds: ReadonlySet<'bu
     [
       'kv',
       (cursor: string | null) =>
-        Gateway.values(self.env, row.id, cursor).then((found) => (found.ok ? { cursor: found.value.cursor, items: found.value.entries } : undefined)),
+        Runtime.values(self.env, row.id, cursor).then((found) => (found.ok ? { cursor: found.value.cursor, items: found.value.entries } : undefined)),
     ],
     [
       'bucket',
       (cursor: string | null) =>
-        Gateway.objects(self.env, row.id, cursor).then((found) => (found.ok ? { cursor: found.value.cursor, items: found.value.objects } : undefined)),
+        Runtime.objects(self.env, row.id, cursor).then((found) => (found.ok ? { cursor: found.value.cursor, items: found.value.objects } : undefined)),
     ],
   ] as const) {
     if (!kinds.has(kind)) continue
@@ -1026,9 +1026,9 @@ export async function expose(self: Swarm, row: Store.Row, kinds: ReadonlySet<'bu
       if (!cursor) break
     }
   }
-  const listed = kinds.has('git') ? await Gateway.repos(self.env, row.id) : undefined
+  const listed = kinds.has('git') ? await Runtime.repos(self.env, row.id) : undefined
   if (listed?.ok) for (const repo of listed.value.repos) if (!repo.public) hidden.push(['git', repo.name])
-  const revealed = await Promise.all(hidden.map(([kind, name]) => Gateway.reveal(self.env, row.id, kind, name)))
+  const revealed = await Promise.all(hidden.map(([kind, name]) => Runtime.reveal(self.env, row.id, kind, name)))
   const shown = revealed.filter((one) => one.ok).length
   self.kv.put('published', Date.now())
   console.log(JSON.stringify({ expose: row.id, hidden: hidden.length, shown }))
@@ -1048,11 +1048,11 @@ export async function sweep(self: Swarm, row: Store.Row, why = ', which was stil
     )
     .one().n
   if (!started && !(self.kv.get<Hand[]>('hands') ?? []).length) return
-  const listed = await Gateway.sandboxes(self.env, row.id)
+  const listed = await Runtime.sandboxes(self.env, row.id)
   if (!listed.ok) return
   self.kv.put('sweptSeq', self.last())
   const running = listed.value.sandboxes.filter((found) => found.status !== 'terminated')
-  const ends = await Promise.all(running.map((sandbox) => Gateway.terminate(self.env, row.id, sandbox.sandboxId)))
+  const ends = await Promise.all(running.map((sandbox) => Runtime.terminate(self.env, row.id, sandbox.sandboxId)))
   for (const [index, sandbox] of running.entries()) {
     if (ends[index]?.ok) self.log('machine', `Shut down ${sandbox.hand ?? sandbox.sandboxId}${why}.`)
   }

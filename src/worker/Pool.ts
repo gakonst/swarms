@@ -2,7 +2,7 @@ import type { Address } from 'viem'
 import type { Plan, PoolView } from '../shared/Api.ts'
 import type { Halt } from '../shared/Drive.ts'
 import * as Setup from '../shared/Setup.ts'
-import * as Gateway from './Gateway.ts'
+import * as Runtime from './Runtime.ts'
 import * as Key from './machines/Key.ts'
 import type * as Store from './Store.ts'
 import type { Swarm } from './Swarm.ts'
@@ -108,7 +108,7 @@ export function rotated(list: readonly Address[], last: string | undefined): Add
 async function runs(kv: Kv, env: Cloudflare.Env, rider: Address, now: number): Promise<Setup.Harness[]> {
   const kept = kv.get<Read>('pool:read:' + rider)
   if (kept && now - kept.at < Limits.Pool.readMs) return kept.runs
-  const own = await Gateway.ai(env, rider)
+  const own = await Runtime.ai(env, rider)
   if (!own.ok) return kept?.runs ?? []
   const access = Key.access(own.value, now)
   const found = Setup.harnesses.filter((harness) => Key.runsOn(access, harness))

@@ -73,7 +73,7 @@ async function funding(seed: string): Promise<Outcome> {
     }
     const env: Cloudflare.Env = {
       ...db.env,
-      GATEWAY: {
+      RUNTIME_FETCH: {
         fetch: async (request: Request) => {
           const path = new URL(request.url).pathname
           const answer = path === '/api/keys/me' ? { wallet: owner } : gateway(path, request.method === 'POST' ? await request.json() : undefined)
@@ -82,7 +82,7 @@ async function funding(seed: string): Promise<Outcome> {
       },
       GATEWAY_URL: 'https://gateway.test',
       SWARMS: { get: () => object, idFromName: (name: string) => name },
-      SWARMS_GATEWAY_KEY: 'test',
+      SWARMS_WALLET_KEY: 'test',
       SWARMS_URL: 'https://swarms.test',
     } as unknown as Cloudflare.Env
     const member = async () => {

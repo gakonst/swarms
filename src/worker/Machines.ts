@@ -2,7 +2,7 @@ import { waitUntil } from 'cloudflare:workers'
 import { z } from 'zod'
 import * as Fleet from '../shared/Fleet.ts'
 import { output, redact, result, tool } from '../shared/Trail.ts'
-import * as Gateway from './Gateway.ts'
+import * as Runtime from './Runtime.ts'
 import * as Problem from './Problem.ts'
 import * as Runs from './Runs.ts'
 import * as Store from './Store.ts'
@@ -12,7 +12,12 @@ import * as Limits from '../shared/Limits.ts'
 
 const id = z.string().trim().min(1).max(Limits.Machines.swarmIdMost).describe('The swarm id, the last part of its page URL /s/<id>.')
 
-const machine = z.string().trim().min(1).max(Limits.Machines.nameMost).describe("A machine's name, as GET /v1/swarms/:id/machines lists it (a sandbox's name or id, a browser or a lent hand).")
+const machine = z
+  .string()
+  .trim()
+  .min(1)
+  .max(Limits.Machines.nameMost)
+  .describe("A machine's name, as GET /v1/swarms/:id/machines lists it (a sandbox's name or id, a browser or a lent hand).")
 
 const seq = z.coerce.number().int().min(1).describe("A command's seq, as the command listing gives it.")
 
@@ -26,7 +31,7 @@ export const schema = {
     swarm: id,
   }),
   export: z.object({ machine: machine.optional().describe('Only this machine; without it, every machine of the swarm.'), swarm: id }),
-  job: z.object({ machine, seq: seq.describe("The seq of a compute_spawn command, whose job log to read."), swarm: id }),
+  job: z.object({ machine, seq: seq.describe('The seq of a compute_spawn command, whose job log to read.'), swarm: id }),
   logs: z.object({
     before: z
       .string()
@@ -35,7 +40,12 @@ export const schema = {
       .describe("The previous page's next, to read the older lines."),
     limit: z.coerce.number().int().min(1).max(Limits.Machines.logLinesMost).default(1_000).describe('At most this many lines, newest last.'),
     machine,
-    sandbox: z.string().trim().max(Limits.Machines.sandboxMost).optional().describe('One of the sandbox ids the answer lists, when the name was reused by more than one sandbox; the newest by default.'),
+    sandbox: z
+      .string()
+      .trim()
+      .max(Limits.Machines.sandboxMost)
+      .optional()
+      .describe('One of the sandbox ids the answer lists, when the name was reused by more than one sandbox; the newest by default.'),
     stream: z.enum(['system', 'stdout', 'stderr']).optional().describe('Only lines of this stream.'),
     swarm: id,
   }),
@@ -70,9 +80,10 @@ function named(text: string) {
   return /^Called (\S+)/.exec(text)?.[1] ?? (text.startsWith('$ ') ? 'exec_command' : '')
 }
 
-function full(event: Gateway.Event | undefined, expected: string): Full | undefined {
+function full(event: Runtime.Event | undefined, expected: string): Full | undefined {
   const outer = event?.event
-  const inner = outer?.source === 'subagent' ? (outer.update as { event?: { payload?: Record<string, unknown>; type?: string } } | undefined)?.event : outer?.event
+  const inner =
+    outer?.source === 'subagent' ? (outer.update as { event?: { payload?: Record<string, unknown>; type?: string } } | undefined)?.event : outer?.event
   if (inner?.type !== 'tool.result') return undefined
   const payload = inner.payload ?? {}
   const name = tool(payload)
@@ -85,7 +96,14 @@ function full(event: Gateway.Event | undefined, expected: string): Full | undefi
 async function fulls(env: Cloudflare.Env, swarm: string, agent: string, wanted: { event: number; tool: string }[]): Promise<Map<number, Full>> {
   const found = new Map<number, Full>()
   const left = [...new Map(wanted.map((item) => [item.event, item])).values()].sort((a, b) => a.event - b.event)
-  const hits = await Promise.all(left.map((item) => caches.default.match(key(env, swarm, agent, item.event)).then((hit) => (hit ? (hit.json() as Promise<Full>) : undefined)).catch(() => undefined)))
+  const hits = await Promise.all(
+    left.map((item) =>
+      caches.default
+        .match(key(env, swarm, agent, item.event))
+        .then((hit) => (hit ? (hit.json() as Promise<Full>) : undefined))
+        .catch(() => undefined),
+    ),
+  )
   const missed = left.filter((item, index) => {
     const hit = hits[index]
     if (hit) found.set(item.event, hit)
@@ -98,22 +116,24 @@ async function fulls(env: Cloudflare.Env, swarm: string, agent: string, wanted: 
     else groups.push([item])
   }
   await pooled(groups, async (group) => {
-        const first = group[0]
-        const last = group.at(-1)
-        if (!first || !last) return
-        const read = await Gateway.event(env, swarm, agent, first.event, Math.min(Limits.Machines.eventSpan, last.event - first.event + 1)).catch(() => undefined)
-        if (!read?.ok) return
-        await Promise.all(
-          group.map(async (item) => {
-            const kept = full(
-              read.value.events.find((event) => event.seq === item.event),
-              item.tool,
-            )
-            if (!kept) return
-            found.set(item.event, kept)
-            await caches.default.put(key(env, swarm, agent, item.event), Response.json(kept, { headers: { 'cache-control': `public, max-age=${keptSeconds}` } })).catch(() => undefined)
-          }),
+    const first = group[0]
+    const last = group.at(-1)
+    if (!first || !last) return
+    const read = await Runtime.event(env, swarm, agent, first.event, Math.min(Limits.Machines.eventSpan, last.event - first.event + 1)).catch(() => undefined)
+    if (!read?.ok) return
+    await Promise.all(
+      group.map(async (item) => {
+        const kept = full(
+          read.value.events.find((event) => event.seq === item.event),
+          item.tool,
         )
+        if (!kept) return
+        found.set(item.event, kept)
+        await caches.default
+          .put(key(env, swarm, agent, item.event), Response.json(kept, { headers: { 'cache-control': `public, max-age=${keptSeconds}` } }))
+          .catch(() => undefined)
+      }),
+    )
   })
   return found
 }
@@ -164,8 +184,18 @@ export async function logs(env: Cloudflare.Env, input: Input<'logs'>) {
   if (!parsed.ok) return parsed
   const query = parsed.value
   if (!(await Store.exists(env, query.swarm))) return missing()
-  const logged = await stub(env, query.swarm).machineLogs(query.swarm, query.machine, { before: query.before, limit: query.limit, sandbox: query.sandbox, stream: query.stream })
-  if (!logged.sandbox) return Problem.fail(Limits.Http.missing, 'not_found', 'This machine is not a sandbox, so the gateway keeps no log of it; its commands are in its command listing.')
+  const logged = await stub(env, query.swarm).machineLogs(query.swarm, query.machine, {
+    before: query.before,
+    limit: query.limit,
+    sandbox: query.sandbox,
+    stream: query.stream,
+  })
+  if (!logged.sandbox)
+    return Problem.fail(
+      Limits.Http.missing,
+      'not_found',
+      'This machine is not a sandbox, so the gateway keeps no log of it; its commands are in its command listing.',
+    )
   return Problem.ok({ ...logged, machine: query.machine })
 }
 
@@ -214,7 +244,8 @@ export async function exported(env: Cloudflare.Env, input: Input<'export'>): Pro
           item.name,
           page.commands.map((run) => run.seq),
         )
-        for (const run of await completed(env, query.swarm, opened as unknown as { agent: string | null; commands: Runs.Opened[] }, false)) await send({ ...run, type: 'command' })
+        for (const run of await completed(env, query.swarm, opened as unknown as { agent: string | null; commands: Runs.Opened[] }, false))
+          await send({ ...run, type: 'command' })
         if (page.next === null) break
         cursor = page.next
       }
@@ -231,8 +262,16 @@ export async function exported(env: Cloudflare.Env, input: Input<'export'>): Pro
       for (const [index, chunks] of logged.entries()) {
         const sandbox = item.sandboxes[index] ?? ''
         const head = chunks[0]
-        await send({ complete: head?.complete ?? false, error: head?.error ?? null, fetchedAt: head?.fetchedAt ?? null, machine: item.name, sandbox, type: 'logs' })
-        for (const chunk of [...chunks].reverse()) for (const line of chunk.lines) await send({ at: line.at, machine: item.name, sandbox, stream: line.stream, text: line.text, type: 'log' })
+        await send({
+          complete: head?.complete ?? false,
+          error: head?.error ?? null,
+          fetchedAt: head?.fetchedAt ?? null,
+          machine: item.name,
+          sandbox,
+          type: 'logs',
+        })
+        for (const chunk of [...chunks].reverse())
+          for (const line of chunk.lines) await send({ at: line.at, machine: item.name, sandbox, stream: line.stream, text: line.text, type: 'log' })
       }
       let jobs: number | undefined
       for (;;) {

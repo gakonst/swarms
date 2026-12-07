@@ -243,11 +243,4 @@ export const canaries: { flip: () => () => void; invariant: string; name: string
     scenario: 'follow',
     seeds: ['1', '2', '3'],
   },
-  {
-    flip: mutant('follow.told', 'src/worker/Follow.ts', 'if (!told.ok) return', 'if (told.ok === undefined) return'),
-    invariant: 'the agent is told to move off Modal only once the gateway took the message, and only once per refusal',
-    name: 'follow.told',
-    scenario: 'follow',
-    seeds: ['1', '2', '3'],
-  },
 ]

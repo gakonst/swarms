@@ -1,6 +1,6 @@
 import * as Timing from './Timing.ts'
 
-export const names = ['SWARMS_GATEWAY_KEY', 'SWARMS_GITHUB_WEBHOOK_SECRET', 'TELEGRAM_BOT_TOKEN', 'TELEGRAM_WEBHOOK_SECRET'] as const
+export const names = ['SWARMS_WALLET_KEY', 'SWARMS_GITHUB_WEBHOOK_SECRET', 'TELEGRAM_BOT_TOKEN', 'TELEGRAM_WEBHOOK_SECRET'] as const
 
 export type Name = (typeof names)[number]
 

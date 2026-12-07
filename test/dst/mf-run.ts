@@ -4,7 +4,7 @@ import type * as HarnessModule from '../run.ts'
 import type * as FollowModule from '../../src/worker/Follow.ts'
 import type * as OperationsModule from '../../src/worker/Operations.ts'
 import type * as BranchingModule from '../../src/worker/Branching.ts'
-import type * as GatewayModule from '../../src/worker/Gateway.ts'
+import type * as GatewayModule from '../../src/worker/Runtime.ts'
 import type * as MoneyModule from '../../src/worker/Money.ts'
 import type * as PhaseModule from '../../src/worker/Phase.ts'
 import type * as ProviderModule from '../../src/worker/Provider.ts'
@@ -202,7 +202,7 @@ async function load() {
     Follow = await import('../../src/worker/Follow.ts')
     Operations = await import('../../src/worker/Operations.ts')
     Branching = await import('../../src/worker/Branching.ts')
-    Gateway = await import('../../src/worker/Gateway.ts')
+    Gateway = await import('../../src/worker/Runtime.ts')
     Money = await import('../../src/worker/Money.ts')
     Provider = await import('../../src/worker/Provider.ts')
   } finally {
@@ -1803,8 +1803,8 @@ function pauses() {
     const made: { model?: string }[] = []
     const metered = [Setup.fable, Setup.opus]
     const pairs = [
-      ['boundless/anthropic/claude-fable-5.2', Setup.fable],
-      ['boundless/anthropic/claude-opus-5.5', Setup.opus],
+      ['vercel/anthropic/claude-fable-5.2', Setup.fable],
+      ['vercel/anthropic/claude-opus-5.5', Setup.opus],
     ] as const
     const [from, to] = random.pick(pairs)
     const listed = [...metered, ...pairs.map(([direct]) => direct)].filter((model) => model === from || random.chance(0.7) || metered.includes(model))
@@ -1854,11 +1854,11 @@ function pauses() {
       ])
       const want = JSON.stringify([to, [to], 'fable', 'working', 'agt_1', [to]])
       if (got !== want) fail('off boundless', 'from ' + from + ' with the gateway listing ' + listed.join(',') + ' the swarm became ' + got + ', not ' + want)
-      if (String(w.swarm.kv.get('instructions')).includes('boundless/')) fail('off boundless', 'the old instructions naming ' + from + ' were kept')
+      if (String(w.swarm.kv.get('instructions')).includes('vercel/')) fail('off boundless', 'the old instructions naming ' + from + ' were kept')
       const said = w.sql
         .exec("SELECT text FROM feed WHERE kind = 'status'")
         .toArray()
-        .some((entry) => /Moved the swarm off Boundless: it runs on Claude (Fable 5\.2|Opus 5\.5) now/.test(String(entry['text'])))
+        .some((entry) => /Moved the swarm onto Boundless: it runs on Claude (Fable 5\.2|Opus 5\.5) now/.test(String(entry['text'])))
       if (!said) fail('off boundless', 'no status line said the swarm moved off ' + from)
       return 2
     } finally {

@@ -80,8 +80,8 @@ import * as Chain from './Chain.ts'
 import * as Clock from './Clock.ts'
 import * as Edge from './Edge.ts'
 import * as Filled from './Filled.ts'
-import * as Gateway from './Gateway.ts'
 import * as Nanoversion from './Nanoversion.ts'
+import * as Runtime from './Runtime.ts'
 import * as Hands from './Hands.ts'
 import * as Lobby from './Lobby.ts'
 import * as Ideas from './Ideas.ts'
@@ -885,14 +885,14 @@ async function backfill(env: Cloudflare.Env, row: Store.Row, latest: Update | un
 }
 
 export async function config(env: Cloudflare.Env): Promise<Config> {
-  const [owner, prices, ownAi] = await Promise.all([Gateway.wallet(env), Gateway.prices(env), Gateway.credentialed(env)])
+  const [owner, prices, ownAi] = await Promise.all([Runtime.wallet(env), Runtime.prices(env), Runtime.credentialed(env)])
   return {
     models: [...(prices?.values() ?? [])],
     auth: Sessions.path,
     chainId: Chain.chain.id,
     credit: owner ? { owner: owner as Address, recipient: Chain.recipient } : null,
     explorer: Chain.chain.blockExplorers.default.url,
-    gateway: env.GATEWAY_URL,
+    gateway: Site.home(env),
     ownAi,
     reserve: Memo.decimal(Store.reserve),
     rpc: env.TEMPO_RPC,
@@ -967,7 +967,7 @@ export async function create(env: Cloudflare.Env, input: Input<'create'>, creato
   if (long) return Problem.fail(Limits.Http.invalid, 'invalid_request', long)
   if (!tree && parsed.value.template !== 'custom' && (parsed.value.harness || parsed.value.model || parsed.value.subagents !== undefined))
     return Problem.fail(Limits.Http.invalid, 'invalid_request', 'harness, model and subagents go with template custom.')
-  const prices = await Gateway.prices(env)
+  const prices = await Runtime.prices(env)
   if (!prices)
     return Problem.fail(
       Limits.Http.unavailable,
@@ -1337,7 +1337,7 @@ export async function ideas(env: Cloudflare.Env, input: Input<'ideas'>, address?
   const listed = await list(env, {})
   if (!listed.ok) return listed
   const open = Ask.listed(listed.value).slice(0, Limits.Ideas.swarmsMost)
-  const asked = await Gateway.complete(env, { max_tokens: Limits.Ideas.tokensMost, messages: Ideas.messages(parsed.value.text, open), model: Ideas.model })
+  const asked = await Runtime.complete(env, { max_tokens: Limits.Ideas.tokensMost, messages: Ideas.messages(parsed.value.text, open), model: Ideas.model })
   if (!asked.ok) return Problem.fail(Limits.Http.upstream, 'upstream_failed', `The model did not answer: ${asked.detail}`)
   const thought = Ideas.read(asked.value.choices?.[0]?.message?.content ?? '', new Set(open.map((swarm) => swarm.id)))
   return thought ? Problem.ok(thought) : Problem.fail(Limits.Http.upstream, 'upstream_failed', 'The model answered in a shape Swarms cannot use.')
@@ -1360,7 +1360,7 @@ export async function rename(env: Cloudflare.Env, input: Input<'rename'>, addres
   return Problem.ok(await Store.account(env, address))
 }
 
-function relayed<value>(answered: Gateway.Result<value>): Problem.Result<value> {
+function relayed<value>(answered: Runtime.Result<value>): Problem.Result<value> {
   if (answered.ok) return Problem.ok(answered.value)
   if (answered.status === Limits.Http.invalid) return Problem.fail(Limits.Http.invalid, 'invalid_request', answered.detail)
   if (answered.status === Limits.Http.missing) return Problem.fail(Limits.Http.missing, 'not_found', answered.detail)
@@ -1374,7 +1374,7 @@ const offline = () =>
   Problem.fail(Limits.Http.unavailable, 'unavailable', "Your own AI is not available yet: the Tempo gateway does not keep riders' keys or plans yet.")
 
 async function door(env: Cloudflare.Env, address?: Address): Promise<Key.Gate> {
-  return Key.gate(address, address ? await Gateway.credentialed(env) : false)
+  return Key.gate(address, address ? await Runtime.credentialed(env) : false)
 }
 
 function shut(gate: Exclude<Key.Gate, { at: 'open' }>) {
@@ -1391,7 +1391,7 @@ function shut(gate: Exclude<Key.Gate, { at: 'open' }>) {
 export async function ownAi(env: Cloudflare.Env, address?: Address): Promise<Problem.Result<OwnAi>> {
   const gate = await door(env, address)
   if (gate.at !== 'open') return shut(gate)
-  return relayed(await Gateway.ai(env, gate.rider))
+  return relayed(await Runtime.ai(env, gate.rider))
 }
 
 export async function ownKey(env: Cloudflare.Env, input: Input<'ownKey'>, address?: Address): Promise<Problem.Result<OwnAi>> {
@@ -1399,7 +1399,7 @@ export async function ownKey(env: Cloudflare.Env, input: Input<'ownKey'>, addres
   if (!parsed.ok) return parsed
   const gate = await door(env, address)
   if (gate.at !== 'open') return shut(gate)
-  const attached = relayed(await Gateway.attach(env, gate.rider, parsed.value.provider, parsed.value.key))
+  const attached = relayed(await Runtime.attach(env, gate.rider, parsed.value.provider, parsed.value.key))
   if (!attached.ok) return attached
   return ownAi(env, address)
 }
@@ -1409,7 +1409,7 @@ export async function ownDrop(env: Cloudflare.Env, input: Input<'ownProvider'>, 
   if (!parsed.ok) return parsed
   const gate = await door(env, address)
   if (gate.at !== 'open') return shut(gate)
-  const dropped = relayed(await Gateway.unattach(env, gate.rider, parsed.value.provider))
+  const dropped = relayed(await Runtime.unattach(env, gate.rider, parsed.value.provider))
   if (!dropped.ok) return dropped
   return ownAi(env, address)
 }
@@ -1427,7 +1427,7 @@ export async function ownSignIn(env: Cloudflare.Env, input: Input<'ownPlan'>, ad
   if (!parsed.ok) return parsed
   const gate = await door(env, address)
   if (gate.at !== 'open') return shut(gate)
-  return unrouted(parsed.value.plan, relayed(await Gateway.signIn(env, gate.rider, parsed.value.plan)))
+  return unrouted(parsed.value.plan, relayed(await Runtime.signIn(env, gate.rider, parsed.value.plan)))
 }
 
 export async function ownSignedIn(env: Cloudflare.Env, input: Input<'ownCode'>, address?: Address): Promise<Problem.Result<OwnAi>> {
@@ -1446,7 +1446,7 @@ export async function ownSignedIn(env: Cloudflare.Env, input: Input<'ownCode'>, 
       ? read
       : Problem.fail(Limits.Http.conflict, 'conflict', 'Not connected yet: enter the code on the ChatGPT page, then Finish again.')
   }
-  const done = unrouted(parsed.value.plan, relayed(await Gateway.signedIn(env, gate.rider, parsed.value.plan, parsed.value.code)))
+  const done = unrouted(parsed.value.plan, relayed(await Runtime.signedIn(env, gate.rider, parsed.value.plan, parsed.value.code)))
   if (!done.ok) return done
   return ownAi(env, address)
 }
@@ -1456,7 +1456,7 @@ export async function ownSignOut(env: Cloudflare.Env, input: Input<'ownPlan'>, a
   if (!parsed.ok) return parsed
   const gate = await door(env, address)
   if (gate.at !== 'open') return shut(gate)
-  const done = unrouted(parsed.value.plan, relayed(await Gateway.signOut(env, gate.rider, parsed.value.plan)))
+  const done = unrouted(parsed.value.plan, relayed(await Runtime.signOut(env, gate.rider, parsed.value.plan)))
   if (!done.ok) return done
   return ownAi(env, address)
 }
@@ -1490,8 +1490,8 @@ export async function hostAi(env: Cloudflare.Env, input: Input<'ownAi'>, address
     if (next) await stub(env, row.id).hosted(row.id)
     return Problem.ok(Store.summary(next ? { ...row, ai: null } : row))
   }
-  if (!(await Gateway.credentialed(env))) return offline()
-  const own = await Gateway.ai(env, rider)
+  if (!(await Runtime.credentialed(env))) return offline()
+  const own = await Runtime.ai(env, rider)
   if (!own.ok) return relayed(own)
   const harness = Store.setup(row)?.harness ?? 'claude'
   if (!Setup.credited(harness)) return Problem.fail(Limits.Http.conflict, 'conflict', hostless)
@@ -1687,7 +1687,7 @@ function unnamed() {
   )
 }
 
-function reached<value>(call: Promise<Gateway.Result<value>>): Promise<Gateway.Result<value>> {
+function reached<value>(call: Promise<Runtime.Result<value>>): Promise<Runtime.Result<value>> {
   return call.catch((error: unknown) => ({
     detail: error instanceof Error ? error.message : String(error),
     ok: false as const,
@@ -1700,7 +1700,7 @@ type Directed = { agent: string | null; list: Branch[]; members: Member[]; money
 async function directed(
   env: Cloudflare.Env,
   row: Pick<Store.Row, 'id'>,
-  listing?: Promise<Gateway.Result<{ agent: string | null; list: Gateway.Subagent[] }>>,
+  listing?: Promise<Runtime.Result<{ agent: string | null; list: Runtime.Subagent[] }>>,
 ): Promise<Problem.Result<Directed>> {
   const ledgers = Store.ledgers(env, row.id)
   ledgers.catch(() => undefined)
@@ -1720,7 +1720,7 @@ async function directed(
   return Problem.ok({ agent, list: found.value.list.map((subagent) => branched(subagent, money, members, names.get(subagent.agent_id))), members, money })
 }
 
-function branched(agent: Gateway.Subagent, money: Awaited<ReturnType<typeof Store.funds>>, members: readonly Member[], who = agent.role): Branch {
+function branched(agent: Runtime.Subagent, money: Awaited<ReturnType<typeof Store.funds>>, members: readonly Member[], who = agent.role): Branch {
   const shares = money.shares.get(agent.agent_id) ?? new Map<string, bigint>()
   const funded = [...shares.values()].reduce((sum, amount) => sum + amount, 0n)
   const budget = agent.budget_usd === undefined ? null : units(agent.budget_usd)
@@ -2167,7 +2167,7 @@ export async function steer(env: Cloudflare.Env, input: Input<'steering'>, addre
   const row = teamed.value
 
   if (request.memberBudget !== undefined) {
-    const set = await Gateway.allowance(env, row.team as string, request.memberBudget)
+    const set = await Runtime.allowance(env, row.team as string, request.memberBudget)
     if (!set.ok) return Problem.fail(Limits.Http.upstream, 'upstream_failed', `The gateway did not set the team's budget: ${set.detail}`)
   }
   if (request.steering) await Store.update(env, row.id, { steering: request.steering })
@@ -2209,7 +2209,7 @@ export async function seat(env: Cloudflare.Env, input: Input<'seat'>, address?: 
   if (!governing.ok) return governing
   const member = isAddress(request.member) ? request.member : await Store.named(env, request.member)
   if (!member) return Problem.fail(Limits.Http.missing, 'not_found', `No one is called @${request.member}.`)
-  const operator = await Gateway.wallet(env)
+  const operator = await Runtime.wallet(env)
   if (!operator) return Problem.fail(Limits.Http.upstream, 'unavailable', "The gateway did not answer, so the swarm's team cannot change right now.")
   if (member.toLowerCase() === operator)
     return Problem.fail(Limits.Http.invalid, 'invalid_request', "That wallet holds every swarm's team for Swarms and steers none of them.")
@@ -2217,7 +2217,7 @@ export async function seat(env: Cloudflare.Env, input: Input<'seat'>, address?: 
   if (!teamed.ok) return teamed
   const row = teamed.value
 
-  const added = await Gateway.enlist(env, row.team as string, {
+  const added = await Runtime.enlist(env, row.team as string, {
     ...(request.budget !== undefined ? { budget: request.budget } : {}),
     member,
     role: request.role,
@@ -2259,7 +2259,7 @@ export async function unseat(env: Cloudflare.Env, input: Input<'unseat'>, addres
   if (!roster.seats.some((seat) => seat.address === request.member))
     return Problem.fail(Limits.Http.missing, 'not_found', `${request.member} is not on this swarm's team.`)
 
-  const removed = await Gateway.dismiss(env, row.team, request.member)
+  const removed = await Runtime.dismiss(env, row.team, request.member)
   if (!removed.ok) return Problem.fail(Limits.Http.upstream, 'upstream_failed', `The gateway did not remove ${request.member}: ${removed.detail}`)
   Team.forget(row.id)
   return told(
@@ -2390,7 +2390,7 @@ export async function transfer(env: Cloudflare.Env, input: Input<'transfer'>, or
   const parsed = parse(schema.transfer, input)
   if (!parsed.ok) return parsed
   const request = parsed.value
-  const [row, owner] = await Promise.all([Store.find(env, request.swarm), Gateway.wallet(env)])
+  const [row, owner] = await Promise.all([Store.find(env, request.swarm), Runtime.wallet(env)])
   if (!row) return missing()
   if (row.archived_at) return Problem.fail(Limits.Http.gone, 'gone', 'This swarm is archived: it takes no new rides.')
   if (!owner) return Problem.fail(Limits.Http.upstream, 'unavailable', 'The gateway did not answer, so a transfer cannot be prepared right now.')
@@ -2432,7 +2432,7 @@ export async function contribute(env: Cloudflare.Env, input: Input<'contribution
   if (!row) return missing()
   if (row.archived_at) return Problem.fail(Limits.Http.gone, 'gone', 'This swarm is archived: it takes no new rides.')
 
-  const [credited, existing] = await Promise.all([Gateway.credited(env, row.id, request.hash), Store.gift(env, request.hash)])
+  const [credited, existing] = await Promise.all([Runtime.credited(env, row.id, request.hash), Store.gift(env, request.hash)])
   if (!credited.ok) {
     if (credited.status === Limits.Http.missing) return Problem.fail(Limits.Http.missing, 'not_found', 'Tempo has no receipt for this transaction yet.')
     if (credited.status === Limits.Http.invalid)
@@ -2836,7 +2836,7 @@ async function digest(text: string) {
 }
 
 export async function keyed(env: Cloudflare.Env, bearer: string | undefined) {
-  const operator = bearer && (await Filled.secret(env, 'SWARMS_GATEWAY_KEY'))
+  const operator = bearer && (await Filled.secret(env, 'SWARMS_WALLET_KEY'))
   if (!bearer || !operator) return false
   const [given, held] = await Promise.all([digest(bearer), digest(operator)])
   return given.every((byte, index) => byte === held[index])
@@ -2860,7 +2860,7 @@ async function owned(
       'unauthorized',
       "Sign in with Tempo ID as one of the swarm's admins or the operator, or send the operator's gateway key as the bearer token.",
     )
-  const operator = await Gateway.wallet(env)
+  const operator = await Runtime.wallet(env)
   if (operator && address.toLowerCase() === operator.toLowerCase()) return Problem.ok(null)
   const admin = await Team.admin(env, row, address).then(Problem.ok, Team.unlisted)
   if (!admin.ok) return admin

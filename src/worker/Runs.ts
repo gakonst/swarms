@@ -2,7 +2,7 @@ import type { Entry } from '../shared/Api.ts'
 import * as Fleet from '../shared/Fleet.ts'
 import { redact } from '../shared/Trail.ts'
 import * as Feed from './Feed.ts'
-import * as Gateway from './Gateway.ts'
+import * as Runtime from './Runtime.ts'
 import type { Swarm } from './Swarm.ts'
 import * as Limits from '../shared/Limits.ts'
 
@@ -12,12 +12,14 @@ export const schema = [
   'CREATE TABLE IF NOT EXISTS job_logs (run INTEGER NOT NULL, offset INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (run, offset))',
 ]
 
-export const indexes = ['CREATE INDEX IF NOT EXISTS runs_machine ON runs (machine, seq)', 'CREATE INDEX IF NOT EXISTS machine_logs_at ON machine_logs (sandbox, at)']
+export const indexes = [
+  'CREATE INDEX IF NOT EXISTS runs_machine ON runs (machine, seq)',
+  'CREATE INDEX IF NOT EXISTS machine_logs_at ON machine_logs (sandbox, at)',
+]
 
 export type Run = Omit<Fleet.Command, 'output'> & { event: number | null }
 
 export type Opened = Run & { call: number | null; input: string | null; output: string | null; tool: string }
-
 
 type Held = { cursor: number; state: Fleet.Tracker }
 
@@ -56,7 +58,9 @@ function loaded(self: Swarm): Held {
   if (known) return known
   const kv = self.ctx.storage.kv
   const current = kv.get<number>('runs:v') === tracking || !guards.versioned
-  const held = current ? { cursor: kv.get<number>('runs:cursor') ?? 0, state: kv.get<Fleet.Tracker>('runs:tracker') ?? Fleet.tracker() } : { cursor: 0, state: Fleet.tracker() }
+  const held = current
+    ? { cursor: kv.get<number>('runs:cursor') ?? 0, state: kv.get<Fleet.Tracker>('runs:tracker') ?? Fleet.tracker() }
+    : { cursor: 0, state: Fleet.tracker() }
   memory.set(self, held)
   return held
 }
@@ -72,7 +76,14 @@ function apply(self: Swarm, changes: Fleet.Tracked[]) {
   for (const change of changes) {
     if (change.kind === 'command') {
       const run = change.command
-      sql.exec('INSERT INTO runs (seq, machine, at, who, text) VALUES (?, ?, ?, ?, ?) ON CONFLICT (seq) DO NOTHING', run.seq, run.machine, run.at, run.who, run.text)
+      sql.exec(
+        'INSERT INTO runs (seq, machine, at, who, text) VALUES (?, ?, ?, ?, ?) ON CONFLICT (seq) DO NOTHING',
+        run.seq,
+        run.machine,
+        run.at,
+        run.who,
+        run.text,
+      )
       continue
     }
     const done = change.answer
@@ -95,7 +106,11 @@ export function sync(self: Swarm) {
   const start = held.cursor
   for (;;) {
     const rows = sql
-      .exec<Record<string, SqlStorageValue>>(`SELECT seq, at, kind, text, detail, who, event FROM feed WHERE seq > ? AND kind IN ('tool', 'output', 'error', 'machine') ORDER BY seq LIMIT ?`, held.cursor, chunk)
+      .exec<Record<string, SqlStorageValue>>(
+        `SELECT seq, at, kind, text, detail, who, event FROM feed WHERE seq > ? AND kind IN ('tool', 'output', 'error', 'machine') ORDER BY seq LIMIT ?`,
+        held.cursor,
+        chunk,
+      )
       .toArray()
       .map(Feed.entry)
     for (const entry of rows) apply(self, Fleet.track(held.state, entry))
@@ -208,7 +223,23 @@ export function counted(self: Swarm, machines: Fleet.Machine[]) {
   for (const total of totals) {
     let machine = found.get(total.machine)
     if (!machine) {
-      machine = { by: total.who, charged: null, commands: [], config: [], connected: false, ended: null, failed: null, kind: Fleet.named(held.state, total.machine).length ? 'sandbox' : 'hand', label: null, name: total.machine, price: null, requests: null, runs: null, sandboxes: [], started: Number(total.first) }
+      machine = {
+        by: total.who,
+        charged: null,
+        commands: [],
+        config: [],
+        connected: false,
+        ended: null,
+        failed: null,
+        kind: Fleet.named(held.state, total.machine).length ? 'sandbox' : 'hand',
+        label: null,
+        name: total.machine,
+        price: null,
+        requests: null,
+        runs: null,
+        sandboxes: [],
+        started: Number(total.first),
+      }
       found.set(total.machine, machine)
     }
     machine.started ??= Number(total.first)
@@ -261,8 +292,12 @@ function once(self: Swarm, key: string, run: () => Promise<string | null>) {
   return task
 }
 
-function reading(self: Swarm, swarm: string, sandbox: string, before: string | undefined): Promise<Gateway.Result<Gateway.Logged>> {
-  return Gateway.output(self.env, swarm, sandbox, { before, limit: lines }).catch((error: unknown) => ({ detail: error instanceof Error ? error.message : String(error), ok: false as const, status: Limits.Http.upstream }))
+function reading(self: Swarm, swarm: string, sandbox: string, before: string | undefined): Promise<Runtime.Result<Runtime.Logged>> {
+  return Runtime.output(self.env, swarm, sandbox, { before, limit: lines }).catch((error: unknown) => ({
+    detail: error instanceof Error ? error.message : String(error),
+    ok: false as const,
+    status: Limits.Http.upstream,
+  }))
 }
 
 async function refresh(self: Swarm, swarm: string, sandbox: string, machine: Fleet.Machine | undefined): Promise<string | null> {
@@ -272,11 +307,17 @@ async function refresh(self: Swarm, swarm: string, sandbox: string, machine: Fle
   const now = Date.now()
   if ((kept.complete && (!guards.running || finished(machine, now))) || now - kept.checked < logMs) return null
   const sql = self.ctx.storage.sql
-  const insert = (entries: Gateway.Logged['entries'], above: number | null) => {
+  const insert = (entries: Runtime.Logged['entries'], above: number | null) => {
     for (const entry of entries) {
       if (above !== null && entry.at < above) continue
       const text = redact(entry.text)
-      if (above !== null && entry.at === above && sql.exec('SELECT 1 FROM machine_logs WHERE sandbox = ? AND at = ? AND stream = ? AND text = ? LIMIT 1', sandbox, entry.at, entry.stream, text).toArray().length) continue
+      if (
+        above !== null &&
+        entry.at === above &&
+        sql.exec('SELECT 1 FROM machine_logs WHERE sandbox = ? AND at = ? AND stream = ? AND text = ? LIMIT 1', sandbox, entry.at, entry.stream, text).toArray()
+          .length
+      )
+        continue
       sql.exec('INSERT INTO machine_logs (sandbox, at, stream, text) VALUES (?, ?, ?, ?)', sandbox, entry.at, entry.stream, text)
     }
   }
@@ -319,7 +360,13 @@ async function refresh(self: Swarm, swarm: string, sandbox: string, machine: Fle
   return error
 }
 
-export async function logs(self: Swarm, swarm: string, machine: Fleet.Machine | undefined, name: string, query: { before?: string | undefined; limit: number; sandbox?: string | undefined; stream?: string | undefined }): Promise<Fleet.Logged> {
+export async function logs(
+  self: Swarm,
+  swarm: string,
+  machine: Fleet.Machine | undefined,
+  name: string,
+  query: { before?: string | undefined; limit: number; sandbox?: string | undefined; stream?: string | undefined },
+): Promise<Fleet.Logged> {
   const all = sandboxes(self, name)
   const sandbox = query.sandbox && all.includes(query.sandbox) ? query.sandbox : all.at(-1)
   if (!sandbox) return { complete: true, error: null, fetchedAt: null, lines: [], next: null, sandbox: '', sandboxes: [] }
@@ -348,7 +395,7 @@ async function follow(self: Swarm, swarm: string, sandbox: string, run: Run, tai
   let error: string | null = null
   const held = () => Number(self.ctx.storage.sql.exec<{ n: number | null }>('SELECT SUM(length(data)) AS n FROM job_logs WHERE run = ?', run.seq).one().n ?? 0)
   try {
-    const response = await Gateway.tail(self.env, swarm, sandbox, run.log, tailed.offset, stop.signal).catch(() => undefined)
+    const response = await Runtime.tail(self.env, swarm, sandbox, run.log, tailed.offset, stop.signal).catch(() => undefined)
     if (!response) error = 'The gateway did not answer.'
     else if (!response.ok || !response.body) {
       const text = await response.text().catch(() => '')
@@ -368,7 +415,8 @@ async function follow(self: Swarm, swarm: string, sandbox: string, run: Run, tai
           if (!part.trim()) continue
           const event = JSON.parse(part) as { code?: string; data?: string; detail?: string; exitCode?: number | null; offset?: number; type: string }
           if (event.type === 'log' && typeof event.data === 'string' && typeof event.offset === 'number') {
-            if (size < jobBytes) self.ctx.storage.sql.exec('INSERT OR REPLACE INTO job_logs (run, offset, data) VALUES (?, ?, ?)', run.seq, next.offset, redact(event.data))
+            if (size < jobBytes)
+              self.ctx.storage.sql.exec('INSERT OR REPLACE INTO job_logs (run, offset, data) VALUES (?, ?, ?)', run.seq, next.offset, redact(event.data))
             size += event.data.length
             next.offset = event.offset
           } else if (event.type === 'exit') {
@@ -393,7 +441,11 @@ async function follow(self: Swarm, swarm: string, sandbox: string, run: Run, tai
 export async function job(self: Swarm, swarm: string, machine: Fleet.Machine | undefined, name: string, seq: number): Promise<Fleet.Job | undefined> {
   sync(self)
   const raw = self.ctx.storage.sql
-    .exec<Record<string, SqlStorageValue>>(`SELECT ${columns}, t.detail AS input FROM runs r JOIN feed t ON t.seq = r.seq LEFT JOIN feed f ON f.seq = r.output WHERE r.machine = ? AND r.seq = ?`, name, seq)
+    .exec<Record<string, SqlStorageValue>>(
+      `SELECT ${columns}, t.detail AS input FROM runs r JOIN feed t ON t.seq = r.seq LEFT JOIN feed f ON f.seq = r.output WHERE r.machine = ? AND r.seq = ?`,
+      name,
+      seq,
+    )
     .toArray()[0]
   const found = raw ? row(raw) : undefined
   if (!found?.log) return undefined

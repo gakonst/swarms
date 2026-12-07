@@ -15,7 +15,6 @@
   },
   "observability": { "enabled": true, "traces": { "enabled": true, "head_sampling_rate": 0.05 } },
   "vars": {
-    "GATEWAY_URL": "https://gateway.tempo-dev.workers.dev",
     "GITHUB_API": "https://api.github.com",
     "NANOVERSION_URL": "https://nanoversion.nanocode.xyz",
     "SWARMS_PROOFS_REPO": "gakonst/swarms-proofs",
@@ -31,11 +30,15 @@
       "migrations_dir": "migrations"
     }
   ],
-  "services": [{ "binding": "GATEWAY", "service": "gateway" }, { "binding": "NANOVERSION", "service": "nanoversion-edge" }, { "binding": "OBJECTS", "service": "swarms" }, { "binding": "VAULT", "service": "swarms", "entrypoint": "Vault" }],
+  "services": [{ "binding": "NANOVERSION", "service": "nanoversion-edge" }, { "binding": "OBJECTS", "service": "swarms" }, { "binding": "VAULT", "service": "swarms", "entrypoint": "Vault" }],
   "durable_objects": {
     "bindings": [
       { "name": "SWARMS", "class_name": "Swarm", "script_name": "swarms" },
-      { "name": "LOBBY", "class_name": "Lobby", "script_name": "swarms" }
+      { "name": "LOBBY", "class_name": "Lobby", "script_name": "swarms" },
+      { "name": "SESSIONS", "class_name": "AgentSession", "script_name": "swarms" },
+      { "name": "HAND_RELAYS", "class_name": "HandRelay", "script_name": "swarms" },
+      { "name": "PLANS", "class_name": "PlanVault", "script_name": "swarms" },
+      { "name": "CHANNELS", "class_name": "Channels", "script_name": "swarms" }
     ]
   }
 }

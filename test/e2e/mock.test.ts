@@ -60,13 +60,19 @@ test('a transfer counts once by hash, to the app its memo names, with the tag th
   assert.deepEqual([missing.ok, !missing.ok && missing.status], [false, 404])
   const listed = await Gateway.deposits(world, 's1')
   assert.ok(listed.ok)
-  assert.deepEqual(listed.value.deposits.map((each) => [each.hash, each.amount, each.from]), [[transfer.hash, '10.000000', rider]])
+  assert.deepEqual(
+    listed.value.deposits.map((each) => [each.hash, each.amount, each.from]),
+    [[transfer.hash, '10.000000', rider]],
+  )
   invariant('s1')
 })
 
 test('the dispatcher spawns exactly the subagent its prompt gives, streams its events and reports the turn', async () => {
   await Gateway.credited(world, 'd1', (await ride('d1', '20')).hash)
-  const made = await Gateway.agent(world, 'd1', { instructions: 'Call spawn_agent once with exactly the arguments given, then end the turn.', name: 'dispatcher' })
+  const made = await Gateway.agent(world, 'd1', {
+    instructions: 'Call spawn_agent once with exactly the arguments given, then end the turn.',
+    name: 'dispatcher',
+  })
   assert.ok(made.ok)
   const agent = made.value.id
   const stream = await Gateway.stream(world, 'd1', agent, 0, AbortSignal.timeout(10_000))
@@ -79,11 +85,21 @@ test('the dispatcher spawns exactly the subagent its prompt gives, streams its e
     const update = (frame.data['event'] as { update?: { type?: string } } | undefined)?.update
     return update?.type === 'completion'
   })
-  const types = seen.filter((frame) => !frame.live).map((frame) => (frame.data['event'] as { update?: { type?: string }; type?: string; source?: string }).update?.type ?? (frame.data['event'] as { type?: string }).type ?? 'session')
+  const types = seen
+    .filter((frame) => !frame.live)
+    .map(
+      (frame) =>
+        (frame.data['event'] as { update?: { type?: string }; type?: string; source?: string }).update?.type ??
+        (frame.data['event'] as { type?: string }).type ??
+        'session',
+    )
   assert.ok(types.includes('added') && types.includes('completion') && types.includes('result'))
   assert.ok(seen.some((frame) => frame.live))
   const seqs = seen.filter((frame) => !frame.live).map((frame) => Number(frame.data['seq']))
-  assert.deepEqual(seqs, [...seqs].sort((a, b) => a - b))
+  assert.deepEqual(
+    seqs,
+    [...seqs].sort((a, b) => a - b),
+  )
   const found = await ended('d1', agent, 'n:aaaa000001#1')
   assert.equal(found.status.state, 'completed')
   assert.equal(found.budget_usd, 5)
@@ -105,7 +121,11 @@ test('a subagent spawned by API spends within its bound: past it the gateway ans
   assert.ok(made.ok)
   const agent = made.value.id
   const spawn = (body: Record<string, unknown>) =>
-    fetch(gateway.url + '/v1/agents/' + agent + '/subagents', { body: JSON.stringify(body), headers: { authorization: 'Bearer ' + gateway.key, 'content-type': 'application/json', 'gateway-app': 'swarm-b1' }, method: 'POST' }).then((response) => response.json() as Promise<{ agent: { agent_id: number }; created: boolean }>)
+    fetch(gateway.url + '/v1/agents/' + agent + '/subagents', {
+      body: JSON.stringify(body),
+      headers: { authorization: 'Bearer ' + gateway.key, 'content-type': 'application/json', 'gateway-app': 'swarm-b1' },
+      method: 'POST',
+    }).then((response) => response.json() as Promise<{ agent: { agent_id: number }; created: boolean }>)
   const first = await spawn({ budget_usd: 2, role: 'n:over#1', task: 'Spend it all. mock:overspend' })
   assert.equal(first.created, true)
   const repeat = await spawn({ budget_usd: 2, role: 'n:over#1', task: 'Spend it all. mock:overspend' })
@@ -115,7 +135,10 @@ test('a subagent spawned by API spends within its bound: past it the gateway ans
   assert.match(over.status.error ?? '', /over_limit/)
   assert.equal(over.spent_usd, 2)
 
-  gateway.script('n:nest#1', [{ join: true, spawn: { budget_usd: 5, role: 'n:nest#1/helper', steps: [{ overspend: 0.25 }], task: 'Help.' } }, { result: { outcome: 'progress', summary: 'Helped.' } }])
+  gateway.script('n:nest#1', [
+    { join: true, spawn: { budget_usd: 5, role: 'n:nest#1/helper', steps: [{ overspend: 0.25 }], task: 'Help.' } },
+    { result: { outcome: 'progress', summary: 'Helped.' } },
+  ])
   await spawn({ budget_usd: 1, role: 'n:nest#1', task: 'Use a helper.' })
   const helper = await ended('b1', agent, 'n:nest#1/helper')
   assert.match(helper.status.error ?? '', /subagent \d+'s budget of \$1\.000000/)
@@ -134,7 +157,7 @@ test('a subagent spawned by API spends within its bound: past it the gateway ans
   const b = await ended('b1', agent, 'n:held#1/b')
   assert.equal(b.status.state, 'failed')
   const events: { event?: { update?: unknown } }[] = []
-  for (let after = 0; ; ) {
+  for (let after = 0; ;) {
     const page = await Gateway.events(world, 'b1', agent, after)
     assert.ok(page.ok)
     events.push(...page.value.events)
@@ -145,7 +168,10 @@ test('a subagent spawned by API spends within its bound: past it the gateway ans
     const update = event.event?.update as { event?: { payload?: { error?: string }; type?: string }; id?: number } | undefined
     return update?.event?.type === 'model.call.failed' && update.id === b.agent_id ? [update.event.payload?.error ?? ''] : []
   })
-  assert.ok(failures.some((error) => /held by requests in flight/.test(error)), JSON.stringify(failures))
+  assert.ok(
+    failures.some((error) => /held by requests in flight/.test(error)),
+    JSON.stringify(failures),
+  )
   assert.match(failures.at(-1) ?? '', /has \$0\.200000 spent/)
   const top = await ended('b1', agent, 'n:held#1')
   assert.ok(top.spent_usd! <= 0.3)
@@ -156,7 +182,10 @@ test('a subagent spawned by API spends within its bound: past it the gateway ans
   const bad = await Gateway.budget(world, 'b1', agent, first.agent.agent_id, -1)
   assert.deepEqual([bad.ok, !bad.ok && bad.status], [false, 400])
   const ledger = invariant('b1')
-  assert.equal(ledger.spent, [...Object.values(gateway.view('swarm-b1').bySubagent)].reduce((sum, each) => sum + Chain.units(each), 0n))
+  assert.equal(
+    ledger.spent,
+    [...Object.values(gateway.view('swarm-b1').bySubagent)].reduce((sum, each) => sum + Chain.units(each), 0n),
+  )
 })
 
 test('an app with no credit left refuses the call with the words Swarms reads as unpaid', async () => {
@@ -202,7 +231,11 @@ test('a refund pays the rider back from the recipient wallet at most what they p
   await Gateway.credited(world, 'r1', (await ride('r1', '6', rider)).hash)
   await Gateway.credited(world, 'r1', (await ride('r1', '4', other)).hash)
   const call = (path: string, body: unknown, app: string) =>
-    fetch(gateway.url + path, { body: JSON.stringify(body), headers: { authorization: 'Bearer ' + gateway.key, 'content-type': 'application/json', 'gateway-app': app }, method: 'POST' }).then(async (response) => ({ body: (await response.json()) as Record<string, unknown>, status: response.status }))
+    fetch(gateway.url + path, {
+      body: JSON.stringify(body),
+      headers: { authorization: 'Bearer ' + gateway.key, 'content-type': 'application/json', 'gateway-app': app },
+      method: 'POST',
+    }).then(async (response) => ({ body: (await response.json()) as Record<string, unknown>, status: response.status }))
   const before = gateway.chain.count()
   const refunded = await call('/api/keys/credit/refund', { amount: '2.5', app: 'swarm-r1', id: 'refund-1', to: rider }, 'swarm-r1')
   assert.equal(refunded.status, 200)
@@ -213,15 +246,44 @@ test('a refund pays the rider back from the recipient wallet at most what they p
   const greedy = await call('/api/keys/credit/refund', { amount: '4', app: 'swarm-r1', id: 'refund-2', to: rider }, 'swarm-r1')
   assert.equal(greedy.status, 409)
   assert.equal(invariant('r1').left, 7_500_000n)
-  const moved = await call('/api/keys/credit/move', { id: 'move-1', riders: [{ address: rider, amount: '3.5' }, { address: other, amount: '4' }], tag: Credit.tag('r2'), to: 'swarm-r2' }, 'swarm-r1')
+  const moved = await call(
+    '/api/keys/credit/move',
+    {
+      id: 'move-1',
+      riders: [
+        { address: rider, amount: '3.5' },
+        { address: other, amount: '4' },
+      ],
+      tag: Credit.tag('r2'),
+      to: 'swarm-r2',
+    },
+    'swarm-r1',
+  )
   assert.equal(moved.status, 200)
-  const twice = await call('/api/keys/credit/move', { id: 'move-1', riders: [{ address: rider, amount: '3.5' }, { address: other, amount: '4' }], to: 'swarm-r2' }, 'swarm-r1')
+  const twice = await call(
+    '/api/keys/credit/move',
+    {
+      id: 'move-1',
+      riders: [
+        { address: rider, amount: '3.5' },
+        { address: other, amount: '4' },
+      ],
+      to: 'swarm-r2',
+    },
+    'swarm-r1',
+  )
   assert.deepEqual(twice.body, moved.body)
   assert.equal(invariant('r1').left, 0n)
   assert.equal(invariant('r2').left, 7_500_000n)
   const deposits = await Gateway.deposits(world, 'r2')
   assert.ok(deposits.ok)
-  assert.deepEqual(deposits.value.deposits.map((each) => [each.from, each.amount, each.tag]), [[rider, '3.500000', Credit.tag('r2')], [other, '4.000000', Credit.tag('r2')]])
+  assert.deepEqual(
+    deposits.value.deposits.map((each) => [each.from, each.amount, each.tag]),
+    [
+      [rider, '3.500000', Credit.tag('r2')],
+      [other, '4.000000', Credit.tag('r2')],
+    ],
+  )
   const short = await call('/api/keys/credit/move', { id: 'move-2', riders: [{ address: rider, amount: '1' }], to: 'swarm-r2' }, 'swarm-r1')
   assert.equal(short.status, 402)
 })
@@ -232,7 +294,11 @@ test('the rest of the surface Swarms reads answers: models, key, backings, store
   assert.ok(!prices?.has('boundless/z-ai/glm-5.3-flash'))
   assert.ok((await Gateway.me(world)).ok)
   assert.deepEqual(await Gateway.backings(world, 'x1'), { ok: true, value: { backings: [], left: '0.000000', spent: '0.000000' } })
-  for (const [kind, key] of [['kv', 'artifacts/a'], ['bucket', 'artifacts/b'], ['git', 'proofs']] as const)
+  for (const [kind, key] of [
+    ['kv', 'artifacts/a'],
+    ['bucket', 'artifacts/b'],
+    ['git', 'proofs'],
+  ] as const)
     await fetch(gateway.url + '/mock/store', { body: JSON.stringify({ app: 'swarm-x1', key, kind }), method: 'POST' })
   await fetch(gateway.url + '/mock/store', { body: JSON.stringify({ app: 'swarm-x1', key: 'sbx_1', kind: 'sandbox', text: 'lake build ok' }), method: 'POST' })
   const values = await Gateway.values(world, 'x1', null)
@@ -250,7 +316,7 @@ test('the rest of the surface Swarms reads answers: models, key, backings, store
   assert.ok((await Gateway.hands(world, 'x1')).ok)
   assert.ok((await Gateway.hand(world, 'x1', 'h1')).ok)
   assert.ok((await Gateway.team(world, 't')).ok)
-  const denied = await Gateway.me({ ...world, SWARMS_GATEWAY_KEY: 'wrong' } as Cloudflare.Env)
+  const denied = await Gateway.me({ ...world, SWARMS_WALLET_KEY: 'wrong' } as Cloudflare.Env)
   assert.deepEqual([denied.ok, !denied.ok && denied.status], [false, 401])
 })
 
@@ -269,26 +335,62 @@ test('the mock GitHub runs the verify workflow, signs its webhook and serves che
   const github = await GitHub.start({ delayMs: 50, hook: `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}/v1/hooks/github` })
   try {
     const call = (method: string, path: string, body?: unknown) =>
-      fetch(github.url + path, { ...(body ? { body: JSON.stringify(body) } : {}), headers: { accept: 'application/vnd.github+json', authorization: 'Bearer ' + github.token }, method })
+      fetch(github.url + path, {
+        ...(body ? { body: JSON.stringify(body) } : {}),
+        headers: { accept: 'application/vnd.github+json', authorization: 'Bearer ' + github.token },
+        method,
+      })
     const sha = 'a'.repeat(40)
     assert.equal((await call('POST', '/repos/gakonst/swarms-proofs/git/refs', { ref: 'refs/heads/verify/abc/' + sha, sha })).status, 201)
     const inputs = { claim: 'proof', nid: 'abc', problem: 'pnp', sha, source: 'gateway', statement: 'theorem x : 1 + 1 = 2', swarm: 's1', theorem: 'Pnp.Nabc' }
     assert.equal((await call('POST', '/repos/gakonst/swarms-proofs/actions/workflows/verify.yml/dispatches', { inputs, ref: 'main' })).status, 204)
-    assert.equal((await call('POST', '/repos/gakonst/swarms-proofs/actions/workflows/verify.yml/dispatches', { inputs: { ...inputs, nid: 'bad', theorem: 'Pnp.Nbad', statement: 'sorry' }, ref: 'main' })).status, 204)
+    assert.equal(
+      (
+        await call('POST', '/repos/gakonst/swarms-proofs/actions/workflows/verify.yml/dispatches', {
+          inputs: { ...inputs, nid: 'bad', theorem: 'Pnp.Nbad', statement: 'sorry' },
+          ref: 'main',
+        })
+      ).status,
+      204,
+    )
     await eventually(() => (heard.length === 2 ? true : undefined))
-    const [good, bad] = heard.map((each) => ({ ...each, parsed: JSON.parse(each.body) as { workflow_run: { conclusion: string; display_title: string; id: number; path: string } } }))
+    const [good, bad] = heard.map((each) => ({
+      ...each,
+      parsed: JSON.parse(each.body) as { workflow_run: { conclusion: string; display_title: string; id: number; path: string } },
+    }))
     for (const each of [good!, bad!]) assert.equal(each.signature, GitHub.sign(github.secret, each.body))
     assert.equal(good!.parsed.workflow_run.conclusion, 'success')
     assert.equal(good!.parsed.workflow_run.display_title, 'verify s1 abc ' + sha)
     assert.equal(good!.parsed.workflow_run.path, '.github/workflows/verify.yml')
     assert.equal(bad!.parsed.workflow_run.conclusion, 'failure')
-    const listed = (await (await call('GET', `/repos/gakonst/swarms-proofs/actions/runs/${good!.parsed.workflow_run.id}/artifacts`)).json()) as { artifacts: { archive_download_url: string; name: string }[] }
+    const listed = (await (await call('GET', `/repos/gakonst/swarms-proofs/actions/runs/${good!.parsed.workflow_run.id}/artifacts`)).json()) as {
+      artifacts: { archive_download_url: string; name: string }[]
+    }
     assert.equal(listed.artifacts[0]?.name, 'check')
-    const archive = Buffer.from(await (await fetch(listed.artifacts[0]!.archive_download_url, { headers: { authorization: 'Bearer ' + github.token } })).arrayBuffer())
+    const archive = Buffer.from(
+      await (await fetch(listed.artifacts[0]!.archive_download_url, { headers: { authorization: 'Bearer ' + github.token } })).arrayBuffer(),
+    )
     const check = JSON.parse(GitHub.unzip(archive)['check.json']!) as Record<string, unknown>
-    assert.deepEqual([check['version'], check['ok'], check['swarm'], check['commit'], check['theorem'], check['statement'], check['exitCode'], check['axioms'], check['error']], [1, true, 's1', sha, 'Pnp.Nabc', GitHub.hash(inputs.statement), 0, GitHub.axioms, null])
-    const failed = (await (await call('GET', `/repos/gakonst/swarms-proofs/actions/runs/${bad!.parsed.workflow_run.id}/artifacts`)).json()) as { artifacts: { archive_download_url: string }[] }
-    const files = GitHub.unzip(Buffer.from(await (await fetch(failed.artifacts[0]!.archive_download_url, { headers: { authorization: 'Bearer ' + github.token } })).arrayBuffer()))
+    assert.deepEqual(
+      [
+        check['version'],
+        check['ok'],
+        check['swarm'],
+        check['commit'],
+        check['theorem'],
+        check['statement'],
+        check['exitCode'],
+        check['axioms'],
+        check['error'],
+      ],
+      [1, true, 's1', sha, 'Pnp.Nabc', GitHub.hash(inputs.statement), 0, GitHub.axioms, null],
+    )
+    const failed = (await (await call('GET', `/repos/gakonst/swarms-proofs/actions/runs/${bad!.parsed.workflow_run.id}/artifacts`)).json()) as {
+      artifacts: { archive_download_url: string }[]
+    }
+    const files = GitHub.unzip(
+      Buffer.from(await (await fetch(failed.artifacts[0]!.archive_download_url, { headers: { authorization: 'Bearer ' + github.token } })).arrayBuffer()),
+    )
     const refused = JSON.parse(files['check.json']!) as Record<string, unknown>
     assert.deepEqual([refused['ok'], refused['exitCode'], refused['error']], [false, 5, 'axioms outside the allowlist: [sorryAx]'])
     assert.match(files['check.tail']!, /sorryAx/)

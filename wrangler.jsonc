@@ -9,7 +9,6 @@
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "observability": { "enabled": true, "traces": { "enabled": true, "head_sampling_rate": 0.05 } },
   "vars": {
-    "GATEWAY_URL": "https://gateway.tempo-dev.workers.dev",
     "GITHUB_API": "https://api.github.com",
     "NANOVERSION_URL": "https://nanoversion.nanocode.xyz",
     "SWARMS_HELD": "",
@@ -18,7 +17,7 @@
     "TELEGRAM_BOT": "TempoSwarmsBot",
     "TEMPO_RPC": "https://rpc.tempo.xyz"
   },
-  "secrets": { "required": ["SWARMS_GATEWAY_KEY", "SWARMS_GITHUB_WEBHOOK_SECRET"] },
+  "secrets": { "required": ["SWARMS_WALLET_KEY", "SWARMS_GITHUB_WEBHOOK_SECRET"] },
   "d1_databases": [
     {
       "binding": "DB",
@@ -27,16 +26,21 @@
       "migrations_dir": "migrations"
     }
   ],
-  "services": [{ "binding": "GATEWAY", "service": "gateway" }, { "binding": "NANOVERSION", "service": "nanoversion-edge" }, { "binding": "SITE", "service": "swarms-site" }],
+  "services": [{ "binding": "NANOVERSION", "service": "nanoversion-edge" }, { "binding": "SITE", "service": "swarms-site" }],
   "durable_objects": {
     "bindings": [
       { "name": "SWARMS", "class_name": "Swarm" },
-      { "name": "LOBBY", "class_name": "Lobby" }
+      { "name": "LOBBY", "class_name": "Lobby" },
+      { "name": "SESSIONS", "class_name": "AgentSession" },
+      { "name": "HAND_RELAYS", "class_name": "HandRelay" },
+      { "name": "PLANS", "class_name": "PlanVault" },
+      { "name": "CHANNELS", "class_name": "Channels" }
     ]
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["Swarm"] },
-    { "tag": "v2", "new_sqlite_classes": ["Lobby"] }
+    { "tag": "v2", "new_sqlite_classes": ["Lobby"] },
+    { "tag": "v3", "new_sqlite_classes": ["AgentSession", "HandRelay", "PlanVault", "Channels"] }
   ]
 }
 

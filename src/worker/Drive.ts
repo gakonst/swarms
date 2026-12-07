@@ -4,7 +4,7 @@ import * as Shared from '../shared/Drive.ts'
 import type { Board, Crew, Halt, Item, ItemState, Origin, Peer } from '../shared/Drive.ts'
 import { redact } from '../shared/Trail.ts'
 import * as Chat from './Chat.ts'
-import * as Gateway from './Gateway.ts'
+import * as Runtime from './Runtime.ts'
 import * as Key from './machines/Key.ts'
 import * as Machine from './machines/Drive.ts'
 import type * as Store from './Store.ts'
@@ -450,7 +450,7 @@ export async function plans(self: Swarm, row: Pick<Store.Row, 'creator'>, fresh 
   if (!row.creator) return undefined
   const kept = self.kv.get<Kept>('board:plans')
   if (!fresh && kept && Date.now() - kept.at < Limits.Drive.planReadMs) return { known: true, signed: new Set(kept.signed) }
-  const own = await Gateway.ai(self.env, row.creator)
+  const own = await Runtime.ai(self.env, row.creator)
   if (!own.ok) return { known: false, signed: new Set() }
   const access = Key.access(own.value)
   const signed = named.filter((plan) => access.plans.get(plan)?.at === 'signed-in')

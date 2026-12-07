@@ -1,135 +1,114 @@
 # Files not yet in prettier's format (.prettierrc.json). Every other file is checked; pnpm fmt <file> formats one, and its line goes in the same commit.
 # path count why; 143 allowed. The list only shrinks.
-cli/src/auth.ts 1 pre-existing hand formatting
-cli/src/commands/account.ts 1 pre-existing hand formatting
-cli/src/commands/completion.ts 1 pre-existing hand formatting
-cli/src/commands/fund.ts 1 pre-existing hand formatting
-cli/src/commands/hands.ts 1 pre-existing hand formatting
-cli/src/commands/swarms.ts 1 pre-existing hand formatting
-cli/src/commands/watch.ts 1 pre-existing hand formatting
-cli/src/context.ts 1 pre-existing hand formatting
-cli/src/run.ts 1 pre-existing hand formatting
-src/shared/Boot.ts 1 pre-existing hand formatting
-src/shared/Brief.ts 1 pre-existing hand formatting
-src/shared/Chatter.ts 1 pre-existing hand formatting
-src/shared/Crew.ts 1 pre-existing hand formatting
-src/shared/Fleet.ts 1 pre-existing hand formatting
-src/shared/Mention.ts 1 pre-existing hand formatting
-src/shared/Progress.ts 1 pre-existing hand formatting
-src/shared/Prose.ts 1 pre-existing hand formatting
-src/shared/Setup.ts 1 pre-existing hand formatting
-src/shared/Surface.ts 1 pre-existing hand formatting
-src/shared/Trace.ts 1 pre-existing hand formatting
-src/shared/Tree.ts 1 pre-existing hand formatting
-src/shared/Wishlist.ts 1 pre-existing hand formatting
-src/web/Art.tsx 1 pre-existing hand formatting
-src/web/Artifacts.tsx 1 pre-existing hand formatting
-src/web/Authorize.tsx 1 pre-existing hand formatting
-src/web/Board.tsx 1 pre-existing hand formatting
-src/web/Branches.tsx 1 pre-existing hand formatting
-src/web/Card.tsx 1 pre-existing hand formatting
-src/web/Channel.tsx 1 pre-existing hand formatting
-src/web/Cli.tsx 1 pre-existing hand formatting
-src/web/Compose.tsx 1 pre-existing hand formatting
-src/web/Cover.tsx 1 pre-existing hand formatting
-src/web/Docs.tsx 1 pre-existing hand formatting
-src/web/Edit.tsx 1 pre-existing hand formatting
-src/web/Explored.tsx 1 pre-existing hand formatting
-src/web/Headline.tsx 1 pre-existing hand formatting
-src/web/Machines.tsx 1 pre-existing hand formatting
-src/web/Markdown.tsx 1 pre-existing hand formatting
-src/web/Node.tsx 1 pre-existing hand formatting
-src/web/Picture.tsx 1 pre-existing hand formatting
-src/web/Reactions.tsx 1 pre-existing hand formatting
-src/web/Repo.tsx 1 pre-existing hand formatting
-src/web/Results.tsx 1 pre-existing hand formatting
-src/web/Steering.tsx 1 pre-existing hand formatting
-src/web/Traces.tsx 1 pre-existing hand formatting
-src/web/Tree.tsx 1 pre-existing hand formatting
-src/web/TreePage.tsx 1 pre-existing hand formatting
-src/web/Username.tsx 1 pre-existing hand formatting
-src/web/api.ts 1 pre-existing hand formatting
-src/web/channels.ts 1 pre-existing hand formatting
-src/web/fixtures.ts 1 pre-existing hand formatting
-src/web/format.ts 1 pre-existing hand formatting
-src/web/grove.ts 1 pre-existing hand formatting
-src/web/hooks.ts 1 pre-existing hand formatting
-src/web/local.ts 1 pre-existing hand formatting
-src/web/main.tsx 1 pre-existing hand formatting
-src/web/outbox.ts 1 pre-existing hand formatting
-src/web/pay.ts 1 pre-existing hand formatting
-src/web/router.tsx 1 pre-existing hand formatting
-src/web/wallet.ts 1 pre-existing hand formatting
-src/web/wire.ts 1 pre-existing hand formatting
-src/worker/Artifacts.ts 1 pre-existing hand formatting
-src/worker/Branching.ts 1 pre-existing hand formatting
-src/worker/Cards.ts 1 pre-existing hand formatting
-src/worker/Chat.ts 1 pre-existing hand formatting
-src/worker/Edge.ts 1 pre-existing hand formatting
-src/worker/Feed.ts 1 pre-existing hand formatting
-src/worker/Feedback.ts 1 pre-existing hand formatting
-src/worker/Film.ts 1 pre-existing hand formatting
-src/worker/Flow.ts 1 pre-existing hand formatting
-src/worker/Glyphs.ts 1 pre-existing hand formatting
-src/worker/Hands.ts 1 pre-existing hand formatting
-src/worker/Held.ts 1 pre-existing hand formatting
-src/worker/Machines.ts 1 pre-existing hand formatting
-src/worker/Money.ts 1 pre-existing hand formatting
-src/worker/Mp4.ts 1 pre-existing hand formatting
-src/worker/Nodes.ts 1 pre-existing hand formatting
-src/worker/Og.ts 1 pre-existing hand formatting
-src/worker/Page.ts 1 pre-existing hand formatting
-src/worker/Paint.ts 1 pre-existing hand formatting
-src/worker/Posters.ts 1 pre-existing hand formatting
-src/worker/Problem.ts 1 pre-existing hand formatting
-src/worker/Replica.ts 1 pre-existing hand formatting
-src/worker/Rest.ts 1 pre-existing hand formatting
-src/worker/Riding.ts 1 pre-existing hand formatting
-src/worker/Runner.ts 1 pre-existing hand formatting
-src/worker/Runs.ts 1 pre-existing hand formatting
-src/worker/Search.ts 1 pre-existing hand formatting
-src/worker/Share.ts 1 pre-existing hand formatting
-src/worker/Signin.ts 1 pre-existing hand formatting
-src/worker/Store.ts 1 pre-existing hand formatting
-src/worker/Team.ts 1 pre-existing hand formatting
-src/worker/Timing.ts 1 pre-existing hand formatting
-src/worker/Verify.ts 1 pre-existing hand formatting
-src/worker/Watch.ts 1 pre-existing hand formatting
-src/worker/Words.ts 1 pre-existing hand formatting
-src/worker/Work.ts 1 pre-existing hand formatting
-src/worker/XFrames.ts 1 pre-existing hand formatting
-src/worker/machines/Cursor.ts 1 pre-existing hand formatting
-src/worker/machines/Hand.ts 1 pre-existing hand formatting
-src/worker/machines/Lease.ts 1 pre-existing hand formatting
-src/worker/machines/Payment.ts 1 pre-existing hand formatting
-src/worker/machines/Ride.ts 1 pre-existing hand formatting
-src/worker/machines/Sub.ts 1 pre-existing hand formatting
-src/worker/machines/Tree.ts 1 pre-existing hand formatting
-src/worker/site.ts 1 pre-existing hand formatting
-test/board.ts 1 pre-existing hand formatting
-test/dispatch.ts 1 pre-existing hand formatting
-test/e2e/chrome.ts 1 pre-existing hand formatting
-test/e2e/cli.test.ts 1 pre-existing hand formatting
-test/e2e/dev.ts 1 pre-existing hand formatting
-test/e2e/endpoints.test.ts 1 pre-existing hand formatting
-test/e2e/endpoints.ts 1 pre-existing hand formatting
-test/e2e/fund.test.ts 1 pre-existing hand formatting
-test/e2e/instant.test.ts 1 pre-existing hand formatting
-test/e2e/mcp.test.ts 1 pre-existing hand formatting
-test/e2e/mock.test.ts 1 pre-existing hand formatting
-test/e2e/nickname.test.ts 1 pre-existing hand formatting
-test/e2e/rider.ts 1 pre-existing hand formatting
-test/e2e/runner.ts 1 pre-existing hand formatting
-test/e2e/streams.test.ts 1 pre-existing hand formatting
-test/e2e/swarm.ts 1 pre-existing hand formatting
-test/e2e/takeover.test.ts 1 pre-existing hand formatting
-test/e2e/tree.test.ts 1 pre-existing hand formatting
-test/e2e/worker.ts 1 pre-existing hand formatting
-test/host.ts 1 pre-existing hand formatting
-test/load/hook.ts 1 pre-existing hand formatting
-test/load/sim.ts 1 pre-existing hand formatting
-test/mock/chain.ts 1 pre-existing hand formatting
-test/mock/gateway.ts 1 pre-existing hand formatting
-test/mock/github.ts 1 pre-existing hand formatting
-test/mock/model.ts 1 pre-existing hand formatting
-test/workerd-board.test.ts 1 pre-existing hand formatting
+cli/src/auth.ts
+cli/src/commands/account.ts
+cli/src/commands/completion.ts
+cli/src/commands/fund.ts
+cli/src/commands/hands.ts
+cli/src/commands/swarms.ts
+cli/src/commands/watch.ts
+cli/src/context.ts
+cli/src/run.ts
+src/shared/Boot.ts
+src/shared/Brief.ts
+src/shared/Chatter.ts
+src/shared/Crew.ts
+src/shared/Fleet.ts
+src/shared/Mention.ts
+src/shared/Progress.ts
+src/shared/Prose.ts
+src/shared/Surface.ts
+src/shared/Trace.ts
+src/shared/Tree.ts
+src/shared/Wishlist.ts
+src/web/Art.tsx
+src/web/Artifacts.tsx
+src/web/Authorize.tsx
+src/web/Board.tsx
+src/web/Branches.tsx
+src/web/Card.tsx
+src/web/Channel.tsx
+src/web/Cli.tsx
+src/web/Compose.tsx
+src/web/Cover.tsx
+src/web/Docs.tsx
+src/web/Edit.tsx
+src/web/Explored.tsx
+src/web/Headline.tsx
+src/web/Machines.tsx
+src/web/Markdown.tsx
+src/web/Node.tsx
+src/web/Picture.tsx
+src/web/Reactions.tsx
+src/web/Repo.tsx
+src/web/Results.tsx
+src/web/Steering.tsx
+src/web/Traces.tsx
+src/web/Tree.tsx
+src/web/TreePage.tsx
+src/web/Username.tsx
+src/web/api.ts
+src/web/channels.ts
+src/web/format.ts
+src/web/grove.ts
+src/web/hooks.ts
+src/web/local.ts
+src/web/main.tsx
+src/web/outbox.ts
+src/web/pay.ts
+src/web/router.tsx
+src/web/wallet.ts
+src/web/wire.ts
+src/worker/Cards.ts
+src/worker/Chat.ts
+src/worker/Edge.ts
+src/worker/Feed.ts
+src/worker/Film.ts
+src/worker/Flow.ts
+src/worker/Glyphs.ts
+src/worker/Held.ts
+src/worker/Mp4.ts
+src/worker/Nodes.ts
+src/worker/Og.ts
+src/worker/Page.ts
+src/worker/Paint.ts
+src/worker/Posters.ts
+src/worker/Problem.ts
+src/worker/Replica.ts
+src/worker/Rest.ts
+src/worker/Search.ts
+src/worker/Share.ts
+src/worker/Signin.ts
+src/worker/Store.ts
+src/worker/Timing.ts
+src/worker/Watch.ts
+src/worker/Words.ts
+src/worker/Work.ts
+src/worker/XFrames.ts
+src/worker/machines/Cursor.ts
+src/worker/machines/Hand.ts
+src/worker/machines/Lease.ts
+src/worker/machines/Payment.ts
+src/worker/machines/Ride.ts
+src/worker/machines/Tree.ts
+src/worker/site.ts
+test/board.ts
+test/dispatch.ts
+test/e2e/chrome.ts
+test/e2e/cli.test.ts
+test/e2e/endpoints.ts
+test/e2e/fund.test.ts
+test/e2e/instant.test.ts
+test/e2e/mcp.test.ts
+test/e2e/rider.ts
+test/e2e/runner.ts
+test/e2e/streams.test.ts
+test/e2e/swarm.ts
+test/e2e/takeover.test.ts
+test/e2e/tree.test.ts
+test/host.ts
+test/load/hook.ts
+test/mock/chain.ts
+test/mock/github.ts
+test/mock/model.ts
+test/workerd-board.test.ts

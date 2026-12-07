@@ -43,7 +43,7 @@ export async function start(options: { gateway?: Mock.Options; leaseMs?: number;
     CLOUDFLARE_INCLUDE_PROCESS_ENV: 'true',
     GITHUB_API: github.url,
     SWARMS_GATEWAY: gateway.url,
-    SWARMS_GATEWAY_KEY: gateway.key,
+    SWARMS_WALLET_KEY: gateway.key,
     SWARMS_GITHUB_TOKEN: github.token,
     SWARMS_GITHUB_WEBHOOK_SECRET: github.secret,
     SWARMS_STATE: state,
@@ -70,14 +70,21 @@ export async function start(options: { gateway?: Mock.Options; leaseMs?: number;
     if (pids) fs.rmSync(path.join(pids, String(pid)), { force: true })
   }
   const launch = async () => {
-    const started: child.ChildProcessByStdio<null, Readable, Readable> = child.spawn(bin('vite'), ['--port', String(port), '--strictPort', '--host', '127.0.0.1'], { cwd: root, detached: true, env: env as unknown as NodeJS.ProcessEnv, stdio: ['ignore', 'pipe', 'pipe'] })
+    const started: child.ChildProcessByStdio<null, Readable, Readable> = child.spawn(
+      bin('vite'),
+      ['--port', String(port), '--strictPort', '--host', '127.0.0.1'],
+      { cwd: root, detached: true, env: env as unknown as NodeJS.ProcessEnv, stdio: ['ignore', 'pipe', 'pipe'] },
+    )
     vite = started
     if (pids && started.pid) fs.writeFileSync(path.join(pids, String(started.pid)), 'vite\n')
     started.stdout?.on('data', (chunk: Buffer) => log.push(chunk.toString()))
     started.stderr?.on('data', (chunk: Buffer) => log.push(chunk.toString()))
     const until = Date.now() + 90_000
     for (;;) {
-      const answered = await fetch(url + '/v1/config').then((response) => response.status, () => 0)
+      const answered = await fetch(url + '/v1/config').then(
+        (response) => response.status,
+        () => 0,
+      )
       if (answered === 200) return
       if (started.exitCode !== null || Date.now() > until) throw new Error('pnpm dev did not start: ' + log.join('').slice(-3000))
       await new Promise((resolve) => setTimeout(resolve, 250))
@@ -102,7 +109,12 @@ export async function start(options: { gateway?: Mock.Options; leaseMs?: number;
   const call = async <value = Record<string, unknown>>(method: string, route: string, body?: unknown, token?: string) => {
     const response = await fetch(url + route, {
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      headers: { accept: 'application/json', 'content-type': 'application/json', origin: new URL(url).origin, ...(token ? { authorization: 'Bearer ' + token } : {}) },
+      headers: {
+        accept: 'application/json',
+        'content-type': 'application/json',
+        origin: new URL(url).origin,
+        ...(token ? { authorization: 'Bearer ' + token } : {}),
+      },
       method,
     })
     const text = await response.text()

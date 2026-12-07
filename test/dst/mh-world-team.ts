@@ -105,10 +105,10 @@ function world(kit: Kit, operator: string, swarm: string, options: { creator: Ad
   }
   const env = {
     ...db.env,
-    GATEWAY: { fetch: gateway },
+    RUNTIME_FETCH: { fetch: gateway },
     GATEWAY_URL: 'https://gateway.test',
     SWARMS: { get: () => room, idFromName: (name: string) => name },
-    SWARMS_GATEWAY_KEY: 'test',
+    SWARMS_WALLET_KEY: 'test',
     SWARMS_URL: 'https://swarms.test',
   } as unknown as Cloudflare.Env
   db.sqlite
@@ -614,15 +614,15 @@ export const canaries: Canary[] = [
   canary(
     'world.team.led',
     'src/worker/Team.ts',
-    'if (chair) await Gateway.dismiss(env, team, address)',
-    'if (!chair) await Gateway.dismiss(env, team, address)',
+    'if (chair) await Runtime.dismiss(env, team, address)',
+    'if (!chair) await Runtime.dismiss(env, team, address)',
     'leader seated',
   ),
   canary(
     'world.team.promoted',
     'src/worker/Team.ts',
-    'if (chair && !after) await Gateway.enlist(',
-    'if (chair && !after && false) await Gateway.enlist(',
+    'if (chair && !after) await Runtime.enlist(',
+    'if (chair && !after && false) await Runtime.enlist(',
     'a leader promoted midway keeps a seat',
   ),
   canary(
@@ -642,8 +642,8 @@ export const canaries: Canary[] = [
   canary(
     'world.team.race',
     'src/worker/Team.ts',
-    'if (held !== mine) await Gateway.disband(env, mine)',
-    'if (held !== held) await Gateway.disband(env, mine)',
+    'if (held !== mine) await Runtime.disband(env, mine)',
+    'if (held !== held) await Runtime.disband(env, mine)',
     'one team',
   ),
   canary(
@@ -678,8 +678,8 @@ export const canaries: Canary[] = [
   canary(
     'world.team.named',
     'src/worker/Team.ts',
-    "row.title.replace(/[^\\p{L}\\p{M}\\p{N} ._&'-]+/gu, ' ')",
-    "row.title.replace(/[^\\p{L}\\p{M}\\p{N} ._&'=-]+/gu, ' ')",
+    ".replace(/[^\\p{L}\\p{M}\\p{N} ._&'-]+/gu, ' ')",
+    ".replace(/[^\\p{L}\\p{M}\\p{N} ._&'=-]+/gu, ' ')",
     'team name allowed',
   ),
 ]

@@ -17,7 +17,7 @@ import {
   thought,
   tool,
 } from '../shared/Trail.ts'
-import * as Gateway from './Gateway.ts'
+import * as Runtime from './Runtime.ts'
 import * as Store from './Store.ts'
 import * as Relay from './Relay.ts'
 import * as Clock from './Clock.ts'
@@ -99,7 +99,7 @@ export async function follow(self: Swarm, row: Store.Row, run: Turning) {
           : { retry: Date.now() + Clock.minuteMs, state: 'polling' }
     let cursor = agent.cursor
     for (let page = 0; page < Limits.Follow.eventPages; page++) {
-      const read = await Gateway.events(self.env, row.id, agent.id, cursor)
+      const read = await Runtime.events(self.env, row.id, agent.id, cursor)
       if (!read.ok) {
         down = read.status >= Limits.Http.failed
         break
@@ -116,7 +116,7 @@ export async function follow(self: Swarm, row: Store.Row, run: Turning) {
 
   const short = ended ? undefined : starved(self)
   if (short) {
-    await Gateway.cancel(self.env, row.id, agent.id, run.turn).catch(() => undefined)
+    await Runtime.cancel(self.env, row.id, agent.id, run.turn).catch(() => undefined)
     return Turns.finish(self, row, run, { error: short, request_id: run.turn, status: 'failed' })
   }
 
@@ -132,7 +132,7 @@ export async function follow(self: Swarm, row: Store.Row, run: Turning) {
   const reported = ended ? self.reported : undefined
   self.reported = undefined
   const [report] = await Promise.all([
-    reported ? ({ ok: true, value: reported } as const) : ended || plan.turn ? Gateway.turn(self.env, row.id, agent.id, run.turn) : undefined,
+    reported ? ({ ok: true, value: reported } as const) : ended || plan.turn ? Runtime.turn(self.env, row.id, agent.id, run.turn) : undefined,
     refreshing ? Money.refresh(self, row, plan) : undefined,
     plan.git ? Repo.watch(self, row) : undefined,
     plan.artifacts ? self.publish(row.id) : undefined,
@@ -145,7 +145,7 @@ export async function follow(self: Swarm, row: Store.Row, run: Turning) {
     const failing = down || (!!report && !report.ok && report.status >= Limits.Http.failed)
     const idle = Math.round((Date.now() - Turns.progress(self, run).progressed) / Limits.Clock.minuteMs)
     const detail = !failing ? '' : !report || report.ok ? ': its events did not load' : `: ${report.detail}`
-    await Gateway.cancel(self.env, row.id, agent.id, run.turn).catch(() => undefined)
+    await Runtime.cancel(self.env, row.id, agent.id, run.turn).catch(() => undefined)
     return Turns.finish(self, row, run, {
       error: `The agent made no model call or tool call for ${idle} minutes${detail}, so the swarm stopped the turn to start another.`,
       request_id: run.turn,
@@ -164,7 +164,7 @@ export async function listen(self: Swarm, row: Store.Row, agent: Lead, run: Turn
   let ended = false
   let cursor = agent.cursor
   try {
-    const response = await Gateway.stream(self.env, row.id, agent.id, cursor, stop.signal).catch(() => undefined)
+    const response = await Runtime.stream(self.env, row.id, agent.id, cursor, stop.signal).catch(() => undefined)
     if (!response?.ok || !response.body) {
       await response?.body?.cancel().catch(() => undefined)
       return undefined
@@ -220,14 +220,14 @@ function json(data: string): unknown {
   }
 }
 
-export function parsed(data: string): Gateway.Event | undefined {
+export function parsed(data: string): Runtime.Event | undefined {
   const event = json(data)
-  if (typeof event === 'object' && event !== null && !Array.isArray(event)) return event as Gateway.Event
+  if (typeof event === 'object' && event !== null && !Array.isArray(event)) return event as Runtime.Event
   console.warn(JSON.stringify({ skipped: clip(data, Limits.Follow.messageChars) }))
   return undefined
 }
 
-export function deltas(self: Swarm, event: Gateway.Event, agent: string): Live[] {
+export function deltas(self: Swarm, event: Runtime.Event, agent: string): Live[] {
   const outer = event.event
   if (!outer || outer.source === undefined) return []
   if (outer.source === 'subagent') {
@@ -287,13 +287,13 @@ export function until(self: Swarm, now: number) {
   return next
 }
 
-export function digest(self: Swarm, event: Gateway.Event, turn: string) {
+export function digest(self: Swarm, event: Runtime.Event, turn: string) {
   const outer = event.event
   if (!outer) return false
   if (outer.source === undefined) {
     if (outer.type !== 'result' || event.request_id !== turn) return false
     const result = outer as Record<string, unknown>
-    if (typeof result['status'] === 'string') self.reported = { ...result, request_id: turn, status: result['status'] } as Gateway.Report
+    if (typeof result['status'] === 'string') self.reported = { ...result, request_id: turn, status: result['status'] } as Runtime.Report
     Relay.ended(self)
     return true
   }
