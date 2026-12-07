@@ -383,7 +383,10 @@ export function refused(self: Swarm, type: string | undefined, payload: Record<s
   if (type === 'model.call.failed' && typeof error === 'string' && error !== 'the turn was cancelled') self.kv.put('failure', failure(error, at))
   if (type === 'model.call.failed' && typeof error === 'string' && Turns.broke(error))
     self.kv.put('unpaid', { count: (self.kv.get<{ count: number }>('unpaid')?.count ?? 0) + 1, error: error.slice(0, Limits.Follow.unpaidChars) })
-  else if (type !== undefined && progress.has(type) && self.kv.get('unpaid') !== undefined) self.kv.delete('unpaid')
+  else if (type !== undefined && progress.has(type)) {
+    if (self.kv.get('unpaid') !== undefined) self.kv.delete('unpaid')
+    if (self.kv.get('failure') !== null) self.kv.put('failure', null)
+  }
 }
 
 export function provided(self: Swarm, _who: string | null, type: string | undefined, payload: Record<string, unknown>) {

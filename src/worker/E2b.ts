@@ -1,4 +1,4 @@
-import { Mppx, tempo } from 'mppx/client'
+import { createJsonChannelStore, Mppx, tempo } from 'mppx/client'
 
 import * as Limits from '../shared/Limits.ts'
 import * as Wallet from './Wallet.ts'
@@ -37,11 +37,50 @@ function clampTimeout(raw: unknown) {
   return Math.max(Limits.E2b.minTimeout, Math.min(Limits.E2b.maxTimeout, value))
 }
 
+function channelKv(env: Cloudflare.Env, scope: string) {
+  const ns = (
+    env as unknown as {
+      CHANNELS?: {
+        get(id: unknown): { del(key: string): Promise<void>; get(key: string): Promise<string | null>; put(key: string, value: string): Promise<void> }
+        idFromName(name: string): unknown
+      }
+    }
+  ).CHANNELS
+  if (!ns) {
+    const local = new Map<string, string>()
+    return {
+      async delete(key: string) {
+        local.delete(key)
+      },
+      async get(key: string) {
+        return local.get(key)
+      },
+      async set(key: string, value: string) {
+        local.set(key, value)
+      },
+    }
+  }
+  const stub = ns.get(ns.idFromName(scope))
+  return {
+    async delete(key: string) {
+      await stub.del(key)
+    },
+    async get(key: string) {
+      const raw = await stub.get(key)
+      return raw === null ? undefined : raw
+    },
+    async set(key: string, value: string) {
+      await stub.put(key, value)
+    },
+  }
+}
+
 async function mppFetch(env: Cloudflare.Env, swarm: string, url: string, init: RequestInit) {
   const acc = await Wallet.account(env, swarm)
   if (!acc) return fetch(url, init)
+  const channelStore = createJsonChannelStore(channelKv(env, swarm + ':e2b'))
   const client = Mppx.create({
-    methods: [tempo({ account: acc })],
+    methods: [tempo({ account: acc, channelStore })],
     polyfill: false,
   })
   return client.fetch(url, init)

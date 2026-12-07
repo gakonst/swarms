@@ -568,6 +568,7 @@ export async function advance(self: Swarm, found: Store.Row) {
     Run.rev(begun),
     { rounds: n },
   )
+  self.kv.put('failure', null)
   Relay.begin(self)
   self.log('status', start.since === null ? `${worked ? 'Back at work' : 'Started working'}.` : 'Told the agent to keep going.', prompt)
   if (start.since === null && !start.again) Chat.announce(self, `${worked ? 'Back at work' : 'Started working'}.`)
@@ -723,7 +724,8 @@ async function ending(self: Swarm, row: Store.Row, n: number): Promise<number | 
             : null
     const storedMessage = underlying && crashed(message) ? underlying : message
     const down = run.ending.provider
-    const outage = !short && Provider.decisive(down) ? { message: down.message, name: down.provider, spent: down.spent, tries: 1 } : undefined
+    const providerName = down && (down.provider as string) === 'modal' ? 'e2b' : down?.provider
+    const outage = !short && Provider.decisive(down) && providerName ? { message: down.message, name: providerName, spent: down.spent, tries: 1 } : undefined
     const nonCrash = kind === 'billing' || kind === 'plan_limit' || kind === 'provider'
     const refused = outage !== undefined || (status !== 'completed' && (short || ((nonCrash || broke(message) || unpaidBy !== undefined) && !grew)))
     const note = !short && !outage ? billingNote(kind, underlying ?? message ?? unpaidBy?.error ?? null) : undefined
@@ -804,7 +806,9 @@ async function ending(self: Swarm, row: Store.Row, n: number): Promise<number | 
   })
 
   const closing = Run.ending(store, n)
-  const { due, provider, refused } = facts()
+  if (status === 'completed') self.kv.put('failure', null)
+  const { due, provider: rawProvider, refused } = facts()
+  const provider = rawProvider && (rawProvider.name as string) === 'modal' ? { ...rawProvider, name: 'e2b' as const } : rawProvider
   const drive = Drive.ended(self, {
     creator: fresh.creator ? Mention.short(fresh.creator) : null,
     errors: status === 'completed' ? [] : called(self, run.from),

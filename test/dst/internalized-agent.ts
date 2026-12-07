@@ -1,3 +1,4 @@
+import * as Status from '../../src/shared/Status.ts'
 import { readdirSync, readFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import { join } from 'node:path'
@@ -895,6 +896,18 @@ async function internalizedAgent(seed: string): Promise<Outcome> {
       steps++
     }
 
+    const modalOutage = Status.outage('modal' as never, true)
+    if (!modalOutage.includes('Waiting on')) fail('legacy modal outage', modalOutage)
+    const modalOn = Status.on('modal' as never)
+    if (!modalOn) fail('legacy modal on', String(modalOn))
+    const Phase = (await import('../../src/worker/Phase.ts')) as typeof import('../../src/worker/Phase.ts')
+    const parsedModal = Phase.parse({
+      at: 1,
+      pause: { left: '0', provider: { message: 'spend limit', name: 'modal', spent: true, tries: 1 }, wake: null, why: 'money' },
+      state: 'paused',
+    })
+    if (!parsedModal || parsedModal.state !== 'paused' || parsedModal.pause.why !== 'money' || parsedModal.pause.provider?.name !== 'e2b')
+      fail('legacy modal phase', JSON.stringify(parsedModal))
     return { steps, violations }
   } finally {
     restoreGuard()

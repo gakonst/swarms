@@ -69,3 +69,41 @@ export function store(env: Cloudflare.Env, scope = 'swarms'): StoreHandle {
     },
   }
 }
+
+export type KvHandle = {
+  delete(key: string): Promise<void>
+  get(key: string): Promise<string | undefined>
+  set(key: string, value: string): Promise<void>
+}
+
+export function kv(env: Cloudflare.Env, scope = 'swarms'): KvHandle {
+  const ns = (env as unknown as { CHANNELS?: DurableObjectNamespace<Channels> }).CHANNELS
+  if (!ns) {
+    const local = new Map<string, string>()
+    return {
+      async delete(key) {
+        if (!guards.deleteClears) return
+        local.delete(key)
+      },
+      async get(key) {
+        return local.get(key)
+      },
+      async set(key, value) {
+        local.set(key, value)
+      },
+    }
+  }
+  const stub = ns.get(ns.idFromName(scope))
+  return {
+    async delete(key) {
+      await stub.del(key)
+    },
+    async get(key) {
+      const raw = await stub.get(key)
+      return raw === null ? undefined : raw
+    },
+    async set(key, value) {
+      await stub.put(key, value)
+    },
+  }
+}

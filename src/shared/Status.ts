@@ -46,15 +46,17 @@ const parts: Record<Provider, { many: boolean; noun: string }> = {
   gateway: { many: false, noun: 'its AI' },
 }
 
+const fallbackPart = { many: true, noun: 'its machines' }
+
 export function outage(provider: Provider, spent: boolean) {
-  const part = parts[provider]
+  const part = parts[provider] ?? fallbackPart
   if (provider === 'gateway') return "Waiting on its AI: the agent's next message keeps failing to go through. It tries again by itself."
   const said = spent ? (part.many ? 'are over their spend limit' : 'is over its spend limit') : part.many ? 'keep failing' : 'keeps failing'
   return `Waiting on ${part.noun}, which ${said}. It tries again by itself.`
 }
 
 export function on(waiting: Waiting) {
-  return waiting === 'tempo' ? 'Tempo' : parts[waiting].noun
+  return waiting === 'tempo' ? 'Tempo' : (parts[waiting] ?? fallbackPart).noun
 }
 
 const before = {

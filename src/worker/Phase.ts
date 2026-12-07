@@ -79,7 +79,12 @@ const pause = z.discriminatedUnion('why', [
       left: z.string(),
       needs: z.string().optional(),
       provider: z
-        .object({ message: z.string(), name: z.enum(['browserbase', 'e2b']), spent: z.boolean(), tries: z.number() })
+        .object({
+          message: z.string(),
+          name: z.enum(['browserbase', 'e2b', 'modal']).transform((name) => (name === 'modal' ? 'e2b' : name)),
+          spent: z.boolean(),
+          tries: z.number(),
+        })
         .loose()
         .optional(),
       remaining: z.string().optional(),
