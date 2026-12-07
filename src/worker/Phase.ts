@@ -15,6 +15,7 @@ export type Pause =
   | { why: 'unfunded' }
   | {
       balance?: string | undefined
+      detail?: string | undefined
       left: string
       needs?: string | undefined
       gateway?: Stall | undefined
@@ -73,6 +74,7 @@ const pause = z.discriminatedUnion('why', [
   z
     .object({
       balance: z.string().optional(),
+      detail: z.string().optional(),
       gateway: z.object({ message: z.string(), tries: z.number() }).loose().optional(),
       left: z.string(),
       needs: z.string().optional(),
@@ -184,7 +186,11 @@ export function due(run: Run, now: number) {
 
 function woken(run: Run) {
   const drive = run.state === 'paused' ? driven(run.pause) : undefined
-  if (drive) return drive.why === 'limited' ? drive.until : Infinity
+  if (drive) {
+    if (drive.why === 'limited') return drive.until
+    if (drive.why === 'stuck' && drive.until !== undefined) return drive.until
+    return Infinity
+  }
   if (run.state !== 'paused' || run.pause.why !== 'money') return Infinity
   if (outaged(run.pause) && run.pause.wake !== null) return run.pause.wake
   if (run.pause.wake !== null) return guards.patience ? Math.min(run.pause.wake, run.at + maxPatienceMs) : run.pause.wake
@@ -216,7 +222,7 @@ export function reason(pause: Pause) {
   const down = outaged(pause)
   if (down) return outage(down.name, down.spent)
   if (refused(pause) && pause.why === 'money' && pause.sponsor) return reasons.sponsor
-  if (refused(pause)) return reasons.refused
+  if (refused(pause)) return pause.why === 'money' && pause.detail ? pause.detail : reasons.refused
   if (pause.why !== 'money') return resting[pause.why]
   if (!guards.exact) return reasons.broke
   return short(pause)

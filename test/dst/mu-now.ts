@@ -129,6 +129,8 @@ async function describe(seed: string): Promise<Outcome> {
     if (!out.badge.trim() || !out.headline.trim() || !out.runsOn.trim()) fail(named.consistent, 'empty fields in ' + JSON.stringify(out))
     if (/reply in this thread/i.test(out.headline)) fail(named.consistent, 'headline still says reply in this thread: ' + out.headline)
     if (out.phase === 'stuck' && /^paused:/i.test(out.headline)) fail(named.consistent, 'stuck badge contradicts Paused: headline: ' + out.headline)
+    if (out.headline.includes('queued for AI') && /send a message to the ai to restart/i.test(out.headline))
+      fail(named.consistent, 'told user to send a message to restart while messages are already queued: ' + out.headline)
     if (out.phase === 'needs-money') {
       if (/session became unusable/i.test(out.headline)) fail(named.money, 'needs-money leaked stale session pause: ' + out.headline)
       if (crew !== 'connected' && out.cta?.action !== 'back') fail(named.money, 'hosted needs-money lacks back cta: ' + JSON.stringify(out.cta))

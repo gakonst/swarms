@@ -83,8 +83,41 @@ async function unhost(self: Swarm, row: Store.Row, detail: string | null) {
   return { ...row, ai: null, ai_name: null }
 }
 
+const billingError =
+  /\bHTTP 402\b|\b402 Payment Required\b|billing_error|payment_required|insufficient_funds|positive credit balance|cannot verify the active session|insufficient (?:credit|credits|balance|funds)|credit balance is too low|not enough credit/i
+
+const upstreamError = /\bHTTP 50[234]\b|upstream_failed|service unavailable|bad gateway|gateway timeout|failed upstream/i
+
+export type FailureKind = 'billing' | 'crash' | 'other' | 'plan_limit' | 'provider'
+
 export function broke(message: string | null) {
-  return !!message && (message.includes("This app's credit has $") || message.includes(' was not paid: ') || message.includes('cannot pay the network fee'))
+  if (!message) return false
+  if (message.includes("This app's credit has $") || message.includes(' was not paid: ') || message.includes('cannot pay the network fee')) return true
+  return guards.classify && billingError.test(message)
+}
+
+export function classify(message: string | null, errors: readonly string[] = []): FailureKind {
+  const all = [message, ...errors].filter((one): one is string => typeof one === 'string' && one.length > 0)
+  if (guards.classify) {
+    if (all.some((one) => broke(one))) return 'billing'
+    if (all.some((one) => Machine.limited(one))) return 'plan_limit'
+    if (all.some((one) => upstreamError.test(one))) return 'provider'
+  }
+  if (crashed(message)) return 'crash'
+  return 'other'
+}
+
+function billingNote(kind: FailureKind, source: string | null) {
+  if (!source || sponsorless(source)) return undefined
+  if (kind === 'billing') {
+    if (/positive credit balance|insufficient_funds|insufficient (?:credit|credits|balance|funds)|credit balance is too low/i.test(source))
+      return 'Paused: inference payment failed with HTTP 402 (insufficient credit balance). Top up the inference wallet to resume; it retries automatically.'
+    if (/cannot verify the active session/i.test(source)) return 'Paused: inference payment session verification failed (HTTP 402). It retries automatically.'
+    return undefined
+  }
+  if (kind === 'plan_limit') return 'Paused: the AI provider hit a spend or rate limit (HTTP 429). It retries automatically once the limit window resets.'
+  if (kind === 'provider') return 'Paused: the inference provider returned an upstream error. It retries automatically.'
+  return undefined
 }
 
 function grown(told: bigint | null | undefined, weight: bigint) {
@@ -106,7 +139,7 @@ export const retry: Work.Retry = { ...Limits.Turns.retry }
 
 export const paying: Work.Retry = { backoffMs: Phase.rereadMs, maxAttempts: Limits.Turns.retry.maxAttempts }
 
-export const guards = { fresh: true, gone: true, known: true, ordered: true, since: true, switch: true }
+export const guards = { autoResume: true, classify: true, fresh: true, gone: true, known: true, ordered: true, since: true, switch: true }
 
 export const sponsorWaitMs = Limits.Turns.sponsorWaitMs
 
@@ -337,7 +370,7 @@ export async function advance(self: Swarm, found: Store.Row) {
   const sessions = Session.kv(self.kv)
   const session = Session.read(sessions)
   if (session.kind === 'Spent' && !session.paused) {
-    await halting(self, found, run, spent())
+    await halting(self, found, run, spent(Session.readyAt(session)))
     const held = Session.read(sessions)
     Session.write(sessions, Session.step(held, { type: 'paused' }), Session.rev(held))
     return null
@@ -678,9 +711,22 @@ async function ending(self: Swarm, row: Store.Row, n: number): Promise<number | 
     const spent = charge ?? BigInt(money.row.spent) - BigInt(found?.spent_before ?? '0')
     const grew = run.balance !== undefined && BigInt(money.row.balance) > BigInt(run.balance)
     const short = !Drive.planned(self) && money.known && money.left < Store.reserveOf(money.row)
+    const callErrors = status === 'completed' ? [] : called(self, run.from)
+    const kind = status === 'completed' ? 'other' : classify(message, callErrors)
+    const underlying =
+      kind === 'billing'
+        ? (callErrors.find((one) => broke(one)) ?? (broke(message) ? message : (unpaidBy?.error ?? null)))
+        : kind === 'plan_limit'
+          ? (callErrors.find((one) => Machine.limited(one)) ?? message)
+          : kind === 'provider'
+            ? (callErrors.find((one) => upstreamError.test(one)) ?? message)
+            : null
+    const storedMessage = underlying && crashed(message) ? underlying : message
     const down = run.ending.provider
     const outage = !short && Provider.decisive(down) ? { gpu: down.gpu, message: down.message, name: down.provider, spent: down.spent, tries: 1 } : undefined
-    const refused = outage !== undefined || (status !== 'completed' && (short || ((broke(message) || unpaidBy !== undefined) && !grew)))
+    const nonCrash = kind === 'billing' || kind === 'plan_limit' || kind === 'provider'
+    const refused = outage !== undefined || (status !== 'completed' && (short || ((nonCrash || broke(message) || unpaidBy !== undefined) && !grew)))
+    const note = !short && !outage ? billingNote(kind, underlying ?? message ?? unpaidBy?.error ?? null) : undefined
     const pushed = commits.length ? ` and pushed ${commits.length} commit${commits.length === 1 ? '' : 's'} to ${repo.state === 'ready' ? repo.name : ''}` : ''
     const lines = commits.map((commit) => `${commit.sha.slice(0, Limits.SharedTree.shortSha)} ${commit.message.split('\n')[0]}`)
     Run.once(store, n, 'turned', () => {
@@ -689,7 +735,7 @@ async function ending(self: Swarm, row: Store.Row, n: number): Promise<number | 
         'UPDATE turns SET ended_at = ?, status = ?, message = ?, spent = ?, commits = ?, feed_to = (SELECT COALESCE(MAX(seq), 0) FROM feed) WHERE n = ?',
         Date.now(),
         status,
-        message === null ? null : redact(message),
+        storedMessage === null ? null : redact(storedMessage),
         String(spent > 0n ? spent : 0n),
         JSON.stringify(commits.map((commit) => commit.sha)),
         n,
@@ -698,6 +744,7 @@ async function ending(self: Swarm, row: Store.Row, n: number): Promise<number | 
       return {
         balance: String(money.row.balance),
         commits: lines,
+        ...(note ? { detail: note } : {}),
         left: String(money.left),
         needs: String(Store.reserveOf(money.row)),
         ...(outage ? { provider: outage } : {}),
@@ -805,9 +852,10 @@ async function ending(self: Swarm, row: Store.Row, n: number): Promise<number | 
 }
 
 export function owed(facts: Run.Facts, now: number): Phase.Pause {
-  const { attempts, balance, left, needs, provider, remaining, short, sponsor } = facts
+  const { attempts, balance, detail, left, needs, provider, remaining, short, sponsor } = facts
   return {
     balance,
+    ...(detail ? { detail } : {}),
     left,
     needs,
     remaining,
@@ -919,9 +967,10 @@ export function unusables(self: Swarm) {
       Limits.Session.failsToRotate,
     )
     .toArray()) {
-    if (row.status === 'completed' || !unusable(row.message)) break
+    const kind = classify(row.message)
+    if (row.status === 'completed' || kind === 'billing' || kind === 'plan_limit' || kind === 'provider' || !unusable(row.message)) break
     count += 1
-    crash = crash || crashed(row.message)
+    crash = crash || kind === 'crash'
   }
   return crash ? count : 0
 }
@@ -945,13 +994,20 @@ export function rotate(self: Swarm, why: string, detail: string | null) {
   return true
 }
 
-export function spent(): Board.Halt {
+export function spent(until?: number): Board.Halt {
+  const retryText =
+    until !== undefined
+      ? ' It retries automatically at ' + new Date(until).toISOString().slice(Limits.SharedDrive.clockFrom, Limits.SharedDrive.clockTo) + ' UTC.'
+      : ' Send a message to the AI or add funds to restart it.'
   return {
+    kind: 'session',
     misses: 0,
     question:
-      "Paused: the agent's session became unusable again (its turns keep failing with restarts or host crashes), and the swarm already started " +
+      "Paused: the agent's session crashed repeatedly and already used all " +
       Limits.Session.rotationsPerDay +
-      ' fresh sessions in the last 24 hours, its daily limit. Send a message to the AI to start it again.',
+      ' fresh sessions in the last 24 hours (its daily limit).' +
+      retryText,
+    ...(until !== undefined ? { until } : {}),
     why: 'stuck',
   }
 }
@@ -1115,6 +1171,24 @@ async function driven(self: Swarm, row: Store.Row, run: Run.At<'paused'>, halt: 
     Drive.resume(self, resumed)
     self.set({ from: run.pause, since: null, state: 'waiting', until: Date.now() }, Run.rev(paused))
     return null
+  }
+  if (halt.why === 'stuck') {
+    const sessions = Session.kv(self.kv)
+    const session = Session.read(sessions)
+    const sessionHalt = halt.kind === 'session' || /fresh sessions in the last|session became unusable/i.test(halt.question)
+    const ready = halt.until ?? (sessionHalt ? Session.readyAt(session) : undefined)
+    const queuedHuman = Drive.items(self, Limits.Drive.shownItems).some((item) => item.source === 'human' && item.state === 'open')
+    const canAutoResume =
+      guards.autoResume &&
+      ((ready !== undefined && now >= ready) || (sessionHalt && session.kind !== 'Spent' && queuedHuman) || (sessionHalt && queuedHuman && ready === undefined))
+    if (canAutoResume) {
+      if (session.kind === 'Spent' && session.paused) Session.write(sessions, Session.step(session, { type: 'resumed' }), Session.rev(session))
+      Drive.resume(self, 'reset')
+      self.set({ from: run.pause, since: null, state: 'waiting', until: now }, Run.rev(run))
+      return null
+    }
+    self.set({ ...run, settled: now }, Run.rev(run))
+    return ready !== undefined && ready > now ? ready : null
   }
   if (halt.why !== 'limited' && halt.why !== 'revoked') {
     self.set({ ...run, settled: now }, Run.rev(run))

@@ -287,8 +287,77 @@ function scenario(name: string, cases: ((random: Rng, fail: Fail) => Promise<num
   }
 }
 
+async function billingNoRotate(random: Rng, fail: Fail) {
+  const err402 = 'Messages HTTP 402: {"error":{"type":"billing_error","message":"AI Gateway requires a positive credit balance for all requests"}}'
+  const gw = gateway(random, () => 0)
+  const baseRoute = gw.route
+  let failBilling = true
+  let seq = 0
+  const wrapped: Route = async (request, url) => {
+    const path = url.pathname
+    if (failBilling && /^\/v1\/agents\/[^/]+\/events$/.test(path) && url.searchParams.get('live') !== '1') {
+      seq += 1
+      return Response.json({
+        events: [{ created_at: Date.now(), event: { event: { payload: { error: err402 }, type: 'model.call.failed' }, source: 'runtime' }, seq }],
+        has_more: false,
+        next_cursor: seq,
+      })
+    }
+    const response = await baseRoute(request, url)
+    if (failBilling && /^\/v1\/agents\/[^/]+\/turns\/[^/]+$/.test(path) && request.method === 'GET') {
+      const turn = path.split('/').pop()!
+      return Response.json({ error: 'the turn restarted 4 times without progress', request_id: turn, spent_usd: 0, status: 'failed' })
+    }
+    return response
+  }
+  const w = harness.world(wrapped)
+  try {
+    await seeded(w)
+    const rings = await spin(random, w, () => w.swarm.run().state === 'paused')
+    if (gw.agents().length !== 1) fail('billing no rotate', 'a 402 billing failure rotated the session to ' + gw.agents().length + ' agents instead of 1')
+    const run = w.swarm.run()
+    if (run.state !== 'paused' || run.pause.why !== 'money') fail('billing no rotate', 'expected money pause on 402, got ' + JSON.stringify(run))
+    failBilling = false
+    w.pass(Limits.Session.dayMs)
+    w.swarm.checked = 0
+    await w.ring()
+    const recovered = await spin(random, w, () => w.sql.exec("SELECT COUNT(*) AS n FROM turns WHERE status = 'completed'").one()?.['n'] === 1)
+    const done = Number(w.sql.exec("SELECT COUNT(*) AS n FROM turns WHERE status = 'completed'").one()?.['n'] ?? 0)
+    if (done < 1) fail('billing no rotate', 'swarm did not auto-resume after 402 cleared in ' + String(recovered) + ' rings')
+    return rings + recovered
+  } finally {
+    w.restore()
+  }
+}
+
+async function autoResume(random: Rng, fail: Fail) {
+  let failing = true
+  const gw = gateway(random, () => (failing ? Number.MAX_SAFE_INTEGER : 0))
+  const w = harness.world(gw.route)
+  try {
+    await seeded(w)
+    const rings = await spin(random, w, () => w.swarm.run().state === 'paused')
+    const run = w.swarm.run()
+    if (run.state !== 'paused' || !/daily limit/.test(Phase.reason(run.pause))) fail('auto resume', 'expected daily limit pause, got ' + JSON.stringify(run))
+    failing = false
+    w.pass(Limits.Session.dayMs + Limits.Turns.settleMs)
+    w.swarm.checked = 0
+    await w.ring()
+    const after = await spin(
+      random,
+      w,
+      () => w.swarm.run().state !== 'paused' && Number(w.sql.exec("SELECT COUNT(*) AS n FROM turns WHERE status = 'completed'").one()?.['n'] ?? 0) >= 1,
+    )
+    const completed = Number(w.sql.exec("SELECT COUNT(*) AS n FROM turns WHERE status = 'completed'").one()?.['n'] ?? 0)
+    if (completed < 1) fail('auto resume', 'a daily-limit paused swarm did not auto-resume after 24h window cleared: ' + JSON.stringify(w.swarm.run()))
+    return rings + after
+  } finally {
+    w.restore()
+  }
+}
+
 export const scenarios: Record<string, (seed: string) => Promise<Outcome>> = {
-  'mf-session.rotate': scenario('mf-session.rotate', [loop, limit, walk]),
+  'mf-session.rotate': scenario('mf-session.rotate', [loop, limit, walk, billingNoRotate, autoResume]),
 }
 
 let pending: (() => () => void) | undefined
@@ -310,4 +379,18 @@ export const canaries: Canary[] = [
   { flip: flag(() => Turns.guards, 'switch'), invariant: 'double charged', name: 'mf-session.switch', scenario: 'mf-session.rotate', seeds: ['1', '2', '3'] },
   { flip: flag(() => Session.guards, 'limit'), invariant: 'daily limit', name: 'mf-session.limit', scenario: 'mf-session.rotate', seeds: ['1', '2', '3'] },
   { flip: flag(() => Session.guards, 'fence'), invariant: 'session write', name: 'mf-session.fence', scenario: 'mf-session.rotate', seeds: ['1', '2', '3'] },
+  {
+    flip: flag(() => Turns.guards, 'classify'),
+    invariant: 'billing no rotate',
+    name: 'mf-session.classify',
+    scenario: 'mf-session.rotate',
+    seeds: ['1', '2', '3'],
+  },
+  {
+    flip: flag(() => Turns.guards, 'autoResume'),
+    invariant: 'auto resume',
+    name: 'mf-session.autoResume',
+    scenario: 'mf-session.rotate',
+    seeds: ['1', '2', '3'],
+  },
 ]

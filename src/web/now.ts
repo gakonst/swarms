@@ -96,12 +96,23 @@ function clean(raw: string) {
     .trim()
 }
 
-function explainStuck(raw: string | null | undefined, waiting: ReturnType<typeof Status.waiting>) {
+function explainStuck(raw: string | null | undefined, waiting: ReturnType<typeof Status.waiting>, queuedCount: number, until?: number) {
   if (waiting === 'tempo') return 'Waiting on Tempo network fee sponsor to resume.'
   if (waiting) return clean(raw || Status.outage(waiting, false))
   if (!raw) return 'Hit a snag and needs direction to continue.'
-  if (/session became unusable|fresh sessions in the last/i.test(raw))
-    return 'Stopped after repeated session crashes (daily restart limit). Send a message to the AI to restart it.'
+  if (/HTTP 402|billing_error|insufficient_funds|positive credit balance|cannot verify the active session|inference payment failed/i.test(raw))
+    return clean(raw)
+  if (/session became unusable|session crashed repeatedly|fresh sessions in the last/i.test(raw)) {
+    if (until !== undefined && until > Date.now())
+      return (
+        'Paused after repeated session crashes (daily restart limit) — retries automatically at ' +
+        clock(until) +
+        (queuedCount > 0 ? '.' : ', or send a message to restart sooner.')
+      )
+    return queuedCount > 0
+      ? 'Paused after repeated session crashes (daily restart limit) — queued messages will restart it automatically.'
+      : 'Paused after repeated session crashes (daily restart limit). Send a message or add funds to restart it.'
+  }
   if (/treasury cannot cover|code storage|503/i.test(raw)) return 'Blocked on a tool error (Code Storage unavailable right now).'
   if (/exceed your account's monthly spend limit|rate limit|429/i.test(raw)) return 'The AI plan running this swarm hit its usage limit.'
   const cleaned = clean(raw)
@@ -303,7 +314,8 @@ export function describe(swarm: Detail, ctx: Context = {}): Now {
 
   if (stood.word === 'Stuck') {
     const held = Status.waiting(swarm)
-    const summaryLine = explainStuck(raw, held)
+    const retryAt = halt?.why === 'stuck' ? halt.until : undefined
+    const summaryLine = explainStuck(raw, held, waiting, retryAt)
     const headline = summaryLine + tail
     const detail = raw && clean(raw) !== summaryLine ? clean(raw) : null
     const rate = !!raw && /exceed your account's monthly spend limit|rate limit|429/i.test(raw)

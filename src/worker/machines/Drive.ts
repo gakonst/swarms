@@ -71,7 +71,15 @@ const halt = z.discriminatedUnion('why', [
   z.object({ plan, why: z.literal('revoked') }).loose(),
   z.object({ why: z.literal('met') }).loose(),
   z.object({ cap: z.number().int(), turns: z.number().int(), why: z.literal('capped') }).loose(),
-  z.object({ misses: z.number().int(), question: z.string(), why: z.literal('stuck') }).loose(),
+  z
+    .object({
+      kind: z.enum(['board', 'session']).optional(),
+      misses: z.number().int(),
+      question: z.string(),
+      until: z.number().optional(),
+      why: z.literal('stuck'),
+    })
+    .loose(),
 ]) satisfies z.ZodType<Halt>
 
 export const haltSchema = halt
@@ -226,7 +234,12 @@ export function met(text: string) {
 }
 
 export function limited(message: string | null) {
-  return !!message && /\bHTTP 429\b|\b429 Too Many Requests\b|rate[_ -]?limit|usage limit|too many requests/i.test(message)
+  return (
+    !!message &&
+    /\bHTTP 429\b|\b429 Too Many Requests\b|rate[_ -]?limit|usage limit|too many requests|(?:monthly )?spend limit|exceed(?:ed)? (?:its|the|your account'?s) (?:monthly )?(?:spend|usage|billing) limit|quota exceeded/i.test(
+      message,
+    )
+  )
 }
 
 export function cause(message: string | null, errors: readonly string[]) {
@@ -297,12 +310,14 @@ export function choose(input: { funded: boolean; harness: Setup.Harness; hosted:
 
 export function due(found: Halt, now: number): number | null {
   if (found.why === 'limited') return found.until > now ? found.until : now
+  if (found.why === 'stuck' && found.until !== undefined) return found.until > now ? found.until : now
   if (found.why === 'revoked') return now + Limits.Drive.revokedReadMs
   return null
 }
 
 export function resumes(found: Halt, input: { funded: boolean; now: number; plans: Plans | undefined }): 'reset' | 'plan' | 'credit' | null {
   if (found.why === 'limited') return input.now >= found.until ? 'reset' : null
+  if (found.why === 'stuck' && found.until !== undefined) return input.now >= found.until ? 'reset' : null
   if (found.why !== 'revoked') return null
   if (input.plans?.known && input.plans.signed.has(found.plan)) return 'plan'
   return input.funded && credited(found.plan) ? 'credit' : null
@@ -310,6 +325,7 @@ export function resumes(found: Halt, input: { funded: boolean; now: number; plan
 
 export function wakes(found: Halt, reason: 'money' | 'note') {
   if (reason === 'note') return found.why === 'stuck' || found.why === 'met'
+  if (found.why === 'stuck' && (found.kind === 'session' || found.until !== undefined)) return true
   return (found.why === 'limited' || found.why === 'revoked') && credited(found.plan)
 }
 

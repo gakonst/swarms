@@ -83,7 +83,22 @@ async function turns(seed: string): Promise<Outcome> {
             'Responses HTTPS request was rejected with HTTP 402: {"error":{"message":"This app\'s credit has $0 left and this request holds $0.002325. Send MACH"}}',
           ),
         )
-        a.ok(!Turns.broke('vercel/openai/gpt-6-luna failed upstream at vercel with HTTP 402'))
+        a.ok(Turns.broke('vercel/openai/gpt-6-luna failed upstream at vercel with HTTP 402'))
+        a.ok(Turns.broke('Messages HTTP 402: billing_error: The gateway cannot verify the active session for this agent call, so nothing pays for it.'))
+        a.equal(
+          Turns.classify('the turn restarted 4 times without progress', [
+            'A model call failed: vercel/anthropic/claude-fable-5.2 failed upstream with HTTP 402: AI Gateway requires a positive credit balance',
+          ]),
+          'billing',
+        )
+        a.equal(
+          Turns.classify('the turn restarted 4 times without progress', [
+            "A model call failed: Messages HTTP 429: This request would exceed your account's monthly spend limit.",
+          ]),
+          'plan_limit',
+        )
+        a.equal(Turns.classify('the turn restarted 4 times without progress', ['A model call failed: HTTP 503 service unavailable']), 'provider')
+        a.equal(Turns.classify('the turn restarted 4 times without progress', []), 'crash')
         a.ok(Turns.broke('Boundless was not paid: fetch failed'))
         a.ok(!Turns.broke(null))
         a.ok(Turns.broke('Messages stream error api_error: Boundless was not paid: No method found for challenges: tempo.session'))

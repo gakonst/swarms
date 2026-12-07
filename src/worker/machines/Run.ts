@@ -14,6 +14,7 @@ export type Facts = {
   attempts?: number | undefined
   balance: string
   commits: string[]
+  detail?: string | undefined
   due?: number | undefined
   finished?: boolean | undefined
   left: string

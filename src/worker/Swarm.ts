@@ -602,7 +602,15 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     this.kv.put('id', swarm)
     this.cue('credit')
     const run = this.run()
-    if (run.state === 'paused' && run.settled !== undefined) this.set({ at: run.at, pause: run.pause, state: 'paused' }, Run.rev(run))
+    if (run.state === 'paused') {
+      const drive = Phase.driven(run.pause)
+      if (drive?.why === 'stuck' && (drive.kind === 'session' || drive.until !== undefined || /fresh sessions in the last/i.test(drive.question))) {
+        Drive.unhalt(this)
+        this.set({ from: run.pause, since: null, state: 'waiting', until: Date.now() }, Run.rev(run))
+      } else if (run.settled !== undefined) {
+        this.set({ at: run.at, pause: run.pause, state: 'paused' }, Run.rev(run))
+      }
+    }
     if (run.state === 'paused' || run.state === 'waiting' || run.state === 'new') await this.ctx.storage.setAlarm(Date.now())
   }
 
@@ -650,7 +658,14 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     if (id && now - (this.kv.get<number>('shelvedAt') ?? 0) > coverMs)
       await this.publish(id).catch((error: unknown) => console.error('Reading the artifacts failed', error))
     const run = this.run()
-    if (run.state === 'paused' ? !Phase.unread(run, now) : run.state === 'new' ? !id : now - (this.kv.get<number>('healed') ?? 0) < healMs) return
+    const stuckRecoverable =
+      run.state === 'paused' &&
+      Phase.driven(run.pause)?.why === 'stuck' &&
+      (Phase.due(run, now) ||
+        (Drive.items(this, Limits.Drive.shownItems).some((item) => item.source === 'human' && item.state === 'open') &&
+          /fresh sessions in the last|session became unusable/i.test(Phase.reason(run.pause))))
+    if (run.state === 'paused' ? !Phase.unread(run, now) && !stuckRecoverable : run.state === 'new' ? !id : now - (this.kv.get<number>('healed') ?? 0) < healMs)
+      return
     const alarm = await this.ctx.storage.getAlarm()
     if (alarm !== null && (run.state !== 'paused' || alarm <= now + Clock.minuteMs)) return
     this.kv.put('healed', now)

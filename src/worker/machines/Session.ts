@@ -61,6 +61,12 @@ export function since(state: State) {
   return state.rotations.at(-1) ?? 0
 }
 
+export function readyAt(state: State): number | undefined {
+  if (state.kind !== 'Spent') return undefined
+  const oldest = state.rotations[0]
+  return oldest === undefined ? undefined : oldest + Limits.Session.dayMs
+}
+
 export function step(state: State, event: Event): State {
   const next = move(state, event)
   Assert.assert(next.rotations.length <= Limits.Session.rotationsPerDay, 'A session keeps only the rotations of its last day.', next)

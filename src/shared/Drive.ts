@@ -6,7 +6,7 @@ export type Halt =
   | { plan: Plan; why: 'revoked' }
   | { why: 'met' }
   | { cap: number; turns: number; why: 'capped' }
-  | { misses: number; question: string; why: 'stuck' }
+  | { kind?: 'board' | 'session' | undefined; misses: number; question: string; until?: number | undefined; why: 'stuck' }
 
 export type Source = 'plan' | 'credit'
 
