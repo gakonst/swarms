@@ -29,7 +29,7 @@
     "@resvg/resvg-wasm": "2.6.2",
     "accounts": "1.19.20261203022404",
     "hono": "^4.13.14",
-    "nanocode-ts": "https://github.com/nanocodexyz/nanocode-ts/releases/download/build-1cd3391/nanocode-ts-1cd3391.tgz",
+    "nanocode-ts": "https://github.com/nanocodexyz/nanocode-ts/releases/download/build-89130f4/nanocode-ts-89130f4.tgz",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "viem": "2.58.8",
