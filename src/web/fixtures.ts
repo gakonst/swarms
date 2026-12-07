@@ -443,7 +443,7 @@ const fixtures: Live[] = [
     gifts: Limits.FixtureGifts.benchCoders,
     code: {
       app: 'swarm-bench-coders',
-      clone: 'https://gateway.tempo-dev.workers.dev/p/0x975937feafc6869a260c176854dda8764a78e122/swarm-bench-coders/git/bench-coders.git',
+      clone: 'https://nanoversion.nanocode.xyz/bench-coders',
       name: 'bench-coders',
       owner: '0x975937feafc6869a260c176854dda8764a78e122',
     },
@@ -535,7 +535,7 @@ const fixtures: Live[] = [
     updates: Limits.FixtureUpdates.mevMap,
     code: {
       app: 'swarm-mev-map',
-      clone: 'https://gateway.tempo-dev.workers.dev/p/0x975937feafc6869a260c176854dda8764a78e122/swarm-mev-map/git/mev-map.git',
+      clone: 'https://nanoversion.nanocode.xyz/mev-map',
       name: 'mev-map',
       owner: '0x975937feafc6869a260c176854dda8764a78e122',
     },

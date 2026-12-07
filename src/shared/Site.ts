@@ -8,6 +8,8 @@ export const essay = 'https://www.paradigm.xyz/writing/swarms'
 
 export const nanoversion = 'https://nanoversion.nanocode.xyz'
 
+export const nanoversionInstall = 'https://nanoversion.nanocode.xyz/install.sh'
+
 export function prefix(asked: { hostname: string }) {
   return asked.hostname === domain ? '' : base
 }

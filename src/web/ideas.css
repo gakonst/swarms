@@ -138,10 +138,28 @@
 .repo-name b { font:24px var(--serif); font-weight:400; letter-spacing:-.02em; overflow-wrap:anywhere; }
 .repo-glyph { font:12px var(--mono); color:var(--muted); }
 .repo-meta { font:12px var(--mono); color:var(--muted); white-space:nowrap; }
-.repo-clone { display:flex; align-items:center; min-width:0; max-width:100%; overflow:hidden; border-radius:12px; background:var(--wash); }
-.repo-clone code { min-width:0; max-width:560px; padding:0 12px; overflow:hidden; font:12px var(--mono); color:var(--fg); white-space:nowrap; text-overflow:ellipsis; }
-.repo-copy { flex:none; min-height:40px; padding:0 16px; border:0; border-left:1px solid var(--bg); background:none; font:12px var(--mono); letter-spacing:.02em; color:var(--fg); cursor:pointer; }
-@media (hover: hover) and (pointer: fine) { .repo-copy:hover { background:var(--glass-hover); } }
+.repo-clone { position:relative; flex:none; }
+.repo-clone-trigger { display:inline-flex; align-items:center; gap:7px; min-height:40px; padding:0 14px; border:0; border-radius:12px; background:var(--high); font:12px var(--mono); letter-spacing:.02em; color:var(--bg); cursor:pointer; white-space:nowrap; transition:background-color .15s var(--ease); }
+@media (hover: hover) and (pointer: fine) { .repo-clone-trigger:hover { background:var(--high-hover); } }
+.repo-clone-trigger:focus-visible { outline:2px solid var(--edge); outline-offset:2px; }
+.repo-clone-caret { display:inline-block; font-size:11px; line-height:1; transition:transform .15s var(--ease); }
+.repo-clone-trigger[aria-expanded='true'] .repo-clone-caret { transform:rotate(180deg); }
+.repo-clone-menu { position:absolute; top:calc(100% + 8px); right:0; z-index:30; display:grid; gap:12px; width:min(540px, calc(100vw - var(--margin) * 2)); padding:14px; border:1px solid var(--line); border-radius:14px; background:var(--bg); box-shadow:0 12px 32px rgba(0,0,0,.12); transform-origin:top right; animation:clone-in .15s var(--ease); }
+@keyframes clone-in { from { opacity:0; transform:translateY(-4px); } to { opacity:1; transform:none; } }
+.repo-clone-tabs { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px; padding:3px; border-radius:10px; background:var(--wash); }
+.repo-clone-tab { min-height:32px; padding:0 12px; border:0; border-radius:8px; background:none; font:12px var(--mono); letter-spacing:.02em; color:var(--muted); cursor:pointer; transition:background-color .15s var(--ease), color .15s var(--ease); }
+.repo-clone-tab.is-active { background:var(--bg); color:var(--fg); box-shadow:0 1px 2px rgba(0,0,0,.06); }
+@media (hover: hover) and (pointer: fine) { .repo-clone-tab:hover { color:var(--fg); } }
+.repo-clone-tab:focus-visible { outline:2px solid var(--edge); outline-offset:1px; }
+.repo-clone-body { display:grid; gap:12px; min-width:0; }
+.repo-clone-row { display:grid; gap:6px; min-width:0; }
+.repo-clone-label { font:14px/1.3 var(--serif); color:var(--fg); }
+.repo-clone-cmd { display:flex; align-items:stretch; min-width:0; overflow:hidden; border:1px solid var(--line); border-radius:10px; background:var(--wash); }
+.repo-clone-cmd code { flex:1; min-width:0; padding:10px 12px; overflow-x:auto; scrollbar-width:none; font:12px/1.45 var(--mono); color:var(--fg); white-space:nowrap; user-select:all; }
+.repo-clone-cmd code::-webkit-scrollbar { display:none; }
+.repo-copy { flex:none; min-width:68px; min-height:38px; padding:0 12px; border:0; border-left:1px solid var(--line); background:var(--bg); font:12px var(--mono); letter-spacing:.02em; color:var(--fg); cursor:pointer; transition:background-color .15s var(--ease), color .15s var(--ease); }
+.repo-copy[data-copied] { background:var(--green-wash); color:var(--green-ink); }
+@media (hover: hover) and (pointer: fine) { .repo-copy:hover { background:var(--wash); } .repo-copy[data-copied]:hover { background:var(--green-wash); } }
 .repo-files,.repo-readme { overflow:hidden; border-block:1px solid var(--line); }
 .repo-ghost { height:300px; background:var(--surface); }
 .repo-latest { display:flex; align-items:center; gap:12px; padding:12px 0; border-bottom:1px solid var(--line); font:12px var(--mono); color:var(--muted); white-space:nowrap; }
@@ -160,7 +178,7 @@
 .repo-empty { padding:48px 16px; font-size:17px; color:var(--soft); text-align:center; }
 .repo-title-link { color:inherit; text-decoration:none; }
 @media (hover: hover) and (pointer: fine) { .repo-title-link:hover { text-decoration:underline; text-underline-offset:4px; } }
-.repo-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-width:0; max-width:100%; }
+.repo-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-width:0; max-width:100%; margin-left:auto; }
 .repo-ext { display:inline-flex; align-items:center; min-height:40px; padding:0 14px; border-radius:12px; background:var(--wash); font:12px var(--mono); color:var(--fg); text-decoration:none; white-space:nowrap; }
 @media (hover: hover) and (pointer: fine) { .repo-ext:hover { background:var(--glass-hover); } }
 .repo-bar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px 16px; }
@@ -396,8 +414,9 @@ html[data-viewing] body { overflow:hidden; }
 .runs small { font:12px var(--mono); letter-spacing:.02em; color:var(--muted); white-space:nowrap; }
 
 @media (max-width:899px) {
-  .repo-clone { width:100%; }
-  .repo-clone code { flex:1; max-width:none; }
+  .repo-actions { position:relative; width:100%; margin-left:0; }
+  .repo-clone { position:static; }
+  .repo-clone-menu { left:0; right:0; width:100%; transform-origin:top center; }
   .repo-readme > .markdown { padding:16px; }
   .result-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px 16px; }
   .news-fold > .markdown { margin-left:0; }
@@ -408,7 +427,7 @@ html[data-viewing] body { overflow:hidden; }
   .box { gap:10px; padding:16px; }
   .news li { grid-template-columns:minmax(0,1fr); gap:2px; }
 }
-@media (prefers-reduced-motion:reduce) { .card,.live-dot,.pill i,.made button,.lend-wait i { animation:none; transition:none; } }
+@media (prefers-reduced-motion:reduce) { .card,.live-dot,.pill i,.made button,.lend-wait i,.repo-clone-menu,.repo-clone-caret { animation:none; transition:none; } }
 
 .traces { display:flex; flex-direction:column; flex:1; gap:10px; min-width:0; min-height:0; }
 .traces-head { flex:none; display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; min-width:0; }

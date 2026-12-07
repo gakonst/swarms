@@ -1,7 +1,7 @@
 import { File } from '@pierre/diffs/react'
 import type { FileTreeOptions, FileTreeSsrPayload } from '@pierre/trees'
 import { FileTree, useFileTree } from '@pierre/trees/react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { Code as Repo, Snapshot, Unavailable } from '../shared/Api.ts'
 import * as Limits from '../shared/Limits.ts'
 import * as Site from '../shared/Site.ts'
@@ -41,12 +41,37 @@ function local(swarm: string) {
   return '/api/swarms/' + encodeURIComponent(swarm) + '/git'
 }
 
-function isNanoversion(repo: Repo) {
+export type CloneMode = 'nanoversion' | 'git'
+
+export type CloneCommands = {
+  defaultMode: CloneMode
+  git: string
+  install: string
+  nanoversion: boolean
+  nv: string
+  web: string
+}
+
+export function isNanoversion(repo: Pick<Repo, 'backend' | 'clone' | 'url'>) {
+  if (repo.backend === 'git') return false
   return repo.backend === 'nanoversion' || repo.clone.startsWith(Site.nanoversion) || !!repo.url
 }
 
-function repoBase(repo: Repo) {
-  return (repo.url || (isNanoversion(repo) ? repo.clone : Site.nanoversion + '/' + encodeURIComponent(repo.name))).replace(/\/+$/, '')
+export function repoBase(repo: Pick<Repo, 'backend' | 'clone' | 'name' | 'url'>) {
+  return (repo.url || (isNanoversion(repo) ? repo.clone : Site.nanoversion + '/' + encodeURIComponent(repo.name))).replace(/\/+$/, '').replace(/\.git$/, '')
+}
+
+export function cloneCommands(repo: Pick<Repo, 'backend' | 'clone' | 'name' | 'url'>): CloneCommands {
+  const nanoversion = isNanoversion(repo)
+  const web = repoBase(repo)
+  return {
+    defaultMode: nanoversion ? 'nanoversion' : 'git',
+    git: nanoversion ? 'git clone ' + web + '.git' : 'git clone ' + repo.clone,
+    install: 'curl -fsSL ' + Site.nanoversionInstall + ' | sh',
+    nanoversion,
+    nv: 'nv clone ' + web + ' ' + repo.name,
+    web,
+  }
 }
 
 function encodePath(path: string) {
@@ -82,21 +107,131 @@ function readme(paths: readonly string[]) {
   return top.find((path) => /^readme\.md$/i.test(path)) ?? top.find((path) => /^readme(\.[a-z]+)?$/i.test(path))
 }
 
-function Copy(props: { text: string }) {
+function Copy(props: { label?: string; text: string }) {
   const [done, setDone] = useState(false)
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+
+  useEffect(() => () => clearTimeout(timer.current), [])
+
   return (
     <button
+      aria-label={props.label ? (done ? 'Copied ' + props.label : 'Copy ' + props.label) : undefined}
       className="repo-copy"
+      data-copied={done || undefined}
       onClick={() =>
-        void navigator.clipboard?.writeText(props.text).then(() => {
-          setDone(true)
-          setTimeout(() => setDone(false), Limits.Client.copiedMs)
-        })
+        void navigator.clipboard
+          ?.writeText(props.text)
+          .then(() => {
+            setDone(true)
+            clearTimeout(timer.current)
+            timer.current = setTimeout(() => setDone(false), Limits.Client.copiedMs)
+          })
+          .catch(() => undefined)
       }
       type="button"
     >
       {done ? 'Copied' : 'Copy'}
     </button>
+  )
+}
+
+function CloneCommand(props: { command: string; label: string }) {
+  return (
+    <div className="repo-clone-row">
+      <span className="repo-clone-label">{props.label}</span>
+      <div className="repo-clone-cmd">
+        <code title={props.command}>{props.command}</code>
+        <Copy key={props.command} label={props.label} text={props.command} />
+      </div>
+    </div>
+  )
+}
+
+function CloneMenu(props: { commands: CloneCommands }) {
+  const commands = props.commands
+  const [open, setOpen] = useState(false)
+  const [mode, setMode] = useState<CloneMode>(commands.defaultMode)
+  const wrap = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const menuId = useId()
+
+  useEffect(() => {
+    setOpen(false)
+    setMode(commands.defaultMode)
+  }, [commands.defaultMode, commands.git, commands.nv])
+
+  useEffect(() => {
+    if (!open) return
+    const away = (event: PointerEvent) => {
+      if (!wrap.current?.contains(event.target as Node)) setOpen(false)
+    }
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      setOpen(false)
+      trigger.current?.focus()
+    }
+    addEventListener('pointerdown', away)
+    addEventListener('keydown', escape)
+    return () => {
+      removeEventListener('pointerdown', away)
+      removeEventListener('keydown', escape)
+    }
+  }, [open])
+
+  return (
+    <div className="repo-clone" ref={wrap}>
+      <button
+        aria-controls={menuId}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        className="repo-clone-trigger"
+        onClick={() => setOpen((was) => !was)}
+        ref={trigger}
+        type="button"
+      >
+        <span>Clone</span>
+        <span aria-hidden="true" className="repo-clone-caret">
+          ▾
+        </span>
+      </button>
+      {open && (
+        <div aria-label="Clone repository" className="repo-clone-menu" id={menuId} role="dialog">
+          {commands.nanoversion && (
+            <div aria-label="Clone tool" className="repo-clone-tabs" role="tablist">
+              <button
+                aria-selected={mode === 'nanoversion'}
+                className={mode === 'nanoversion' ? 'repo-clone-tab is-active' : 'repo-clone-tab'}
+                onClick={() => setMode('nanoversion')}
+                role="tab"
+                type="button"
+              >
+                nanoversion
+              </button>
+              <button
+                aria-selected={mode === 'git'}
+                className={mode === 'git' ? 'repo-clone-tab is-active' : 'repo-clone-tab'}
+                onClick={() => setMode('git')}
+                role="tab"
+                type="button"
+              >
+                git
+              </button>
+            </div>
+          )}
+          <div className="repo-clone-body" role="tabpanel">
+            {mode === 'nanoversion' && commands.nanoversion ? (
+              <>
+                <CloneCommand command={commands.nv} label="Clone repository" />
+                <CloneCommand command={commands.install} label="Install nanoversion" />
+              </>
+            ) : (
+              <CloneCommand command={commands.git} label="Clone with git (read-only)" />
+            )}
+          </div>
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -305,9 +440,9 @@ export function Code(props: { repo: Repo | null; swarm: string }) {
       </div>
     )
 
-  const nv = isNanoversion(repo)
-  const webRoot = repoBase(repo)
-  const command = nv ? 'nv clone ' + webRoot + ' ' + repo.name : 'git clone ' + repo.clone + ' ' + repo.name
+  const commands = cloneCommands(repo)
+  const nv = commands.nanoversion
+  const webRoot = commands.web
   const branchList = branches.length ? branches : [{ name: 'main', sha: head?.sha ?? '' }]
   const crumbs = open ? open.split('/') : []
 
@@ -348,10 +483,7 @@ export function Code(props: { repo: Repo | null; swarm: string }) {
               nanoversion ↗
             </a>
           )}
-          <div className="repo-clone">
-            <code title={command}>{command}</code>
-            <Copy text={command} />
-          </div>
+          <CloneMenu commands={commands} />
         </div>
       </header>
 
