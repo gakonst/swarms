@@ -26,7 +26,11 @@
       "migrations_dir": "migrations"
     }
   ],
-  "services": [{ "binding": "NANOVERSION", "service": "nanoversion-edge" }, { "binding": "SITE", "service": "swarms-site" }],
+  "services": [
+    { "binding": "NANOVERSION", "service": "nanoversion-edge" },
+    { "binding": "SELF", "service": "swarms" },
+    { "binding": "SITE", "service": "swarms-site" }
+  ],
   "durable_objects": {
     "bindings": [
       { "name": "SWARMS", "class_name": "Swarm" },

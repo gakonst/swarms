@@ -1187,6 +1187,8 @@ export const Http = {
   switching: 101,
   ok: 200,
   created: 201,
+  accepted: 202,
+  noContent: 204,
   moved: 301,
   notModified: 304,
   invalid: 400,

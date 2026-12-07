@@ -55,7 +55,13 @@ async function mppFetch(env: Cloudflare.Env, swarm: string, url: string, init: R
     methods: [tempo({ account: acc })],
     polyfill: false,
   })
-  return client.fetch(url, init)
+  try {
+    return await client.fetch(url, init)
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    const isPayment = /challenge|payment|402|insufficient|balance|funds|method found/i.test(message)
+    return new Response(message, { status: isPayment ? Limits.Http.paymentRequired : Limits.Http.upstream })
+  }
 }
 
 async function fetchModels(env: Cloudflare.Env): Promise<Setup.Price[] | undefined> {
@@ -452,10 +458,190 @@ function streamChatToAnthropic(upstream: ReadableStream<Uint8Array>, model: stri
   return upstream.pipeThrough(transform)
 }
 
-function swarmOfAccount(account: string | undefined) {
+export const guards = { codexStream: true, egressPayer: true, warmEndpoint: true }
+
+function streamChatToResponses(upstream: ReadableStream<Uint8Array>, model: string) {
+  const encoder = new TextEncoder()
+  const decoder = new TextDecoder()
+  const respId = 'resp_' + crypto.randomUUID().replace(/-/g, '').slice(0, Limits.Boundless.idSlice)
+  const msgId = 'msg_' + crypto.randomUUID().replace(/-/g, '').slice(0, Limits.Boundless.idSlice)
+  let buffer = ''
+  let started = false
+  let textOpened = false
+  let textOutputIndex = -1
+  let nextOutputIndex = 0
+  let textBuf = ''
+  let inputTokens = 0
+  let outputTokens = 0
+  const toolCalls = new Map<number, { args: string; callId: string; id: string; name: string; outputIndex: number }>()
+
+  const emit = (controller: TransformStreamDefaultController<Uint8Array>, event: string, data: unknown) => {
+    controller.enqueue(encoder.encode('event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n'))
+  }
+
+  const ensureStart = (controller: TransformStreamDefaultController<Uint8Array>) => {
+    if (started) return
+    started = true
+    emit(controller, 'response.created', {
+      response: { id: respId, model, object: 'response', output: [], status: 'in_progress' },
+      type: 'response.created',
+    })
+  }
+
+  const transform = new TransformStream<Uint8Array, Uint8Array>({
+    flush(controller) {
+      ensureStart(controller)
+      const output: Record<string, unknown>[] = []
+      if (textOpened) {
+        emit(controller, 'response.output_text.done', {
+          content_index: 0,
+          item_id: msgId,
+          output_index: textOutputIndex,
+          text: textBuf,
+          type: 'response.output_text.done',
+        })
+        emit(controller, 'response.content_part.done', {
+          content_index: 0,
+          item_id: msgId,
+          output_index: textOutputIndex,
+          part: { text: textBuf, type: 'output_text' },
+          type: 'response.content_part.done',
+        })
+        const msgItem = {
+          content: [{ text: textBuf, type: 'output_text' }],
+          id: msgId,
+          role: 'assistant',
+          status: 'completed',
+          type: 'message',
+        }
+        emit(controller, 'response.output_item.done', { item: msgItem, output_index: textOutputIndex, type: 'response.output_item.done' })
+        output.push(msgItem)
+      }
+      for (const entry of toolCalls.values()) {
+        emit(controller, 'response.function_call_arguments.done', {
+          arguments: entry.args,
+          item_id: entry.id,
+          output_index: entry.outputIndex,
+          type: 'response.function_call_arguments.done',
+        })
+        const fcItem = {
+          arguments: entry.args,
+          call_id: entry.callId,
+          id: entry.id,
+          name: entry.name,
+          status: 'completed',
+          type: 'function_call',
+        }
+        emit(controller, 'response.output_item.done', { item: fcItem, output_index: entry.outputIndex, type: 'response.output_item.done' })
+        output.push(fcItem)
+      }
+      emit(controller, 'response.completed', {
+        response: {
+          id: respId,
+          model,
+          object: 'response',
+          output,
+          status: 'completed',
+          usage: { input_tokens: inputTokens, output_tokens: outputTokens, total_tokens: inputTokens + outputTokens },
+        },
+        type: 'response.completed',
+      })
+    },
+    transform(chunk, controller) {
+      buffer += decoder.decode(chunk, { stream: true })
+      const lines = buffer.split('\n')
+      buffer = lines.pop() ?? ''
+      for (const rawLine of lines) {
+        const line = rawLine.trim()
+        if (!line.startsWith('data:')) continue
+        const payload = line.slice('data:'.length).trim()
+        if (!payload || payload === '[DONE]') continue
+        let parsed: Record<string, unknown>
+        try {
+          parsed = JSON.parse(payload) as Record<string, unknown>
+        } catch {
+          continue
+        }
+        const usage = parsed['usage'] as Record<string, unknown> | undefined
+        if (usage) {
+          inputTokens = Number(usage['prompt_tokens'] ?? inputTokens)
+          outputTokens = Number(usage['completion_tokens'] ?? outputTokens)
+        }
+        const choices = Array.isArray(parsed['choices']) ? (parsed['choices'] as Record<string, unknown>[]) : []
+        const choice = choices[0]
+        if (!choice) continue
+        const delta = choice['delta'] as Record<string, unknown> | undefined
+        if (!delta) continue
+        ensureStart(controller)
+        if (typeof delta['content'] === 'string' && delta['content'].length > 0) {
+          if (!textOpened) {
+            textOpened = true
+            textOutputIndex = nextOutputIndex++
+            emit(controller, 'response.output_item.added', {
+              item: { content: [], id: msgId, role: 'assistant', status: 'in_progress', type: 'message' },
+              output_index: textOutputIndex,
+              type: 'response.output_item.added',
+            })
+            emit(controller, 'response.content_part.added', {
+              content_index: 0,
+              item_id: msgId,
+              output_index: textOutputIndex,
+              part: { text: '', type: 'output_text' },
+              type: 'response.content_part.added',
+            })
+          }
+          textBuf += delta['content']
+          emit(controller, 'response.output_text.delta', {
+            content_index: 0,
+            delta: delta['content'],
+            item_id: msgId,
+            output_index: textOutputIndex,
+            type: 'response.output_text.delta',
+          })
+        }
+        if (Array.isArray(delta['tool_calls'])) {
+          for (const rawTc of delta['tool_calls'] as Record<string, unknown>[]) {
+            const slot = Number(rawTc['index'] ?? 0)
+            const fn = rawTc['function'] as Record<string, unknown> | undefined
+            let entry = toolCalls.get(slot)
+            if (!entry) {
+              const callId = String(rawTc['id'] ?? 'call_' + crypto.randomUUID().replace(/-/g, '').slice(0, Limits.Boundless.idSlice))
+              const fcId = 'fc_' + crypto.randomUUID().replace(/-/g, '').slice(0, Limits.Boundless.idSlice)
+              const name = String(fn?.['name'] ?? '')
+              entry = { args: '', callId, id: fcId, name, outputIndex: nextOutputIndex++ }
+              toolCalls.set(slot, entry)
+              emit(controller, 'response.output_item.added', {
+                item: { arguments: '', call_id: callId, id: fcId, name, status: 'in_progress', type: 'function_call' },
+                output_index: entry.outputIndex,
+                type: 'response.output_item.added',
+              })
+            }
+            if (typeof fn?.['arguments'] === 'string' && fn['arguments'].length > 0) {
+              entry.args += fn['arguments']
+              emit(controller, 'response.function_call_arguments.delta', {
+                delta: fn['arguments'],
+                item_id: entry.id,
+                output_index: entry.outputIndex,
+                type: 'response.function_call_arguments.delta',
+              })
+            }
+          }
+        }
+      }
+    },
+  })
+  return upstream.pipeThrough(transform)
+}
+
+export function swarmOfAccount(account: string | undefined) {
   if (!account) return undefined
-  const match = /^swarm-([a-z0-9]+)$/.exec(account)
-  return match?.[1]
+  const trimmed = account.trim()
+  if (!trimmed) return undefined
+  if (trimmed.startsWith('swarm-')) {
+    const stripped = trimmed.slice('swarm-'.length)
+    return stripped || undefined
+  }
+  return trimmed
 }
 
 export function egress(env: Cloudflare.Env) {
@@ -463,6 +649,7 @@ export function egress(env: Cloudflare.Env) {
     async fetch(request: Request): Promise<Response> {
       const url = new URL(request.url)
       if (url.pathname === '/metrics') return Response.json({ ok: true, provider: 'boundless' })
+      if (guards.warmEndpoint && url.pathname === '/warm' && request.method === 'POST') return new Response(null, { status: Limits.Http.noContent })
       if (url.pathname !== '/model') return new Response('Not found', { status: Limits.Http.missing })
       let dispatch: { authority?: { account_id?: string }; model?: string; provider?: string } = {}
       try {
@@ -472,10 +659,18 @@ export function egress(env: Cloudflare.Env) {
       }
       const swarm = swarmOfAccount(dispatch.authority?.account_id)
       const provider = dispatch.provider ?? 'claude'
+      if (guards.egressPayer && !swarm) {
+        const errorBody =
+          provider === 'codex'
+            ? { error: { message: 'missing swarm authority', type: 'authentication_error' } }
+            : { error: { message: 'missing swarm authority', type: 'authentication_error' }, type: 'error' }
+        return Response.json(errorBody, { status: Limits.Http.unauthorized })
+      }
+      const payer = guards.egressPayer && swarm ? swarm : 'operator'
       const rawBody = (await request.json()) as Record<string, unknown>
       const requestedModel = String(rawBody['model'] ?? dispatch.model ?? Setup.fable)
       const chatPayload = provider === 'codex' ? responsesToChat(rawBody) : anthropicToChat(rawBody)
-      const upstream = await mppFetch(env, swarm ?? 'operator', baseUrl(env) + '/chat/completions', {
+      const upstream = await mppFetch(env, payer, baseUrl(env) + '/chat/completions', {
         body: JSON.stringify(chatPayload),
         headers: { 'content-type': 'application/json' },
         method: 'POST',
@@ -483,20 +678,29 @@ export function egress(env: Cloudflare.Env) {
       })
       if (!upstream.ok) {
         const text = await upstream.text().catch(() => '')
-        return new Response(
-          JSON.stringify({
-            error: {
-              message: 'Boundless HTTP ' + upstream.status + ': ' + text.slice(0, Limits.Provider.messageMost),
-              type: upstream.status === Limits.Http.paymentRequired ? 'billing_error' : 'api_error',
-            },
-            type: 'error',
-          }),
-          { headers: { 'content-type': 'application/json' }, status: upstream.status },
-        )
+        const retryAfter = upstream.headers.get('retry-after')
+        const errorType = upstream.status === Limits.Http.paymentRequired ? 'billing_error' : 'api_error'
+        const message = 'Boundless HTTP ' + upstream.status + ': ' + text.slice(0, Limits.Provider.messageMost)
+        const errorBody = provider === 'codex' ? { error: { message, type: errorType } } : { error: { message, type: errorType }, type: 'error' }
+        return new Response(JSON.stringify(errorBody), {
+          headers: { 'content-type': 'application/json', ...(retryAfter ? { 'retry-after': retryAfter } : {}) },
+          status: upstream.status,
+        })
       }
-      if (chatPayload.stream && upstream.body && provider !== 'codex') {
-        const body = streamChatToAnthropic(upstream.body, requestedModel, () => undefined)
-        return new Response(body, { headers: { 'cache-control': 'no-store', 'content-type': 'text/event-stream; charset=utf-8' }, status: Limits.Http.ok })
+      const isEventStream = (upstream.headers.get('content-type') ?? '').includes('text/event-stream')
+      if (chatPayload.stream && upstream.body) {
+        if (provider !== 'codex') {
+          const body = streamChatToAnthropic(upstream.body, requestedModel, () => undefined)
+          return new Response(body, { headers: { 'cache-control': 'no-store', 'content-type': 'text/event-stream; charset=utf-8' }, status: Limits.Http.ok })
+        }
+        if (guards.codexStream) {
+          if (isEventStream) {
+            const body = streamChatToResponses(upstream.body, requestedModel)
+            return new Response(body, { headers: { 'cache-control': 'no-store', 'content-type': 'text/event-stream; charset=utf-8' }, status: Limits.Http.ok })
+          }
+          const data = (await upstream.json()) as Record<string, unknown>
+          return Response.json(chatToResponses(data, requestedModel))
+        }
       }
       const data = (await upstream.json()) as Record<string, unknown>
       const translated = provider === 'codex' ? chatToResponses(data, requestedModel) : chatToAnthropic(data, requestedModel)

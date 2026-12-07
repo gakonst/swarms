@@ -16,9 +16,12 @@ export class Channels extends DurableObject<Cloudflare.Env> {
   }
 
   del(key: string): void {
+    if (!guards.deleteClears) return
     this.ctx.storage.sql.exec('DELETE FROM mpp_store WHERE key = ?', key)
   }
 }
+
+export const guards = { deleteClears: true }
 
 export type StoreHandle = {
   delete(key: string): Promise<void>
@@ -32,6 +35,7 @@ export function store(env: Cloudflare.Env, scope = 'swarms'): StoreHandle {
     const local = new Map<string, string>()
     return {
       async delete(key) {
+        if (!guards.deleteClears) return
         local.delete(key)
       },
       async get<value = unknown>(key: string) {
@@ -39,6 +43,10 @@ export function store(env: Cloudflare.Env, scope = 'swarms'): StoreHandle {
         return raw === undefined ? null : (JSON.parse(raw) as value)
       },
       async put(key, value) {
+        if (value === undefined) {
+          if (guards.deleteClears) local.delete(key)
+          return
+        }
         local.set(key, JSON.stringify(value))
       },
     }
@@ -53,6 +61,10 @@ export function store(env: Cloudflare.Env, scope = 'swarms'): StoreHandle {
       return raw === null ? null : (JSON.parse(raw) as value)
     },
     async put(key, value) {
+      if (value === undefined) {
+        await stub.del(key)
+        return
+      }
       await stub.put(key, JSON.stringify(value))
     },
   }

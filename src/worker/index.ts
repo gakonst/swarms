@@ -1,3 +1,4 @@
+import * as NanocodeApp from './NanocodeApp.ts'
 import * as Posters from './Posters.ts'
 import * as Site from '../shared/Site.ts'
 import * as Signin from './Signin.ts'
@@ -9,9 +10,13 @@ export { AgentSession, HandRelay, PlanVault } from './NanocodeApp.ts'
 export { Swarm } from './Swarm.ts'
 export { Vault } from './Vault.ts'
 
+export const guards = { routeSessions: true }
+
 export default {
-  fetch(request: Request, env: Cloudflare.Env) {
+  fetch(request: Request, env: Cloudflare.Env, ctx?: ExecutionContext) {
     const url = new URL(request.url)
+    if (guards.routeSessions && (url.pathname.startsWith('/sessions/') || url.pathname === '/plans' || url.pathname.startsWith('/plans/')))
+      return NanocodeApp.runtime.fetch(request, env as never, ctx)
     const { path } = Site.place(url)
     if ((request.method === 'GET' || request.method === 'HEAD') && path.startsWith('/og/') && !Site.www(url)) {
       url.pathname = path

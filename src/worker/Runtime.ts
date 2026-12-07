@@ -74,11 +74,33 @@ type RuntimeEnv = Cloudflare.Env & {
   SESSIONS: DurableObjectNamespace
 }
 
-export const guards = { direct: true, probe: true }
+export const guards = { direct: true, executionContext: true, probe: true, promptRequestId: true, warmNoContent: true, warmSchema: true }
+
+async function executionContext(): Promise<ExecutionContext | undefined> {
+  if (!guards.executionContext) return undefined
+  const workers = await import('cloudflare:workers').catch(() => undefined)
+  const schedule = workers?.waitUntil
+  return {
+    passThroughOnException() {},
+    props: {},
+    waitUntil(promise: Promise<unknown>) {
+      if (schedule) {
+        try {
+          schedule(promise)
+          return
+        } catch {
+          void promise.catch(() => undefined)
+          return
+        }
+      }
+      void promise.catch(() => undefined)
+    },
+  } as unknown as ExecutionContext
+}
 
 async function nanocodeFetch(request: Request, env: Cloudflare.Env) {
-  const { runtime } = await import('./NanocodeApp.ts')
-  return runtime.fetch(request, env as never)
+  const [{ runtime }, ctx] = await Promise.all([import('./NanocodeApp.ts'), executionContext()])
+  return runtime.fetch(request, env as never, ctx)
 }
 
 export function app(swarm: string) {
@@ -121,7 +143,14 @@ async function detail(response: Response) {
 
 async function readResult<value>(response: Response): Promise<Wallet.Result<value>> {
   if (!response.ok) return { detail: await detail(response), ok: false, status: response.status }
-  return { ok: true, value: (await response.json()) as value }
+  if (guards.warmNoContent && response.status === Limits.Http.noContent) return { ok: true, value: {} as value }
+  const text = await response.text()
+  if (guards.warmNoContent && !text.trim()) return { ok: true, value: {} as value }
+  try {
+    return { ok: true, value: JSON.parse(text) as value }
+  } catch {
+    return { detail: 'Runtime returned invalid JSON.', ok: false, status: Limits.Http.upstream }
+  }
 }
 
 async function safe<value>(run: () => Promise<Response>): Promise<Wallet.Result<value>> {
@@ -342,28 +371,39 @@ export async function agent(
     )
   }
   const id = 'agt_' + crypto.randomUUID().replace(/-/g, '')
-  const warmed = await dispatch(env, swarm, '/sessions/' + encodeURIComponent(id) + '/warm', {
-    body: JSON.stringify({
-      ...(input.setup
-        ? { harness: input.setup.harness, model: input.setup.model, ...(input.setup.subagents ? { subagents: input.setup.subagents } : {}) }
-        : {}),
-      instructions: input.instructions,
-      name: input.name,
+  const warmBody = guards.warmSchema
+    ? {
+        ...(input.setup ? { model: input.setup.model, provider: input.setup.harness } : {}),
+        ...(input.instructions ? { project_instructions: input.instructions } : {}),
+        subagents: true,
+      }
+    : {
+        ...(input.setup
+          ? { harness: input.setup.harness, model: input.setup.model, ...(input.setup.subagents ? { subagents: input.setup.subagents } : {}) }
+          : {}),
+        instructions: input.instructions,
+        name: input.name,
+      }
+  const warmed = await readResult<unknown>(
+    await dispatch(env, swarm, '/sessions/' + encodeURIComponent(id) + '/warm', {
+      body: JSON.stringify(warmBody),
+      headers: { 'content-type': 'application/json' },
+      method: 'POST',
     }),
-    headers: { 'content-type': 'application/json' },
-    method: 'POST',
-  })
-  if (!warmed.ok) return { detail: await detail(warmed), ok: false, status: warmed.status }
+  )
+  if (!warmed.ok) return warmed
   return { ok: true, value: { id } }
 }
 
 export async function instruct(env: Cloudflare.Env, swarm: string, agentId: string, instructions: string): Promise<Wallet.Result<unknown>> {
-  const path = mocked(env) ? '/v1/agents/' + agentId : '/sessions/' + encodeURIComponent(agentId) + '/warm'
+  const isMocked = Boolean(mocked(env))
+  const path = isMocked ? '/v1/agents/' + agentId : '/sessions/' + encodeURIComponent(agentId) + '/warm'
+  const body = isMocked || !guards.warmSchema ? { instructions } : { project_instructions: instructions }
   return readResult(
     await dispatch(env, swarm, path, {
-      body: JSON.stringify({ instructions }),
+      body: JSON.stringify(body),
       headers: { 'content-type': 'application/json' },
-      method: mocked(env) ? 'PATCH' : 'POST',
+      method: isMocked ? 'PATCH' : 'POST',
     }),
   )
 }
@@ -383,12 +423,35 @@ export async function prompt(
   env: Cloudflare.Env,
   swarm: string,
   agentId: string,
-  input: { credentials?: string; id?: string; prompt: string; steer: boolean },
+  input: {
+    credentials?: string
+    id?: string
+    model?: string
+    project_instructions?: string
+    prompt: string
+    provider?: Setup.Harness
+    steer: boolean
+    subagents?: boolean
+  },
 ): Promise<Wallet.Result<{ request_id: string; status: string }>> {
-  const path = mocked(env) ? '/v1/agents/' + agentId + '/turns' : '/sessions/' + encodeURIComponent(agentId) + '/turns'
+  const isMocked = Boolean(mocked(env))
+  const path = isMocked ? '/v1/agents/' + agentId + '/turns' : '/sessions/' + encodeURIComponent(agentId) + '/turns'
+  const requestId = input.id?.trim() || crypto.randomUUID()
+  const body =
+    isMocked || !guards.promptRequestId
+      ? input
+      : {
+          ...(input.model ? { model: input.model } : {}),
+          ...(input.project_instructions ? { project_instructions: input.project_instructions } : {}),
+          ...(input.provider ? { provider: input.provider } : {}),
+          ...(input.subagents === undefined ? {} : { subagents: input.subagents }),
+          prompt: input.prompt,
+          request_id: requestId,
+          steer: input.steer,
+        }
   return readResult(
     await dispatch(env, swarm, path, {
-      body: JSON.stringify(input),
+      body: JSON.stringify(body),
       headers: { 'content-type': 'application/json', ...(input.credentials ? { 'x-plan-subject': input.credentials } : {}) },
       method: 'POST',
     }),
@@ -424,8 +487,12 @@ async function planCall(env: Cloudflare.Env, rider: string, path: string, init: 
 }
 
 export async function ai(env: Cloudflare.Env, rider: string): Promise<Wallet.Result<OwnAi>> {
-  const answered = await readResult<unknown>(await planCall(env, rider, credentials(rider)))
-  return answered.ok ? Key.ownAi(answered.value) : answered
+  const isMocked = Boolean(mocked(env))
+  const path = isMocked ? credentials(rider) : '/plans'
+  const answered = await readResult<unknown>(await planCall(env, rider, path))
+  if (!answered.ok) return answered
+  const wrapped = isMocked ? answered.value : { keys: [], plans: answered.value, subject: subject(rider) }
+  return Key.ownAi(wrapped)
 }
 
 export async function attach(env: Cloudflare.Env, rider: string, provider: 'anthropic' | 'openai', key: string) {
@@ -443,8 +510,9 @@ export async function unattach(env: Cloudflare.Env, rider: string, provider: 'an
 }
 
 export async function signIn(env: Cloudflare.Env, rider: string, plan: Plan): Promise<Wallet.Result<SignIn>> {
+  const path = mocked(env) ? credentials(rider) + '/plans/' + plan : '/plans/' + encodeURIComponent(plan) + '/sign-in'
   const answered = await readResult<unknown>(
-    await planCall(env, rider, credentials(rider) + '/plans/' + plan, {
+    await planCall(env, rider, path, {
       body: JSON.stringify({}),
       headers: { 'content-type': 'application/json' },
       method: 'POST',
@@ -454,8 +522,9 @@ export async function signIn(env: Cloudflare.Env, rider: string, plan: Plan): Pr
 }
 
 export async function signedIn(env: Cloudflare.Env, rider: string, plan: Plan, code: string) {
+  const path = mocked(env) ? credentials(rider) + '/plans/' + plan + '/complete' : '/plans/' + encodeURIComponent(plan) + '/complete'
   return readResult<{ state: string }>(
-    await planCall(env, rider, credentials(rider) + '/plans/' + plan + '/complete', {
+    await planCall(env, rider, path, {
       body: JSON.stringify({ code }),
       headers: { 'content-type': 'application/json' },
       method: 'POST',
@@ -464,7 +533,11 @@ export async function signedIn(env: Cloudflare.Env, rider: string, plan: Plan, c
 }
 
 export async function signOut(env: Cloudflare.Env, rider: string, plan: Plan) {
-  return readResult<{ deleted: boolean }>(await planCall(env, rider, credentials(rider) + '/plans/' + plan, { method: 'DELETE' }))
+  const isMocked = Boolean(mocked(env))
+  const path = isMocked ? credentials(rider) + '/plans/' + plan : '/plans/' + encodeURIComponent(plan)
+  const answered = await readResult<{ deleted?: boolean; ok?: boolean }>(await planCall(env, rider, path, { method: 'DELETE' }))
+  if (!answered.ok) return answered
+  return { ok: true as const, value: { deleted: answered.value.deleted ?? true } }
 }
 
 export async function side(env: Cloudflare.Env, swarm: string, agentId: string, question: string) {
@@ -600,9 +673,10 @@ export async function events(env: Cloudflare.Env, swarm: string, agentId: string
 
 export async function event(env: Cloudflare.Env, swarm: string, agentId: string, seq: number, limit = 1) {
   const after = Math.max(0, seq - 1)
+  const clamped = Math.max(1, Math.min(Limits.Machines.eventSpan, limit))
   const path = mocked(env)
-    ? '/v1/agents/' + agentId + '/events?after=' + after + '&limit=' + limit
-    : '/sessions/' + encodeURIComponent(agentId) + '/events?after=' + after + '&limit=' + limit
+    ? '/v1/agents/' + agentId + '/events?after=' + after + '&limit=' + clamped
+    : '/sessions/' + encodeURIComponent(agentId) + '/events?after=' + after + '&limit=' + clamped
   return readResult<Page>(await dispatch(env, swarm, path))
 }
 

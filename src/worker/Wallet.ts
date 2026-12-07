@@ -52,14 +52,17 @@ function toHex(bytes: Uint8Array): `0x${string}` {
   return ('0x' + [...bytes].map((byte) => byte.toString(Limits.Wallet.hexRadix).padStart(2, '0')).join('')) as `0x${string}`
 }
 
+export const guards = { swarmIsolation: true }
+
 export async function deriveKey(seed: string, scope: string): Promise<`0x${string}`> {
+  const isolated = guards.swarmIsolation ? scope : 'shared'
   const encoder = new TextEncoder()
   const hmacKey = await crypto.subtle.importKey('raw', encoder.encode(seed), { hash: 'SHA-256', name: 'HMAC' }, false, ['sign'])
-  const first = new Uint8Array(await crypto.subtle.sign('HMAC', hmacKey, encoder.encode('swarms:wallet:v1:' + scope)))
+  const first = new Uint8Array(await crypto.subtle.sign('HMAC', hmacKey, encoder.encode('swarms:wallet:v1:' + isolated)))
   const hex = toHex(first)
   const scalar = BigInt(hex)
   if (scalar > 0n && scalar < secp256k1Order) return hex
-  const second = new Uint8Array(await crypto.subtle.sign('HMAC', hmacKey, encoder.encode('swarms:wallet:v1:' + scope + ':1')))
+  const second = new Uint8Array(await crypto.subtle.sign('HMAC', hmacKey, encoder.encode('swarms:wallet:v1:' + isolated + ':1')))
   return toHex(second)
 }
 
