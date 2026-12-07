@@ -891,7 +891,7 @@ export const Turns = {
 
 export const Session = {
   failsToRotate: 2,
-  rotationsPerDay: 3,
+  rotationsPerDay: 12,
   dayMs: 24 * 60 * 60_000,
   handoffItems: 12,
   handoffCommits: 10,
@@ -918,7 +918,7 @@ export const Drive = {
   stuckAfter: 4,
   attemptsMost: 2,
   limitFirstMs: 5 * 60_000,
-  limitMostMs: 5 * 60 * 60_000,
+  limitMostMs: 30 * 60_000,
   resetSecondsBelow: 100_000_000_000,
   planReadMs: 5 * 60_000,
   revokedReadMs: 10 * 60_000,

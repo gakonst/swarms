@@ -214,6 +214,7 @@ export async function joined(self: Swarm, row: Store.Row, connected: Runtime.Lis
     connected.map((hand) => ({ connected: true, name: hand.name })),
   )
   self.changed('hands', 'members')
+  if (fresh.length) await self.wake('note')
 }
 
 export async function cap(self: Swarm, row: Store.Row, amount: bigint, known: Runtime.Listed[] | undefined) {

@@ -229,8 +229,8 @@ export const canaries: Canary[] = [
     flip: mutant(
       'now.money',
       'src/web/now.ts',
-      "(left <= 0 ? 'Out of money for machines and tools.'",
-      "(raw ? raw : left <= 0 ? 'Out of money for machines and tools.'",
+      "(left <= 0 ? 'No spendable funds in the swarm wallet.'",
+      "(raw ? raw : left <= 0 ? 'No spendable funds in the swarm wallet.'",
     ),
     invariant: named.money,
     name: 'now.money',

@@ -59,6 +59,7 @@ import * as Pool from './Pool.ts'
 import * as Turns from './Turns.ts'
 import * as Work from './Work.ts'
 import * as Run from './machines/Run.ts'
+import * as Session from './machines/Session.ts'
 import * as Leader from './machines/Lead.ts'
 import * as Host from './Host.ts'
 import * as Feed from './Feed.ts'
@@ -589,10 +590,23 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
   }
 
   async wake(reason: Phase.Reason) {
+    if (reason === 'note') {
+      Pool.unrest(this.kv)
+      this.kv.put('failure', null)
+      const sessions = Session.kv(this.kv)
+      const session = Session.read(sessions)
+      if (session.kind === 'Spent' && session.paused) Session.write(sessions, Session.step(session, { type: 'resumed' }), Session.rev(session))
+    }
     const run = this.run()
     if (run.state === 'paused') {
-      if (!Phase.wakes(run.pause, reason)) return
-      this.set({ from: run.pause, since: null, state: 'waiting', until: Date.now() }, Run.rev(run))
+      const drive = Phase.driven(run.pause)
+      if (reason === 'note' && drive && (drive.why === 'limited' || drive.why === 'stuck')) {
+        Drive.unhalt(this)
+        this.set({ from: run.pause, since: null, state: 'waiting', until: Date.now() }, Run.rev(run))
+      } else {
+        if (!Phase.wakes(run.pause, reason)) return
+        this.set({ from: run.pause, since: null, state: 'waiting', until: Date.now() }, Run.rev(run))
+      }
     }
     if (run.state === 'paused' || run.state === 'waiting' || run.state === 'new') await this.ctx.storage.setAlarm(Date.now())
   }

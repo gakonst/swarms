@@ -53,7 +53,9 @@ const costly = (needed: string) => `Paused: its next step needs about ${needed} 
 
 export function settled(text: string) {
   const said = spoken(text)
-  return said === null || /^(Out of money|Needs more money:|Capped by approvals:|Paused:|Stopped after|Resting|Not started|Open again)/.test(said)
+  return (
+    said === null || /^(Out of money|Needs more money:|Capped by approvals:|No spendable funds|Paused:|Stopped after|Resting|Not started|Open again)/.test(said)
+  )
 }
 
 export function spoken(text: string): string | null {

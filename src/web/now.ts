@@ -216,8 +216,9 @@ export function describe(swarm: Detail, ctx: Context = {}): Now {
   }
 
   if (stood.word === 'Needs money') {
-    const left = Math.max(0, Number(swarm.remaining))
-    const headline = (left <= 0 ? 'Out of money for machines and tools.' : 'Needs more money for its next step (' + usd(swarm.remaining) + ' left).') + tail
+    const spendable = swarm.pool !== undefined ? swarm.pool : swarm.remaining
+    const left = Math.max(0, Number(spendable))
+    const headline = (left <= 0 ? 'No spendable funds in the swarm wallet.' : 'Needs more money for its next step (' + usd(spendable) + ' spendable).') + tail
     const detail = raw && Status.starved(raw) && clean(raw) !== headline ? clean(raw) : null
     return {
       badge: 'Needs money',

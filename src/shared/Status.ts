@@ -76,7 +76,9 @@ export function short(money: Short) {
   if (money.needs === undefined || has <= 0n) return reasons.broke
   const needs = usd(BigInt(money.needs))
   if (has < BigInt(money.needs)) return `Needs more money: it has ${usd(has)} left, and its next step can cost up to ${needs}. Ride it to keep it going.`
-  return `Capped by approvals: it still has ${usd(has)}, but its riders' approvals let it spend only ${usd(left > 0n ? left : 0n)} now, and its next step can cost up to ${needs}. A rider raising their approval or a new ride wakes it.`
+  if (left <= 0n)
+    return `No spendable funds in the swarm wallet (${usd(has)} recorded, $0.00 on-chain). Fund the wallet, lend a plan, or connect an agent to keep going.`
+  return `Needs more money: it has ${usd(left)} spendable, and its next step can cost up to ${needs}. Fund the wallet, lend a plan, or connect an agent to keep going.`
 }
 
 export const guards = { live: true }
@@ -84,11 +86,11 @@ export const guards = { live: true }
 export function restated(reason: string | null, live: { needs: bigint; remaining: bigint }) {
   if (reason !== reasons.broke || !guards.live || live.remaining <= 0n) return reason
   if (live.remaining < live.needs) return short({ left: String(live.remaining), needs: String(live.needs), remaining: String(live.remaining) })
-  return `Capped by approvals: it still has ${usd(live.remaining)}, but its riders' approvals let it spend less than its next step can cost, up to ${usd(live.needs)}. A rider raising their approval or a new ride wakes it.`
+  return `No spendable funds in the swarm wallet (${usd(live.remaining)} recorded, $0.00 on-chain). Fund the wallet, lend a plan, or connect an agent to keep going.`
 }
 
 export function starved(reason: string | null | undefined) {
-  return !!reason && (reason === reasons.broke || /^(Needs more money|Capped by approvals): /.test(reason))
+  return !!reason && (reason === reasons.broke || /^(Needs more money|Capped by approvals): |^No spendable funds in the swarm wallet/.test(reason))
 }
 
 export function starving(swarm: Pick<Stood, 'cause' | 'reason'>) {

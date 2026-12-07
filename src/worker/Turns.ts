@@ -384,7 +384,8 @@ export async function advance(self: Swarm, found: Store.Row) {
   const choice = await choose(self, money.row, money.left)
   const planned = 'source' in choice && choice.source === 'plan'
   if ('halt' in choice) return halting(self, money.row, run, choice.halt)
-  if (run.state !== 'starting' && !planned && money.left < Store.reserveOf(money.row)) {
+  const connected = (money.listed ?? self.kv.get<{ connected?: boolean }[]>('hands') ?? []).some((hand) => hand.connected)
+  if (run.state !== 'starting' && !planned && !connected && money.left < Store.reserveOf(money.row)) {
     if (!money.known)
       return stumble(
         self,
@@ -711,7 +712,8 @@ async function ending(self: Swarm, row: Store.Row, n: number): Promise<number | 
     ])
     const spent = charge ?? BigInt(money.row.spent) - BigInt(found?.spent_before ?? '0')
     const grew = run.balance !== undefined && BigInt(money.row.balance) > BigInt(run.balance)
-    const short = !Drive.planned(self) && money.known && money.left < Store.reserveOf(money.row)
+    const hasHand = (money.listed ?? self.kv.get<{ connected?: boolean }[]>('hands') ?? []).some((hand) => hand.connected)
+    const short = !Drive.planned(self) && !hasHand && money.known && money.left < Store.reserveOf(money.row)
     const callErrors = status === 'completed' ? [] : called(self, run.from)
     const kind = status === 'completed' ? 'other' : classify(message, callErrors)
     const underlying =

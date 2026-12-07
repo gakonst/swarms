@@ -68,6 +68,10 @@ export function rest(kv: Kv, rider: string, until: number) {
   kv.put('pool:rest:' + lower(rider), until)
 }
 
+export function unrest(kv: Kv) {
+  for (const one of lenders(kv)) kv.delete('pool:rest:' + lower(one.rider))
+}
+
 export function resting(kv: Kv, rider: string, now: number) {
   const until = kv.get<number>('pool:rest:' + lower(rider))
   return until !== undefined && until > now ? until : null

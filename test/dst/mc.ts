@@ -139,15 +139,19 @@ function shortSpec(pause: Extract<Phase.Pause, { why: 'money' }>) {
       dollarsSpec(BigInt(pause.needs)) +
       '. Ride it to keep it going.'
     )
-  const left = BigInt(pause.left) > 0n ? BigInt(pause.left) : 0n
+  const left = BigInt(pause.left)
+  if (left <= 0n)
+    return (
+      'No spendable funds in the swarm wallet (' +
+      dollarsSpec(has) +
+      ' recorded, $0.00 on-chain). Fund the wallet, lend a plan, or connect an agent to keep going.'
+    )
   return (
-    'Capped by approvals: it still has ' +
-    dollarsSpec(has) +
-    ", but its riders' approvals let it spend only " +
+    'Needs more money: it has ' +
     dollarsSpec(left) +
-    ' now, and its next step can cost up to ' +
+    ' spendable, and its next step can cost up to ' +
     dollarsSpec(BigInt(pause.needs)) +
-    '. A rider raising their approval or a new ride wakes it.'
+    '. Fund the wallet, lend a plan, or connect an agent to keep going.'
   )
 }
 
@@ -254,11 +258,9 @@ async function phase(seed: string): Promise<Outcome> {
           ? before
           : has < live
             ? shortSpec({ left: String(has), needs: String(live), remaining: String(has), wake: null, why: 'money' })
-            : 'Capped by approvals: it still has ' +
+            : 'No spendable funds in the swarm wallet (' +
               dollarsSpec(has) +
-              ", but its riders' approvals let it spend less than its next step can cost, up to " +
-              dollarsSpec(live) +
-              '. A rider raising their approval or a new ride wakes it.'
+              ' recorded, $0.00 on-chain). Fund the wallet, lend a plan, or connect an agent to keep going.'
       if (told !== expected) fail('older pause', canon(older) + ' with ' + has + ' left of ' + live + ' said ' + JSON.stringify(told))
       if (has > 0n && Standing.starved(before) && told === sentences.broke) fail('older pause', canon(older) + ' still said out of money with ' + has + ' left')
     }
