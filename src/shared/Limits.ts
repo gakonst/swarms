@@ -460,6 +460,7 @@ export const Shelf = {
 } as const
 
 export const Wallet = {
+  feeReserveMicro: 10_000n,
   rpcTimeoutMs: 10_000,
   microDigits: 6,
   microScale: 1_000_000n,

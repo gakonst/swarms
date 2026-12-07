@@ -19,6 +19,13 @@ export class Channels extends DurableObject<Cloudflare.Env> {
     if (!guards.deleteClears) return
     this.ctx.storage.sql.exec('DELETE FROM mpp_store WHERE key = ?', key)
   }
+
+  list(): string[] {
+    return this.ctx.storage.sql
+      .exec<{ value: string }>('SELECT value FROM mpp_store')
+      .toArray()
+      .map((row) => row.value)
+  }
 }
 
 export const guards = { deleteClears: true }

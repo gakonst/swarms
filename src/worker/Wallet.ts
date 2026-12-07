@@ -124,12 +124,86 @@ async function recordedDeposits(env: Cloudflare.Env, swarm: string): Promise<big
   return sum
 }
 
+type ChannelRecord = { cumulativeAmount?: string; deposit?: string; opened?: boolean }
+
+function parseMicro(raw: string | undefined) {
+  if (!raw) return 0n
+  try {
+    const value = BigInt(raw)
+    return value > 0n ? value : 0n
+  } catch {
+    return 0n
+  }
+}
+
+export async function channelSummary(env: Cloudflare.Env, scope: string): Promise<{ deposit: bigint; headroom: bigint }> {
+  const ns = (
+    env as unknown as {
+      CHANNELS?: {
+        get(id: unknown): { list?: () => Promise<string[]> }
+        idFromName(name: string): unknown
+      }
+    }
+  ).CHANNELS
+  if (!ns) return { deposit: 0n, headroom: 0n }
+  const stub = ns.get(ns.idFromName(scope))
+  if (typeof stub.list !== 'function') return { deposit: 0n, headroom: 0n }
+  const rawEntries = await Promise.resolve(stub.list()).catch(() => [] as string[])
+  let deposit = 0n
+  let headroom = 0n
+  for (const raw of rawEntries) {
+    try {
+      const parsed = JSON.parse(raw) as ChannelRecord
+      if (parsed.opened === false) continue
+      const dep = parseMicro(parsed.deposit)
+      const cum = parseMicro(parsed.cumulativeAmount)
+      deposit += dep
+      if (dep > cum) headroom += dep - cum
+    } catch {
+      continue
+    }
+  }
+  return { deposit, headroom }
+}
+
+export async function tokenBalance(env: Cloudflare.Env, walletAddress: `0x${string}`, token: `0x${string}`): Promise<Result<bigint>> {
+  const rpcUrl = (env as unknown as { TEMPO_RPC?: string }).TEMPO_RPC ?? 'https://rpc.tempo.xyz'
+  const callData = balanceOfSelector + walletAddress.slice(2).toLowerCase().padStart(Limits.Wallet.padTopic, '0')
+  try {
+    const response = await fetch(rpcUrl, {
+      body: JSON.stringify({ id: 1, jsonrpc: '2.0', method: 'eth_call', params: [{ data: callData, to: token }, 'latest'] }),
+      headers: { 'content-type': 'application/json' },
+      method: 'POST',
+      signal: AbortSignal.timeout(Limits.Wallet.rpcTimeoutMs),
+    })
+    if (!response.ok) return { detail: 'Tempo RPC returned HTTP ' + response.status, ok: false, status: Limits.Http.upstream }
+    const parsed = (await response.json()) as { result?: string }
+    const hex = parsed.result
+    return { ok: true, value: hex && hex.startsWith('0x') && hex.length > 2 ? BigInt(hex) : 0n }
+  } catch (error) {
+    return { detail: error instanceof Error ? error.message : String(error), ok: false, status: Limits.Http.upstream }
+  }
+}
+
+export async function maxDepositFor(env: Cloudflare.Env, scope: string, walletAddress: `0x${string}`, token: `0x${string}`): Promise<string | undefined> {
+  const [live, channel] = await Promise.all([tokenBalance(env, walletAddress, token), channelSummary(env, scope)])
+  if (!live.ok) return undefined
+  const spendable = live.value > Limits.Wallet.feeReserveMicro ? live.value - Limits.Wallet.feeReserveMicro : 0n
+  const cap = channel.deposit + spendable
+  return cap > 0n ? toDollars(String(cap)) : undefined
+}
+
 export async function credit(env: Cloudflare.Env, swarm: string): Promise<Result<Standing>> {
   const walletAddress = await address(env, swarm)
   if (!walletAddress) return { detail: 'Swarms wallet seed is not configured.', ok: false, status: Limits.Http.unavailable }
-  const [live, recorded] = await Promise.all([onChainBalance(env, walletAddress), recordedDeposits(env, swarm)])
+  const [live, recorded, boundless, e2b] = await Promise.all([
+    onChainBalance(env, walletAddress),
+    recordedDeposits(env, swarm),
+    channelSummary(env, swarm + ':boundless'),
+    channelSummary(env, swarm + ':e2b'),
+  ])
   if (!live.ok) return live
-  const left = live.value
+  const left = live.value + boundless.headroom + e2b.headroom
   const deposited = recorded > left ? recorded : left
   const spent = deposited > left ? deposited - left : 0n
   return { ok: true, value: { deposited: toDollars(String(deposited)), left: toDollars(String(left)), spent: toDollars(String(spent)) } }

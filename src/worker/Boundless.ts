@@ -1,5 +1,6 @@
 import { createJsonChannelStore, Mppx, tempo } from 'mppx/client'
 
+import * as Chain from './Chain.ts'
 import * as Clock from './Clock.ts'
 import * as Edge from './Edge.ts'
 import * as Limits from '../shared/Limits.ts'
@@ -89,9 +90,11 @@ function channelKv(env: Cloudflare.Env, scope: string) {
 async function mppFetch(env: Cloudflare.Env, swarm: string, url: string, init: RequestInit) {
   const acc = await Wallet.account(env, swarm)
   if (!acc) return fetch(url, init)
-  const channelStore = createJsonChannelStore(channelKv(env, swarm + ':boundless'))
+  const scope = swarm + ':boundless'
+  const maxDeposit = await Wallet.maxDepositFor(env, scope, acc.address, Chain.tokens.usdce.address)
+  const channelStore = createJsonChannelStore(channelKv(env, scope))
   const client = Mppx.create({
-    methods: [tempo({ account: acc, channelStore })],
+    methods: [tempo({ account: acc, channelStore, currencies: [Chain.tokens.usdce.address], ...(maxDeposit ? { maxDeposit } : {}) })],
     polyfill: false,
   })
   try {
