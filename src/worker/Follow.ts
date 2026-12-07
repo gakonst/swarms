@@ -114,7 +114,6 @@ export async function follow(self: Swarm, row: Store.Row, run: Turning) {
     }
   }
 
-  if (!ended) await reroute(self, row, agent, run)
   const short = ended ? undefined : starved(self)
   if (short) {
     await Gateway.cancel(self.env, row.id, agent.id, run.turn).catch(() => undefined)
@@ -387,35 +386,15 @@ export function refused(self: Swarm, type: string | undefined, payload: Record<s
   else if (type !== undefined && progress.has(type) && self.kv.get('unpaid') !== undefined) self.kv.delete('unpaid')
 }
 
-function asking(who: string | null) {
-  return who === null ? 'asked' : 'asked:' + who
-}
-
-export function provided(self: Swarm, who: string | null, type: string | undefined, payload: Record<string, unknown>) {
-  if (type !== 'tool.call' && type !== 'tool.result') return
+export function provided(self: Swarm, _who: string | null, type: string | undefined, payload: Record<string, unknown>) {
+  if (type !== 'tool.result') return
   const name = tool(payload)
   if (!Provider.machine(name)) return
-  if (type === 'tool.call') {
-    if (name === 'compute_create') self.kv.put(asking(who), Provider.asked(payload['arguments']))
-    return
-  }
   const failed = payload['status'] !== 'completed'
-  const request = name === 'compute_create' ? self.kv.get<Provider.Asked>(asking(who)) : undefined
-  const seen = Provider.found(name, output(payload['result']), failed, request)
+  const seen = Provider.found(name, output(payload['result']), failed)
   const held = self.kv.get<Provider.Seen>('provider')
   if (seen) self.kv.put('provider', Provider.next(held, name, seen))
   else if (!failed && held !== undefined) self.kv.delete('provider')
-}
-
-export async function reroute(self: Swarm, row: Store.Row, agent: Lead, run: Turning) {
-  const held = self.kv.get<Provider.Seen>('provider')
-  if (!held || !Provider.avoidable(held)) return
-  const key = run.turn + ':' + held.message
-  if (self.kv.get<string>('rerouted') === key) return
-  const told = await Gateway.prompt(self.env, row.id, agent.id, { prompt: Provider.reroute(held), steer: true })
-  if (!told.ok) return
-  self.kv.put('rerouted', key)
-  self.log('status', 'Modal refused a machine, so the swarm told the agent to use E2B and keeps working.', held.message)
 }
 
 export function starved(self: Swarm) {

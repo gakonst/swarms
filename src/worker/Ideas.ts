@@ -4,7 +4,7 @@ import * as Limits from '../shared/Limits.ts'
 
 const bounds = Limits.Ideas
 
-export const model = 'vercel/anthropic/claude-haiku-5.5'
+export const model = 'boundless/anthropic/claude-haiku-5.5'
 
 const shape = z.object({
   ideas: z

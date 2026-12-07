@@ -581,8 +581,8 @@ const schemas = {
     updatedAt: time,
     waiting: nullable({
       description:
-        "Who the swarm is waiting on when it is not money: tempo while Tempo cannot pay the network fee for its AI calls (it has money and tries again by itself); e2b or browserbase while that provider of the gateway refuses machines, modal while Modal refuses a GPU the work needs, gateway while the gateway itself keeps failing to take the agent's next message (why is provider). null otherwise.",
-      enum: ['tempo', 'modal', 'e2b', 'browserbase', 'gateway'],
+        "Who the swarm is waiting on when it is not money: tempo while Tempo cannot pay the network fee for its AI calls (it has money and tries again by itself); e2b or browserbase while that provider refuses machines, gateway while the agent's next message keeps failing to go through (why is provider). null otherwise.",
+      enum: ['tempo', 'e2b', 'browserbase', 'gateway'],
       type: 'string',
     }),
   }),

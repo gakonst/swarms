@@ -1,6 +1,63 @@
 import * as Answer from '../shared/Answer.ts'
 import * as Shelf from '../shared/Artifact.ts'
-import type { Account, Artifact, Branch, Branches, Code, Chatter, Config, Contributed, Contribution, Currency, Detail, Entry, Failure, Form, Hall, Heard, Kind, Lent, OwnAi, Plan, Live as LiveEvent, Lobby, Me, Member, NodeRun, NodeSteer, NodeUpdates, NodeView, Note, Part, PoolView, Posted, Profile, ProgressView, ProofsView, Proposed, Pulse, Reacted, Reaction, Replied, Replies, Room, Roster, Said, Shouted, Status, Steering, Suggested, Suggestion, Summary, Thought, Token, TreeView, Update, Way, Why } from '../shared/Api.ts'
+import type {
+  Account,
+  Artifact,
+  Branch,
+  Branches,
+  Code,
+  Chatter,
+  Config,
+  Contributed,
+  Contribution,
+  Currency,
+  Detail,
+  Entry,
+  Failure,
+  Form,
+  Hall,
+  Heard,
+  Kind,
+  Lent,
+  OwnAi,
+  Plan,
+  Live as LiveEvent,
+  Lobby,
+  Me,
+  Member,
+  NodeRun,
+  NodeSteer,
+  NodeUpdates,
+  NodeView,
+  Note,
+  Part,
+  PoolView,
+  Posted,
+  Profile,
+  ProgressView,
+  ProofsView,
+  Proposed,
+  Pulse,
+  Reacted,
+  Reaction,
+  Replied,
+  Replies,
+  Room,
+  Roster,
+  Said,
+  Shouted,
+  Status,
+  Steering,
+  Suggested,
+  Suggestion,
+  Summary,
+  Thought,
+  Token,
+  TreeView,
+  Update,
+  Way,
+  Why,
+} from '../shared/Api.ts'
 import * as Ask from '../shared/Ask.ts'
 import * as Drive from '../shared/Drive.ts'
 import { decimal, units } from '../shared/Memo.ts'
@@ -29,33 +86,42 @@ type BoardSpec = {
   turns?: number
 }
 
-type Live = { boardSpec?: BoardSpec; lent?: `0x${string}`[]; poolSpec?: PoolView } & Omit<Detail, 'about' | 'answer' | 'lenderPool' | 'reason' | 'updates' | 'why' | 'working'> & { updates: Update[]; chat: Said[]; cursor: number; flicker: readonly string[]; next: number; resting: boolean; owner: `0x${string}`; script: readonly Line[]; since: number | null; steered: Set<string>; steers: Backing[] }
+type Live = { boardSpec?: BoardSpec; lent?: `0x${string}`[]; poolSpec?: PoolView } & Omit<
+  Detail,
+  'about' | 'answer' | 'lenderPool' | 'reason' | 'updates' | 'why' | 'working'
+> & {
+    updates: Update[]
+    chat: Said[]
+    cursor: number
+    flicker: readonly string[]
+    next: number
+    resting: boolean
+    owner: `0x${string}`
+    script: readonly Line[]
+    since: number | null
+    steered: Set<string>
+    steers: Backing[]
+  }
 
 const minute = Limits.Clock.minuteMs
 
 export const treeId = 'p-vs-np'
 
-const treeAbout = 'This swarm asks whether every problem whose answer is quick to check is also quick to solve. If it is, much of cryptography breaks and huge search problems become easy; if not, that hardness is real and can be relied on. AI agents split the question into small mathematical steps, and Lean, a proof checker, decides which steps are actually proven, so no one has to take an agent at its word.'
+const treeAbout =
+  'This swarm asks whether every problem whose answer is quick to check is also quick to solve. If it is, much of cryptography breaks and huge search problems become easy; if not, that hardness is real and can be relied on. AI agents split the question into small mathematical steps, and Lean, a proof checker, decides which steps are actually proven, so no one has to take an agent at its word.'
 
 const models: Setup.Price[] = [
-  { ...Limits.FixtureModels.kimiK27Code, id: '@cf/moonshotai/kimi-k2.7-code' },
-  { ...Limits.FixtureModels.glm53, id: '@cf/zai-org/glm-5.3' },
-  { ...Limits.FixtureModels.glm53Flash, id: '@cf/zai-org/glm-5.3-flash' },
-  { ...Limits.FixtureModels.deepseekV41Flash1017, id: '@cf/deepseek-ai/deepseek-v4.1-flash-1017' },
-  { ...Limits.FixtureModels.claudeFable51, id: 'vercel/anthropic/claude-fable-5.1' },
-  { ...Limits.FixtureModels.claudeFable52, id: 'vercel/anthropic/claude-fable-5.2' },
-  { ...Limits.FixtureModels.claudeHaiku55, id: 'vercel/anthropic/claude-haiku-5.5' },
-  { ...Limits.FixtureModels.claudeOpus55, id: 'vercel/anthropic/claude-opus-5.5' },
-  { ...Limits.FixtureModels.claudeSonnet55, id: 'vercel/anthropic/claude-sonnet-5.5' },
-  { ...Limits.FixtureModels.gemini38Flash, id: 'vercel/google/gemini-3.8-flash' },
-  { ...Limits.FixtureModels.gemini4Argon, id: 'vercel/google/gemini-4-argon' },
-  { ...Limits.FixtureModels.kimiK3, id: 'vercel/moonshotai/kimi-k3' },
-  { ...Limits.FixtureModels.kimiK31Pro, id: 'vercel/moonshotai/kimi-k3.1-pro' },
-  { ...Limits.FixtureModels.gpt6Astra, id: 'vercel/openai/gpt-6-astra' },
-  { ...Limits.FixtureModels.gpt6Luna, id: 'vercel/openai/gpt-6-luna' },
-  { ...Limits.FixtureModels.gpt61Sol, id: 'vercel/openai/gpt-6.1-sol' },
-  { ...Limits.FixtureModels.gpt61Terra, id: 'vercel/openai/gpt-6.1-terra' },
-  { ...Limits.FixtureModels.grok47, id: 'vercel/spacexai/grok-4.7' },
+  { ...Limits.FixtureModels.glm53Flash, id: 'boundless/z-ai/glm-5.3-flash' },
+  { ...Limits.FixtureModels.deepseekV41Flash1017, id: 'boundless/deepseek/deepseek-v4.1-flash-1017' },
+  { ...Limits.FixtureModels.claudeFable52, id: 'boundless/anthropic/claude-fable-5.2' },
+  { ...Limits.FixtureModels.claudeHaiku55, id: 'boundless/anthropic/claude-haiku-5.5' },
+  { ...Limits.FixtureModels.claudeOpus55, id: 'boundless/anthropic/claude-opus-5.5' },
+  { ...Limits.FixtureModels.claudeSonnet55, id: 'boundless/anthropic/claude-sonnet-5.5' },
+  { ...Limits.FixtureModels.kimiK31Pro, id: 'boundless/moonshotai/kimi-k3.1-pro' },
+  { ...Limits.FixtureModels.gpt6Astra, id: 'boundless/openai/gpt-6.2-astra' },
+  { ...Limits.FixtureModels.gpt6Luna, id: 'boundless/openai/gpt-6-luna' },
+  { ...Limits.FixtureModels.gpt61Sol, id: 'boundless/openai/gpt-6.2-sol' },
+  { ...Limits.FixtureModels.gpt61Terra, id: 'boundless/openai/gpt-6.1-terra' },
 ]
 
 function setup(choice: Setup.Choice) {
@@ -92,8 +158,12 @@ export const balances: Record<Currency, bigint> = staged
   ? { ...personaBalances[persona] }
   : scene.has('broke')
     ? { mach: 0n, ousd: 0n, pathusd: 0n, usdce: 0n }
-    : { mach: Limits.FixtureMoney.machBalance, ousd: Limits.FixtureMoney.ousdBalance, pathusd: Limits.FixtureMoney.pathusdBalance, usdce: Limits.FixtureMoney.usdceBalance }
-
+    : {
+        mach: Limits.FixtureMoney.machBalance,
+        ousd: Limits.FixtureMoney.ousdBalance,
+        pathusd: Limits.FixtureMoney.pathusdBalance,
+        usdce: Limits.FixtureMoney.usdceBalance,
+      }
 
 const people = [
   gakonst,
@@ -166,7 +236,14 @@ function build(input: {
     who: who ?? null,
   }))
   return settle({
-    archivedAt: input.archived !== undefined ? (input.archived ? at(Limits.FixtureSwarms.archivedMinutes) : null) : input.id === treeId || scene.has('open') ? null : at(Limits.FixtureSwarms.archivedMinutes),
+    archivedAt:
+      input.archived !== undefined
+        ? input.archived
+          ? at(Limits.FixtureSwarms.archivedMinutes)
+          : null
+        : input.id === treeId || scene.has('open')
+          ? null
+          : at(Limits.FixtureSwarms.archivedMinutes),
     ...(input.boardSpec ? { boardSpec: input.boardSpec } : {}),
     form: input.id === treeId ? 'tree' : 'agent',
     balance: '0',
@@ -194,7 +271,13 @@ function build(input: {
     resting: input.resting ?? false,
     remaining: '0',
     owner: input.owner ?? visitor,
-    setup: input.setup === undefined ? setup({ template: input.id === 'bench-coders' && agy ? 'antigravity' : input.id === 'bench-coders' && scene.has('codex') ? 'frontier-openai' : 'frontier-mix' }) : input.setup,
+    setup:
+      input.setup === undefined
+        ? setup({
+            template:
+              input.id === 'bench-coders' && agy ? 'antigravity' : input.id === 'bench-coders' && scene.has('codex') ? 'frontier-openai' : 'frontier-mix',
+          })
+        : input.setup,
     script: input.script ?? [],
     since: input.status === 'running' ? at(input.since ?? Limits.FixtureSwarms.runningMinutes) : null,
     spent: input.spent,
@@ -204,7 +287,14 @@ function build(input: {
     steers: [],
     title: input.title,
     updatedAt: feed.at(-1)?.at ?? at(input.age),
-    updates: input.updates.map(([minutes, text, spent]): Update => ({ at: at(minutes), base: null, commits: [], done: /STATUS:\s*done/i.test(text), spent, text: Answer.parse(text, at(minutes)).text })),
+    updates: input.updates.map(([minutes, text, spent]): Update => ({
+      at: at(minutes),
+      base: null,
+      commits: [],
+      done: /STATUS:\s*done/i.test(text),
+      spent,
+      text: Answer.parse(text, at(minutes)).text,
+    })),
   })
 }
 
@@ -265,27 +355,61 @@ function tick(swarm: Live) {
 }
 
 const benchmark: readonly Line[] = [
-  ['tool', 'Spawned a subagent: rust-subset', 'Write 50 small Rust tasks with hidden tests (parsing, lifetimes, async). Run every model in the shortlist against them with the same harness and record solve rate, latency and MACH per task.'],
+  [
+    'tool',
+    'Spawned a subagent: rust-subset',
+    'Write 50 small Rust tasks with hidden tests (parsing, lifetimes, async). Run every model in the shortlist against them with the same harness and record solve rate, latency and MACH per task.',
+  ],
   ['status', 'Started a subagent: rust-subset', 'Write 50 small Rust tasks with hidden tests and run every shortlisted model against them.', 'rust-subset'],
-  ['thinking', 'Cost per solved task carries the most weight among the notes, so every run reports MACH spent next to its solve count. Qwen3-Coder is slow; give it its own machine so it does not hold the others back.'],
+  [
+    'thinking',
+    'Cost per solved task carries the most weight among the notes, so every run reports MACH spent next to its solve count. Qwen3-Coder is slow; give it its own machine so it does not hold the others back.',
+  ],
   ['machine', 'Starting machine sb-c41d9e07 (python:3.12-slim)', '{"attach":"sb-c41d9e07","image":"python:3.12-slim","cpu":2,"memory":4096}'],
-  ['tool', '$ git clone --depth 1 https://github.com/princeton-nlp/SWE-bench && pip install -q -e SWE-bench on sb-c41d9e07', "Cloning into 'SWE-bench'...\nSuccessfully installed swebench-3.0.4"],
-  ['tool', '$ python -m swebench.harness.run_evaluation --dataset_name princeton-nlp/SWE-bench_Lite --max_workers 4 --run_id glm-5.3 on sb-3f9a2c1d', 'Running 75 instances...\n31 resolved, 44 unresolved\nTotal cost: 0.0612 MACH', 'swe-lite'],
+  [
+    'tool',
+    '$ git clone --depth 1 https://github.com/princeton-nlp/SWE-bench && pip install -q -e SWE-bench on sb-c41d9e07',
+    "Cloning into 'SWE-bench'...\nSuccessfully installed swebench-3.0.4",
+  ],
+  [
+    'tool',
+    '$ python -m swebench.harness.run_evaluation --dataset_name princeton-nlp/SWE-bench_Lite --max_workers 4 --run_id glm-5.3 on sb-3f9a2c1d',
+    'Running 75 instances...\n31 resolved, 44 unresolved\nTotal cost: 0.0612 MACH',
+    'swe-lite',
+  ],
   ['message', 'GLM-5.3 resolved 31 of 75 SWE-bench Lite tasks (41%) at 0.0020 MACH per resolved task, median 94 s per task.', null, 'swe-lite'],
   ['tool', 'Waiting on subagents'],
   ['funds', '0x1d9c…0a41 pledged 0.25 MACH behind "Report cost per solved task, not per token".'],
   ['steer', 'Steered the agent toward "Report cost per solved task, not per token"', '1.45 MACH behind it, 34.1% of everything contributed'],
   ['tool', '$ cargo test --release -q 2>&1 | tail -3 on sb-77ab01e2', 'test result: ok. 37 passed; 13 failed; 0 ignored\nkimi-k2.7: 37/50', 'rust-subset'],
   ['error', 'compute_create failed', '{"code":"unavailable","detail":"Modal has no capacity for a T4 in us-east right now."}', 'rust-subset'],
-  ['thinking', 'No T4 in us-east. The Rust subset is CPU-bound anyway; retry on a 4-CPU machine in the same region instead of moving to eu-west and paying the broad-region rate.', null, 'rust-subset'],
+  [
+    'thinking',
+    'No T4 in us-east. The Rust subset is CPU-bound anyway; retry on a 4-CPU machine in the same region instead of moving to eu-west and paying the broad-region rate.',
+    null,
+    'rust-subset',
+  ],
   ['machine', 'Starting machine sb-d2f81a33 (rust:1.90-slim)', '{"attach":"sb-d2f81a33","image":"rust:1.90-slim","cpu":4}', 'rust-subset'],
-  ['tool', 'Ran a script: const rows = await Promise.all(models.map((model) => score(model)))', 'const rows = await Promise.all(models.map((model) => score(model)))\nconsole.table(rows)'],
-  ['output', 'rust-subset finished', 'Kimi K2.7 passes 37 of 50 Rust tasks, DeepSeek V4.1 Flash 33, GLM-5.3 35. DeepSeek is the cheapest per pass at 0.0004 MACH.', 'rust-subset'],
+  [
+    'tool',
+    'Ran a script: const rows = await Promise.all(models.map((model) => score(model)))',
+    'const rows = await Promise.all(models.map((model) => score(model)))\nconsole.table(rows)',
+  ],
+  [
+    'output',
+    'rust-subset finished',
+    'Kimi K2.7 passes 37 of 50 Rust tasks, DeepSeek V4.1 Flash 33, GLM-5.3 35. DeepSeek is the cheapest per pass at 0.0004 MACH.',
+    'rust-subset',
+  ],
   ['tool', 'Called kv_set', '{"app":"swarm","key":"results/rust-subset","value":{"kimi-k2.7":37,"deepseek-v4.1-flash":33,"glm-5.3":35}}'],
   ['status', 'Updated the artifact "Coding model leaderboard" (version 3)', 'Solve rate and cost per solved task, live.'],
   ['machine', "A contributor's machine joined the swarm as hand gpu-box-7a1c (tensorbox's 4090)."],
   ['tool', '$ nvidia-smi --query-gpu=name,memory.total --format=csv on gpu-box-7a1c', 'name, memory.total [MiB]\nNVIDIA GeForce RTX 4090, 24564 MiB'],
-  ['tool', '$ python -m swebench.harness.run_evaluation --run_id qwen3-coder --max_workers 2 on gpu-box-7a1c', 'Running 75 instances...\n29 resolved, 46 unresolved'],
+  [
+    'tool',
+    '$ python -m swebench.harness.run_evaluation --run_id qwen3-coder --max_workers 2 on gpu-box-7a1c',
+    'Running 75 instances...\n29 resolved, 46 unresolved',
+  ],
   ['tool', 'Called browser_create', '{"minutes":15,"name":"leaderboard-check"}'],
   ['machine', 'Shutting down a machine', '{"sandboxId":"sb-c41d9e07"}'],
 ]
@@ -301,7 +425,10 @@ const parser: readonly Line[] = [
 
 const translation: readonly Line[] = [
   ['tool', '$ wc -w src/ch04-01-what-is-ownership.md on sb-0e4ab219', '4127 src/ch04-01-what-is-ownership.md'],
-  ['thinking', 'Keep code blocks and identifiers in English; translate prose and comments. "Borrowing" becomes δανεισμός, which the Greek Rust community already uses.'],
+  [
+    'thinking',
+    'Keep code blocks and identifiers in English; translate prose and comments. "Borrowing" becomes δανεισμός, which the Greek Rust community already uses.',
+  ],
   ['message', 'Chapter 4.1 is translated (4,127 words). Opening a pull request against the glossary first so later chapters stay consistent.'],
   ['tool', 'Called bucket_put', '{"key":"rust-book-el/ch04-01.md","size":31204}'],
 ]
@@ -314,21 +441,34 @@ const fixtures: Live[] = [
     hands: ['sb-3f9a2c1d', 'sb-77ab01e2', 'sb-c41d9e07'],
     updates: Limits.FixtureUpdates.benchCoders,
     gifts: Limits.FixtureGifts.benchCoders,
-    code: { app: 'swarm-bench-coders', clone: 'https://gateway.tempo-dev.workers.dev/p/0x975937feafc6869a260c176854dda8764a78e122/swarm-bench-coders/git/bench-coders.git', name: 'bench-coders', owner: '0x975937feafc6869a260c176854dda8764a78e122' },
+    code: {
+      app: 'swarm-bench-coders',
+      clone: 'https://gateway.tempo-dev.workers.dev/p/0x975937feafc6869a260c176854dda8764a78e122/swarm-bench-coders/git/bench-coders.git',
+      name: 'bench-coders',
+      owner: '0x975937feafc6869a260c176854dda8764a78e122',
+    },
     id: 'bench-coders',
     problem: 'coding-models',
     lines: [
       ['status', 'Told the agent to keep going, with $2.68 left.'],
       ['status', 'Published the artifact "Coding model leaderboard"', 'Solve rate and cost per solved task, live.\n/a/bench-coders/leaderboard/index.html'],
       ['steer', 'Steered the agent toward "Include Qwen3-Coder and Kimi K2.7 even if they are slow"', '1.55 MACH behind it, 36.5% of everything contributed'],
-      ['status', 'Published the artifact "Solved tasks per dollar"', 'Which model gets the most done for the money.\n/a/bench-coders/solved-per-dollar/chart.svg'],
+      [
+        'status',
+        'Published the artifact "Solved tasks per dollar"',
+        'Which model gets the most done for the money.\n/a/bench-coders/solved-per-dollar/chart.svg',
+      ],
       ...benchmark,
     ],
     script: benchmark,
     since: Limits.FixtureSwarms.benchCodersSince,
     spent: '1.873412',
     status: 'running',
-    steered: ['Include Qwen3-Coder and Kimi K2.7 even if they are slow', 'Report cost per solved task, not per token', 'Publish the harness as a repo anyone can fork'],
+    steered: [
+      'Include Qwen3-Coder and Kimi K2.7 even if they are slow',
+      'Report cost per solved task, not per token',
+      'Publish the harness as a repo anyone can fork',
+    ],
     title: 'Benchmark every open-weight coding model',
   }),
   build({
@@ -393,12 +533,20 @@ const fixtures: Live[] = [
     age: Limits.FixtureSwarms.mevMapAge,
     goal: "Map the MEV in Tempo's first million blocks: which strategies exist, how much they extract, and who pays for it.",
     updates: Limits.FixtureUpdates.mevMap,
-    code: { app: 'swarm-mev-map', clone: 'https://gateway.tempo-dev.workers.dev/p/0x975937feafc6869a260c176854dda8764a78e122/swarm-mev-map/git/mev-map.git', name: 'mev-map', owner: '0x975937feafc6869a260c176854dda8764a78e122' },
+    code: {
+      app: 'swarm-mev-map',
+      clone: 'https://gateway.tempo-dev.workers.dev/p/0x975937feafc6869a260c176854dda8764a78e122/swarm-mev-map/git/mev-map.git',
+      name: 'mev-map',
+      owner: '0x975937feafc6869a260c176854dda8764a78e122',
+    },
     id: 'mev-map',
     lines: [
       ['error', 'The agent stopped with an error after spending $0.40.', 'The classifier ran out of memory on a 2 GiB machine.'],
       ['message', 'Final report written. Everything the goal asked for is answered.'],
-      ['status', 'Resting: the agent found nothing worth spending on, so the swarm stopped asking it and spends nothing. $0.052 is kept for later; a note or new money wakes it.'],
+      [
+        'status',
+        'Resting: the agent found nothing worth spending on, so the swarm stopped asking it and spends nothing. $0.052 is kept for later; a note or new money wakes it.',
+      ],
     ],
     gifts: Limits.FixtureGifts.mevMap,
     resting: true,
@@ -459,7 +607,11 @@ const fixtures: Live[] = [
     status: 'paused',
     title: 'Solve P = NP.',
     updates: [
-      [Limits.WebSandbox.rateResetMinutes, 'Initialized Lean 4 formalization of monotone circuits and verified the base definitions. Hit Claude plan rate limit before elaborating the CLIQUE lemma.', '0'],
+      [
+        Limits.WebSandbox.rateResetMinutes,
+        'Initialized Lean 4 formalization of monotone circuits and verified the base definitions. Hit Claude plan rate limit before elaborating the CLIQUE lemma.',
+        '0',
+      ],
     ],
   }),
   build({
@@ -504,7 +656,11 @@ const fixtures: Live[] = [
     status: 'running',
     title: 'Multi-sub rotation: EVM precompile fuzzing',
     updates: [
-      [Limits.WebSandbox.minRestMinutes, 'Rotated seamlessly from @gakonst to @jxom after 12 turns. Differential fuzzing across BN254 and modexp shows zero consensus divergences so far.', '0.240000'],
+      [
+        Limits.WebSandbox.minRestMinutes,
+        'Rotated seamlessly from @gakonst to @jxom after 12 turns. Differential fuzzing across BN254 and modexp shows zero consensus divergences so far.',
+        '0.240000',
+      ],
     ],
   }),
   build({
@@ -551,7 +707,11 @@ const fixtures: Live[] = [
     status: 'running',
     title: 'Deep thread: Zero-knowledge proof verification',
     updates: [
-      [Limits.WebSandbox.minRestMinutes, 'Completed Groth16, PLONK, and Halo2 IPA benchmarks on ARM64 and WASM. Groth16 batch-8 verification leads at 1.42 ms.', '0.680000'],
+      [
+        Limits.WebSandbox.minRestMinutes,
+        'Completed Groth16, PLONK, and Halo2 IPA benchmarks on ARM64 and WASM. Groth16 batch-8 verification leads at 1.42 ms.',
+        '0.680000',
+      ],
     ],
   }),
   build({
@@ -561,7 +721,8 @@ const fixtures: Live[] = [
       crew: 'both',
       halt: {
         misses: Limits.FixtureBoard.misses,
-        question: 'Stuck after hitting the daily session restart limit and a Code Storage 503 on scanner.rs.\n- #1 Port block-scalar chomping without unsafe pointer math\n- #2 Pass the full yaml-test-suite conformance matrix\n@gakonst, should the swarm retry with a fresh sandbox or split scanner.rs into smaller commits?',
+        question:
+          'Stuck after hitting the daily session restart limit and a Code Storage 503 on scanner.rs.\n- #1 Port block-scalar chomping without unsafe pointer math\n- #2 Pass the full yaml-test-suite conformance matrix\n@gakonst, should the swarm retry with a fresh sandbox or split scanner.rs into smaller commits?',
         why: 'stuck',
       },
       items: [
@@ -595,7 +756,11 @@ const fixtures: Live[] = [
     status: 'paused',
     title: 'Port libyaml to safe Rust',
     updates: [
-      [Limits.WebSandbox.rateResetMinutes, 'Ported UTF-8/UTF-16 reader and canonical event emitter. Hit daily session restart limit after Code Storage 503 while committing scanner.rs.', '0.910000'],
+      [
+        Limits.WebSandbox.rateResetMinutes,
+        'Ported UTF-8/UTF-16 reader and canonical event emitter. Hit daily session restart limit after Code Storage 503 while committing scanner.rs.',
+        '0.910000',
+      ],
     ],
   }),
   build({
@@ -614,7 +779,11 @@ const fixtures: Live[] = [
     status: 'paused',
     title: 'Rust HTTP/3 fuzzer',
     updates: [
-      [Limits.WebSandbox.minRestMinutes, 'Found and minimized a 47-byte QPACK dynamic table eviction panic. Paused with $0.00 remaining before fuzzing HTTP/3 DATA frames.', '0.500000'],
+      [
+        Limits.WebSandbox.minRestMinutes,
+        'Found and minimized a 47-byte QPACK dynamic table eviction panic. Paused with $0.00 remaining before fuzzing HTTP/3 DATA frames.',
+        '0.500000',
+      ],
     ],
   }),
   build({
@@ -634,9 +803,7 @@ const fixtures: Live[] = [
     },
     goal: 'Tune custom CUDA and Triton kernels directly on a contributor-connected H100 workstation without renting cloud GPUs.',
     id: 'connected-only-idle',
-    lines: [
-      ['status', 'Connected-only mode: waiting for a local agent peer with GPU access to connect.'],
-    ],
+    lines: [['status', 'Connected-only mode: waiting for a local agent peer with GPU access to connect.']],
     owner: gakonst,
     spent: '0',
     status: 'running',
@@ -656,9 +823,7 @@ const fixtures: Live[] = [
     },
     goal: 'Simulate multi-currency stablecoin settlement lanes under bursty payment traffic and measure finality latency and fee stability.',
     id: 'fresh-starting',
-    lines: [
-      ['status', 'Booting sandbox and planning initial tasks (turn 0).'],
-    ],
+    lines: [['status', 'Booting sandbox and planning initial tasks (turn 0).']],
     owner: gakonst,
     poolSpec: {
       last: gakonst,
@@ -697,7 +862,11 @@ const fixtures: Live[] = [
     status: 'archived',
     title: 'Archived: SHA-256 SIMD benchmark',
     updates: [
-      [Limits.FixtureSwarms.archivedMinutes, 'Goal met. Published SHA-256 SIMD throughput comparison across Zen 4 and Apple M3 with full Criterion CSV artifacts.', '0.840000'],
+      [
+        Limits.FixtureSwarms.archivedMinutes,
+        'Goal met. Published SHA-256 SIMD throughput comparison across Zen 4 and Apple M3 with full Criterion CSV artifacts.',
+        '0.840000',
+      ],
     ],
   }),
 ]
@@ -705,7 +874,8 @@ const fixtures: Live[] = [
 function delay<T>(wanted: number, value: T) {
   const ms = wanted * pace
   if (scene.has('wait')) return new Promise<T>(() => {})
-  if (scene.has('down')) return new Promise<T>((_, reject) => setTimeout(() => reject(fail(Limits.Http.unavailable, 'unavailable', 'Swarms is not answering right now.')), ms))
+  if (scene.has('down'))
+    return new Promise<T>((_, reject) => setTimeout(() => reject(fail(Limits.Http.unavailable, 'unavailable', 'Swarms is not answering right now.')), ms))
   return steady(value, ms)
 }
 
@@ -715,9 +885,10 @@ function steady<T>(value: T, ms: number = Limits.Fixture.readMs) {
 
 const reasons = {
   idle: 'Resting: the agent found nothing worth spending on, so the swarm stopped asking it and spends nothing. $0.052 is kept for later; a note or new money wakes it.',
-  costly: "Waiting for money: the agent's next model call holds $0.2147, more than the $0.2083 any one contribution can pay at once. A contribution that can cover it starts it again.",
+  costly:
+    "Waiting for money: the agent's next model call holds $0.2147, more than the $0.2083 any one contribution can pay at once. A contribution that can cover it starts it again.",
   money: Standing.reasons.broke,
-  provider: Standing.outage('modal', true),
+  provider: Standing.outage('e2b', true),
   rest: 'The agent hit 3 errors in a row, so the swarm stopped to rest. New money restarts it.',
 } as const
 
@@ -754,9 +925,7 @@ function poolOf(swarm: Live): PoolView | undefined {
   const allowed = new Set(swarm.lent.map((one) => one.toLowerCase()))
   const kept = swarm.poolSpec.members.filter((member) => allowed.has(member.rider.toLowerCase()))
   const existing = new Set(kept.map((member) => member.rider.toLowerCase()))
-  const added = swarm.lent
-    .filter((rider) => !existing.has(rider.toLowerCase()))
-    .map((rider) => ({ at: Date.now(), resting: null, rider }))
+  const added = swarm.lent.filter((rider) => !existing.has(rider.toLowerCase())).map((rider) => ({ at: Date.now(), resting: null, rider }))
   const members = [...kept, ...added]
   const active = members.find((member) => member.resting === null)
   return { last: active?.rider ?? swarm.poolSpec.last, members }
@@ -804,8 +973,28 @@ function boardOf(swarm: Live): Drive.Board | null {
   const working = items.find((item) => item.state === 'held')
   for (const item of items) counts[item.state] += 1
   const peers = spec?.peers ?? [
-    { at: at(Limits.FixtureBoard.peerMinutes), done: 2, id: 1, item: working?.id ?? null, model: 'claude-opus-5-5', name: peerName, owner: who(1).address ?? '', seen: Date.now(), state: working ? 'working' : 'idle' },
-    { at: at(Limits.FixtureBoard.peerMinutes), done: 1, id: 2, item: null, model: 'gpt-6.1-sol', name: 'kofi-codex', owner: who(2).address ?? '', seen: Date.now(), state: 'idle' },
+    {
+      at: at(Limits.FixtureBoard.peerMinutes),
+      done: 2,
+      id: 1,
+      item: working?.id ?? null,
+      model: 'claude-opus-5-5',
+      name: peerName,
+      owner: who(1).address ?? '',
+      seen: Date.now(),
+      state: working ? 'working' : 'idle',
+    },
+    {
+      at: at(Limits.FixtureBoard.peerMinutes),
+      done: 1,
+      id: 2,
+      item: null,
+      model: 'gpt-6.1-sol',
+      name: 'kofi-codex',
+      owner: who(2).address ?? '',
+      seen: Date.now(),
+      state: 'idle',
+    },
   ]
   return {
     cap: spec ? null : scene.has('capped') ? Limits.FixtureBoard.cap : null,
@@ -871,7 +1060,7 @@ function summary(swarm: Live): Summary {
     steering: swarm.steering,
     title: swarm.title,
     updatedAt: swarm.updatedAt,
-    waiting: !swarm.archivedAt && why(swarm) === 'provider' ? 'modal' : null,
+    waiting: !swarm.archivedAt && why(swarm) === 'provider' ? 'e2b' : null,
     why: !swarm.archivedAt && (why(swarm) === 'stuck' || reason(swarm)) ? why(swarm) : null,
   }
 }
@@ -923,7 +1112,9 @@ export function swarms() {
   const gifts = new Map(fixtures.map((swarm) => [swarm.id, swarm.contributions]))
   const funders = Object.fromEntries(swarms.map((swarm) => [swarm.id, riding(gifts.get(swarm.id.split('~')[0]!) ?? [])]))
   const riders = new Set(swarms.flatMap((swarm) => (gifts.get(swarm.id.split('~')[0]!) ?? []).map((gift) => gift.contributor.toLowerCase()))).size
-  const heads = Object.fromEntries(swarms.filter((swarm) => swarm.id.split('~')[0] === treeId && !swarm.archivedAt).map((swarm) => [swarm.id, Tree.headline(Object.values(derive()))]))
+  const heads = Object.fromEntries(
+    swarms.filter((swarm) => swarm.id.split('~')[0] === treeId && !swarm.archivedAt).map((swarm) => [swarm.id, Tree.headline(Object.values(derive()))]),
+  )
   return delay(Limits.Fixture.readMs, { funders, heads, riders, swarms })
 }
 
@@ -936,7 +1127,11 @@ function riding(gifts: readonly Contribution[]): Tree.Funder[] {
   return [...sums]
     .sort((a, b) => (b[1].amount > a[1].amount ? 1 : b[1].amount < a[1].amount ? -1 : a[1].since - b[1].since))
     .slice(0, Limits.FixtureRiders.topFunders)
-    .map(([address, kept]) => ({ amount: decimal(kept.amount), since: kept.since, who: { address: address as `0x${string}`, agent: null, handle: called(address) } }))
+    .map(([address, kept]) => ({
+      amount: decimal(kept.amount),
+      since: kept.since,
+      who: { address: address as `0x${string}`, agent: null, handle: called(address) },
+    }))
 }
 
 function crowd() {
@@ -952,9 +1147,11 @@ export async function swarm(key: string) {
 
 export async function feed(key: string, after: number, filter: { before?: number; limit?: number; who?: string } = {}) {
   const entries = (await find(key)).feed.filter(
-    (entry) => entry.seq > after && (filter.before === undefined || entry.seq < filter.before) && (filter.who === undefined || (entry.who ?? 'agent') === filter.who),
+    (entry) =>
+      entry.seq > after && (filter.before === undefined || entry.seq < filter.before) && (filter.who === undefined || (entry.who ?? 'agent') === filter.who),
   )
-  const page = filter.before === undefined ? entries.slice(0, filter.limit ?? Limits.Operations.feedPage) : entries.slice(-(filter.limit ?? Limits.Operations.feedPage))
+  const page =
+    filter.before === undefined ? entries.slice(0, filter.limit ?? Limits.Operations.feedPage) : entries.slice(-(filter.limit ?? Limits.Operations.feedPage))
   return delay(Limits.Fixture.readMs, { entries: page, next: page.at(-1)?.seq ?? after })
 }
 
@@ -967,10 +1164,22 @@ const musings = [
 ]
 
 const doings: readonly (readonly [string, string, string])[] = [
-  ['$ python bench.py --seeds 3 --size 1g', '{"cmd":"python bench.py --seeds 3 --size 1g"}', 'seed 0: 41.8 s\nseed 1: 42.1 s\nseed 2: 41.6 s\nmedian 41.8 s (1.53 GiB/s)'],
+  [
+    '$ python bench.py --seeds 3 --size 1g',
+    '{"cmd":"python bench.py --seeds 3 --size 1g"}',
+    'seed 0: 41.8 s\nseed 1: 42.1 s\nseed 2: 41.6 s\nmedian 41.8 s (1.53 GiB/s)',
+  ],
   ['$ git log --oneline -5', '{"cmd":"git log --oneline -5"}', 'a41c2e9 Add the matched benchmark harness\n90b3db0 Record baseline measurements'],
-  ['Ran a script: const runs = await Promise.all(sizes.map(measure))', 'const runs = await Promise.all(sizes.map(measure))\ntext(JSON.stringify(runs))', '[{"size":"256m","s":10.4},{"size":"1g","s":41.8},{"size":"4g","s":171.2}]'],
-  ['$ pip install -q zstandard brotli && python compare.py', '{"cmd":"pip install -q zstandard brotli && python compare.py"}', 'zstd -19: ratio 4.12, 38 MB/s\nbrotli -11: ratio 4.31, 6 MB/s\nbz2 -9: ratio 3.95, 14 MB/s'],
+  [
+    'Ran a script: const runs = await Promise.all(sizes.map(measure))',
+    'const runs = await Promise.all(sizes.map(measure))\ntext(JSON.stringify(runs))',
+    '[{"size":"256m","s":10.4},{"size":"1g","s":41.8},{"size":"4g","s":171.2}]',
+  ],
+  [
+    '$ pip install -q zstandard brotli && python compare.py',
+    '{"cmd":"pip install -q zstandard brotli && python compare.py"}',
+    'zstd -19: ratio 4.12, 38 MB/s\nbrotli -11: ratio 4.31, 6 MB/s\nbz2 -9: ratio 3.95, 14 MB/s',
+  ],
 ]
 
 export function live(key: string, after: number, listener: (event: LiveEvent | { type: 'lost' | 'open' }) => void) {
@@ -1047,11 +1256,27 @@ export function live(key: string, after: number, listener: (event: LiveEvent | {
   }
 }
 
-export function create(input: { goal: string; nickname?: string; problem?: string; steering?: Steering; title: string } & Partial<Setup.Choice>, who: `0x${string}` | undefined) {
+export function create(
+  input: { goal: string; nickname?: string; problem?: string; steering?: Steering; title: string } & Partial<Setup.Choice>,
+  who: `0x${string}` | undefined,
+) {
   const steering = input.steering ?? (who ? 'team' : 'open')
   if (steering === 'team' && !who) return Promise.reject(fail(Limits.Http.unauthorized, 'unauthorized', 'Sign in with Tempo ID to steer the swarm you start.'))
   const key = id(`${input.title}:${Date.now()}`)
-  const swarm = build({ age: 0, goal: input.goal, id: key, problem: input.problem, owner: who ?? visitor, setup: setup({ ...input, template: input.template ?? Setup.fallback }), lines: [['status', 'Created. The first contribution starts its agent.']], spent: '0', status: 'funding', steering, title: input.title, updates: [] })
+  const swarm = build({
+    age: 0,
+    goal: input.goal,
+    id: key,
+    problem: input.problem,
+    owner: who ?? visitor,
+    setup: setup({ ...input, template: input.template ?? Setup.fallback }),
+    lines: [['status', 'Created. The first contribution starts its agent.']],
+    spent: '0',
+    status: 'funding',
+    steering,
+    title: input.title,
+    updates: [],
+  })
   swarm.nickname = input.nickname ?? null
   swarm.archivedAt = null
   fixtures.unshift(swarm)
@@ -1082,10 +1307,23 @@ export async function contribute(key: string, input: { hash: string; note?: stri
   const paid = sent.get(hash)
   const token = paid?.token ?? 'usdce'
   const steers = swarm.steering !== 'team' || rostered(swarm).seats.some((found) => found.address === visitor.toLowerCase())
-  const contribution: Contribution = { amount: decimal(paid?.amount ?? Limits.FixtureMoney.giftUnits), at: Date.now(), contributor: visitor, hash, note: (steers && input.note?.trim()) || null, token }
+  const contribution: Contribution = {
+    amount: decimal(paid?.amount ?? Limits.FixtureMoney.giftUnits),
+    at: Date.now(),
+    contributor: visitor,
+    hash,
+    note: (steers && input.note?.trim()) || null,
+    token,
+  }
   swarm.contributions.push(contribution)
   if (contribution.note) swarm.steered.add(contribution.note)
-  push(swarm, 'funds', `${visitor.slice(0, Limits.Hands.payeeHead)}…${visitor.slice(-Limits.Hands.payeeTail)} sent ${contribution.amount} ${token === 'mach' ? 'MACH' : 'USDC.e'}${contribution.note ? ' with a note' : ''}`, contribution.note, Date.now())
+  push(
+    swarm,
+    'funds',
+    `${visitor.slice(0, Limits.Hands.payeeHead)}…${visitor.slice(-Limits.Hands.payeeTail)} sent ${contribution.amount} ${token === 'mach' ? 'MACH' : 'USDC.e'}${contribution.note ? ' with a note' : ''}`,
+    contribution.note,
+    Date.now(),
+  )
   begin(swarm)
   settle(swarm)
   pulsed(key, swarm)
@@ -1148,42 +1386,103 @@ Every model gets **the same harness**: SWE-bench Lite's 300 tasks and a 50-task 
 The prompts and the harness are in the swarm's repository, so anyone can rerun it.`
 
 const wishes = JSON.stringify([
-  { want: 'An H100 with 80 GB for about 3 hours', why: 'The 70B models do not fit on the A10G machines, so 4 of the 12 models on the leaderboard are still untested', use: 'Would pay up to $12 from the swarm money, or run on a lent machine', status: 'open' },
-  { want: 'Access to the Claude Opus 5.5 batch API', why: 'Half price on the 300 SWE-bench Lite tasks, which would let the swarm test 3 more models', use: 'About $40 of tasks a run, paid per call', status: 'open' },
-  { want: 'SWE-bench Verified with its gold patches', why: 'The harness needs the verified split to score patches', use: 'Read once per run', status: 'found', found: 'Hugging Face princeton-nlp/SWE-bench_Verified, from @ana' },
+  {
+    want: 'An H100 with 80 GB for about 3 hours',
+    why: 'The 70B models do not fit on the A10G machines, so 4 of the 12 models on the leaderboard are still untested',
+    use: 'Would pay up to $12 from the swarm money, or run on a lent machine',
+    status: 'open',
+  },
+  {
+    want: 'Access to the Claude Opus 5.5 batch API',
+    why: 'Half price on the 300 SWE-bench Lite tasks, which would let the swarm test 3 more models',
+    use: 'About $40 of tasks a run, paid per call',
+    status: 'open',
+  },
+  {
+    want: 'SWE-bench Verified with its gold patches',
+    why: 'The harness needs the verified split to score patches',
+    use: 'Read once per run',
+    status: 'found',
+    found: 'Hugging Face princeton-nlp/SWE-bench_Verified, from @ana',
+  },
   { want: 'Someone who maintains the SWE-bench harness', why: 'Two tasks time out the same way for every model', status: 'no longer needed' },
 ])
 
 const surface = JSON.stringify({
   nodes: [
-    { id: 'status', kind: 'status', items: [
-      'Eight of twelve models are scored on all 350 tasks, so $|S| = 2^e \\cdot 3^{(n-e)/2}$ and \\(\\nu = \\sum_j \\lfloor m_j/2 \\rfloor\\); bare |S| = 2^e·3^{(n−e)/2}, ν = Σ⌊m_j/2⌋ stays as written.',
-      'Now running the frontier models through the batch API, two helpers on it.',
-      'Next: the four 70B models, which need an H100 nobody has funded yet.',
-    ] },
-    { id: 'needs', kind: 'asks', title: 'Needs you', items: [
-      { text: 'Fund the 70B runs on an H100', amount: '$12', why: '4 of the 12 models are untested because they do not fit on the A10G machines.' },
-      { text: 'Know the SWE-bench harness?', action: 'chat', label: 'Help in the chat', why: 'Two tasks time out the same way for every model.' },
-    ] },
-    { id: 'stats', kind: 'stats', items: [{ label: 'best solve rate', value: '41%' }, { label: 'models run', value: '8 / 12' }, { label: 'tasks a run', value: '350' }, { label: 'best $ / task', value: '$0.0006' }] },
-    { id: 'plan', kind: 'checklist', title: 'Plan', items: [
-      { group: 'Harness', text: 'Same prompts, 30 tool calls, one attempt', state: 'done' },
-      { group: 'Harness', text: 'Rust subset with hidden tests', state: 'done' },
-      { group: 'Models', text: 'Small and mid open models', state: 'done' },
-      { group: 'Models', text: '70B models on an H100', state: 'todo' },
-      { group: 'Models', text: 'Frontier models on the batch API', state: 'doing' },
-    ] },
-    { id: 'solve', kind: 'bars', title: 'Solved, SWE-bench Lite', unit: '%', max: Limits.FixtureSurface.solveMax, items: [
-      { label: 'DeepSeek V4.1 Flash', value: Limits.FixtureSurface.deepseekSolved, tone: 'good' },
-      { label: 'GLM-5.3', value: Limits.FixtureSurface.glmSolved },
-      { label: 'gpt-oss-120b', value: Limits.FixtureSurface.gptOssSolved },
-      { label: 'Qwen 3.5 32B', value: Limits.FixtureSurface.qwenSolved },
-    ] },
-    { id: 'curve', kind: 'chart', title: 'Best solve rate over runs', unit: '%', goal: Limits.FixtureSurface.solveGoal, goalLabel: 'target', points: Limits.FixtureSurface.bestSolved, tried: Limits.FixtureSurface.tried },
-    { id: 'findings', kind: 'list', title: 'Findings', numbered: true, items: [
-      { text: 'Feeding compile errors back to the model lifts the Rust subset from 18% to 29%.', state: 'kept' },
-      { text: 'A second attempt on timeouts adds 2 points and doubles the cost.', state: 'dropped' },
-    ] },
+    {
+      id: 'status',
+      kind: 'status',
+      items: [
+        'Eight of twelve models are scored on all 350 tasks, so $|S| = 2^e \\cdot 3^{(n-e)/2}$ and \\(\\nu = \\sum_j \\lfloor m_j/2 \\rfloor\\); bare |S| = 2^e·3^{(n−e)/2}, ν = Σ⌊m_j/2⌋ stays as written.',
+        'Now running the frontier models through the batch API, two helpers on it.',
+        'Next: the four 70B models, which need an H100 nobody has funded yet.',
+      ],
+    },
+    {
+      id: 'needs',
+      kind: 'asks',
+      title: 'Needs you',
+      items: [
+        { text: 'Fund the 70B runs on an H100', amount: '$12', why: '4 of the 12 models are untested because they do not fit on the A10G machines.' },
+        { text: 'Know the SWE-bench harness?', action: 'chat', label: 'Help in the chat', why: 'Two tasks time out the same way for every model.' },
+      ],
+    },
+    {
+      id: 'stats',
+      kind: 'stats',
+      items: [
+        { label: 'best solve rate', value: '41%' },
+        { label: 'models run', value: '8 / 12' },
+        { label: 'tasks a run', value: '350' },
+        { label: 'best $ / task', value: '$0.0006' },
+      ],
+    },
+    {
+      id: 'plan',
+      kind: 'checklist',
+      title: 'Plan',
+      items: [
+        { group: 'Harness', text: 'Same prompts, 30 tool calls, one attempt', state: 'done' },
+        { group: 'Harness', text: 'Rust subset with hidden tests', state: 'done' },
+        { group: 'Models', text: 'Small and mid open models', state: 'done' },
+        { group: 'Models', text: '70B models on an H100', state: 'todo' },
+        { group: 'Models', text: 'Frontier models on the batch API', state: 'doing' },
+      ],
+    },
+    {
+      id: 'solve',
+      kind: 'bars',
+      title: 'Solved, SWE-bench Lite',
+      unit: '%',
+      max: Limits.FixtureSurface.solveMax,
+      items: [
+        { label: 'DeepSeek V4.1 Flash', value: Limits.FixtureSurface.deepseekSolved, tone: 'good' },
+        { label: 'GLM-5.3', value: Limits.FixtureSurface.glmSolved },
+        { label: 'gpt-oss-120b', value: Limits.FixtureSurface.gptOssSolved },
+        { label: 'Qwen 3.5 32B', value: Limits.FixtureSurface.qwenSolved },
+      ],
+    },
+    {
+      id: 'curve',
+      kind: 'chart',
+      title: 'Best solve rate over runs',
+      unit: '%',
+      goal: Limits.FixtureSurface.solveGoal,
+      goalLabel: 'target',
+      points: Limits.FixtureSurface.bestSolved,
+      tried: Limits.FixtureSurface.tried,
+    },
+    {
+      id: 'findings',
+      kind: 'list',
+      title: 'Findings',
+      numbered: true,
+      items: [
+        { text: 'Feeding compile errors back to the model lifts the Rust subset from 18% to 29%.', state: 'kept' },
+        { text: 'A second attempt on timeouts adds 2 points and doubles the cost.', state: 'dropped' },
+      ],
+    },
   ],
 })
 
@@ -1205,19 +1504,54 @@ function shelf(items: readonly (readonly [string, string, string, string, Form, 
 const shelves: Record<string, Artifact[]> = {
   'bench-coders': shelf([
     ['leaderboard', 'Coding model leaderboard', 'Solve rate and cost per solved task, live.', 'dashboard', 'page', board, 2],
-    ['solved-per-dollar', 'Solved tasks per dollar', 'Which model gets the most done for the money.', 'chart', 'image', curve, Limits.FixtureShelf.solvedPerDollarMinutes, true],
+    [
+      'solved-per-dollar',
+      'Solved tasks per dollar',
+      'Which model gets the most done for the money.',
+      'chart',
+      'image',
+      curve,
+      Limits.FixtureShelf.solvedPerDollarMinutes,
+      true,
+    ],
     ['results', 'SWE-bench Lite results', 'Every model on SWE-bench Lite, as a table.', 'table', 'table', results, Limits.FixtureShelf.resultsMinutes],
     ['method', 'How the benchmark runs', 'Harness, settings and how cost is counted.', 'write-up', 'markdown', method, Limits.FixtureShelf.methodMinutes],
     ['wishlist', 'Wishlist', '2 open: an H100 for the 70B models.', 'wishlist', 'json', wishes, Limits.FixtureShelf.wishlistMinutes],
     ['surface', 'Surface', 'DeepSeek V4.1 Flash leads at 41%.', 'surface', 'json', surface, Limits.FixtureShelf.surfaceMinutes],
   ]),
-  'json-terabyte': shelf([['throughput', 'Parser throughput', 'GiB/s by machine size.', 'dashboard', 'page', throughput, Limits.FixtureShelf.throughputMinutes, true]]),
+  'json-terabyte': shelf([
+    ['throughput', 'Parser throughput', 'GiB/s by machine size.', 'dashboard', 'page', throughput, Limits.FixtureShelf.throughputMinutes, true],
+  ]),
   'long-research-thread': shelf([
-    ['zk-verify-report', 'ZK verifier benchmark', 'Groth16, PLONK, and Halo2 IPA latency on ARM64 and WASM.', 'write-up', 'markdown', '# ZK Proof Verification Benchmarks\n\n| System | ARM64 Verify | WASM Bundle | Proof Size |\n| --- | ---: | ---: | ---: |\n| Groth16 (batch 8) | 1.42 ms | 118 KiB | 192 B |\n| PLONK (BN254) | 2.19 ms | 246 KiB | 768 B |\n| Halo2 IPA (k=14) | 6.81 ms | 312 KiB | 1.4 KiB |\n', Limits.WebSandbox.minRestMinutes],
+    [
+      'zk-verify-report',
+      'ZK verifier benchmark',
+      'Groth16, PLONK, and Halo2 IPA latency on ARM64 and WASM.',
+      'write-up',
+      'markdown',
+      '# ZK Proof Verification Benchmarks\n\n| System | ARM64 Verify | WASM Bundle | Proof Size |\n| --- | ---: | ---: | ---: |\n| Groth16 (batch 8) | 1.42 ms | 118 KiB | 192 B |\n| PLONK (BN254) | 2.19 ms | 246 KiB | 768 B |\n| Halo2 IPA (k=14) | 6.81 ms | 312 KiB | 1.4 KiB |\n',
+      Limits.WebSandbox.minRestMinutes,
+    ],
   ]),
   'goal-met-archived': shelf([
-    ['sha256-simd-csv', 'SHA-256 SIMD throughput', 'Criterion throughput across Zen 4 SHA-NI, AVX2, and Apple M3 NEON.', 'table', 'table', 'arch,impl,gib_per_s\nzen4,sha-ni,2.14\nzen4,avx2-4x,1.62\nm3,armv8.2-sha256,2.48\n', Limits.FixtureSwarms.archivedMinutes],
-    ['sha256-summary', 'Final benchmark write-up', 'Reproducible methodology and hardware notes.', 'write-up', 'markdown', '# SHA-256 SIMD Benchmark\n\nApple M3 ARMv8.2-A intrinsics reached **2.48 GiB/s** single-core, beating Zen 4 SHA-NI (**2.14 GiB/s**) on 64 KiB messages.\n', Limits.FixtureSwarms.archivedMinutes],
+    [
+      'sha256-simd-csv',
+      'SHA-256 SIMD throughput',
+      'Criterion throughput across Zen 4 SHA-NI, AVX2, and Apple M3 NEON.',
+      'table',
+      'table',
+      'arch,impl,gib_per_s\nzen4,sha-ni,2.14\nzen4,avx2-4x,1.62\nm3,armv8.2-sha256,2.48\n',
+      Limits.FixtureSwarms.archivedMinutes,
+    ],
+    [
+      'sha256-summary',
+      'Final benchmark write-up',
+      'Reproducible methodology and hardware notes.',
+      'write-up',
+      'markdown',
+      '# SHA-256 SIMD Benchmark\n\nApple M3 ARMv8.2-A intrinsics reached **2.48 GiB/s** single-core, beating Zen 4 SHA-NI (**2.14 GiB/s**) on 64 KiB messages.\n',
+      Limits.FixtureSwarms.archivedMinutes,
+    ],
   ]),
 }
 
@@ -1225,19 +1559,26 @@ type Change = { additions: number; deletions: number; oldPath: string | null; pa
 
 const tree: Record<string, Record<string, string>> = {
   'bench-coders': {
-    'README.md': "# Coding models, benchmarked by money\n\nWhich open model solves the most coding tasks per dollar, run through the same harness.\n\n**Best so far:** DeepSeek V4.1 Flash solves 41% of the tasks at $0.0006 a task.\n\n| model | solved | cost per solved task |\n|---|---:|---:|\n| DeepSeek V4.1 Flash | 41% | $0.0006 |\n| gpt-oss-120b | 33% | $0.0021 |\n| GLM-5.3 | 38% | $0.0044 |\n\n## Run it\n\n```sh\npython harness/run.py --model deepseek-v4.1-flash --tasks tasks/rust-subset\n```\n\nEvery branch of this repository is a direction the swarm tried; `main` keeps the ones that won.\n",
-    'harness/run.py': 'import argparse\nimport json\n\nfrom harness.budget import Budget\n\n\ndef main():\n    parser = argparse.ArgumentParser()\n    parser.add_argument("--model", required=True)\n    parser.add_argument("--tasks", required=True)\n    args = parser.parse_args()\n    budget = Budget(steps=30)\n    print(json.dumps({"model": args.model, "tasks": args.tasks, "steps": budget.steps}))\n\n\nif __name__ == "__main__":\n    main()\n',
-    'harness/budget.py': 'class Budget:\n    def __init__(self, steps):\n        self.steps = steps\n\n    def spend(self):\n        self.steps -= 1\n        return self.steps > 0\n',
+    'README.md':
+      '# Coding models, benchmarked by money\n\nWhich open model solves the most coding tasks per dollar, run through the same harness.\n\n**Best so far:** DeepSeek V4.1 Flash solves 41% of the tasks at $0.0006 a task.\n\n| model | solved | cost per solved task |\n|---|---:|---:|\n| DeepSeek V4.1 Flash | 41% | $0.0006 |\n| gpt-oss-120b | 33% | $0.0021 |\n| GLM-5.3 | 38% | $0.0044 |\n\n## Run it\n\n```sh\npython harness/run.py --model deepseek-v4.1-flash --tasks tasks/rust-subset\n```\n\nEvery branch of this repository is a direction the swarm tried; `main` keeps the ones that won.\n',
+    'harness/run.py':
+      'import argparse\nimport json\n\nfrom harness.budget import Budget\n\n\ndef main():\n    parser = argparse.ArgumentParser()\n    parser.add_argument("--model", required=True)\n    parser.add_argument("--tasks", required=True)\n    args = parser.parse_args()\n    budget = Budget(steps=30)\n    print(json.dumps({"model": args.model, "tasks": args.tasks, "steps": budget.steps}))\n\n\nif __name__ == "__main__":\n    main()\n',
+    'harness/budget.py':
+      'class Budget:\n    def __init__(self, steps):\n        self.steps = steps\n\n    def spend(self):\n        self.steps -= 1\n        return self.steps > 0\n',
     'results/solve-rate.csv': 'model,solved,cost_per_solved\ndeepseek-v4.1-flash,0.41,0.0006\ngpt-oss-120b,0.33,0.0021\nglm-5.3,0.38,0.0044\n',
     'tasks/rust-subset/README.md': '# Rust subset\n\n50 tasks with hidden tests, each a small crate.\n',
     'tasks/rust-subset/001/src/lib.rs': 'pub fn add(a: i32, b: i32) -> i32 {\n    a + b\n}\n',
   },
   'mev-map': {
-    'README.md': "# MEV in Tempo's first million blocks\n\nWhich strategies exist, how much they extract, and who pays for it.\n\n| strategy | bundles | value (USD) |\n|---|---:|---:|\n| DEX arbitrage | 29,349 | 8,105 |\n| Liquidations | 11,066 | 3,316 |\n| Sandwiches | 7,698 | 6,999 |\n\nSee `report.md` for the write-up and `classify/` for the classifier.\n",
-    'classify/bundles.py': 'import json\nimport sys\n\nKINDS = ("arbitrage", "liquidation", "sandwich")\n\n\ndef classify(bundle):\n    swaps = [call for call in bundle["calls"] if call["kind"] == "swap"]\n    if len(swaps) >= 2 and swaps[0]["sender"] == swaps[-1]["sender"] and bundle["victim"]:\n        return "sandwich"\n    if any(call["kind"] == "liquidate" for call in bundle["calls"]):\n        return "liquidation"\n    return "arbitrage"\n\n\nif __name__ == "__main__":\n    for line in sys.stdin:\n        bundle = json.loads(line)\n        print(bundle["hash"], classify(bundle))\n',
-    'classify/test_bundles.py': 'from bundles import classify\n\n\ndef test_sandwich():\n    calls = [{"kind": "swap", "sender": "a"}, {"kind": "swap", "sender": "b"}, {"kind": "swap", "sender": "a"}]\n    assert classify({"calls": calls, "victim": "b"}) == "sandwich"\n',
+    'README.md':
+      "# MEV in Tempo's first million blocks\n\nWhich strategies exist, how much they extract, and who pays for it.\n\n| strategy | bundles | value (USD) |\n|---|---:|---:|\n| DEX arbitrage | 29,349 | 8,105 |\n| Liquidations | 11,066 | 3,316 |\n| Sandwiches | 7,698 | 6,999 |\n\nSee `report.md` for the write-up and `classify/` for the classifier.\n",
+    'classify/bundles.py':
+      'import json\nimport sys\n\nKINDS = ("arbitrage", "liquidation", "sandwich")\n\n\ndef classify(bundle):\n    swaps = [call for call in bundle["calls"] if call["kind"] == "swap"]\n    if len(swaps) >= 2 and swaps[0]["sender"] == swaps[-1]["sender"] and bundle["victim"]:\n        return "sandwich"\n    if any(call["kind"] == "liquidate" for call in bundle["calls"]):\n        return "liquidation"\n    return "arbitrage"\n\n\nif __name__ == "__main__":\n    for line in sys.stdin:\n        bundle = json.loads(line)\n        print(bundle["hash"], classify(bundle))\n',
+    'classify/test_bundles.py':
+      'from bundles import classify\n\n\ndef test_sandwich():\n    calls = [{"kind": "swap", "sender": "a"}, {"kind": "swap", "sender": "b"}, {"kind": "swap", "sender": "a"}]\n    assert classify({"calls": calls, "victim": "b"}) == "sandwich"\n',
     'index/blocks.sql': 'create table bundles (\n  hash text primary key,\n  block integer not null,\n  kind text,\n  value_usd real\n);\n',
-    'report.md': "# Final report\n\n1. 48,113 MEV bundles worth 18,420 USD in total.\n2. Arbitrage is 61% of bundles and mostly harmless: it keeps pegs tight.\n3. Sandwiches are 16% of bundles but 38% of value, from 4 searchers.\n4. Payment lanes left no room for sandwiches on transfers.\n",
+    'report.md':
+      '# Final report\n\n1. 48,113 MEV bundles worth 18,420 USD in total.\n2. Arbitrage is 61% of bundles and mostly harmless: it keeps pegs tight.\n3. Sandwiches are 16% of bundles but 38% of value, from 4 searchers.\n4. Payment lanes left no room for sandwiches on transfers.\n',
   },
 }
 
@@ -1256,7 +1597,14 @@ function commits(key: string) {
 
 function added(path: string, text: string): Change {
   const lines = text.replace(/\n$/, '').split('\n')
-  return { additions: lines.length, deletions: 0, oldPath: null, patch: `@@ -0,0 +1,${lines.length} @@\n${lines.map((line) => `+${line}`).join('\n')}\n`, path, state: 'A' }
+  return {
+    additions: lines.length,
+    deletions: 0,
+    oldPath: null,
+    patch: `@@ -0,0 +1,${lines.length} @@\n${lines.map((line) => `+${line}`).join('\n')}\n`,
+    path,
+    state: 'A',
+  }
 }
 
 export function git(url: string): Promise<unknown> {
@@ -1270,11 +1618,18 @@ export function git(url: string): Promise<unknown> {
   const read = parsed.pathname.split('/').at(-1)
   if (read === 'log') return delay(Limits.Fixture.readMs, { commits: log.map(({ paths: _paths, ...item }) => item), cursor: null })
   if (!commit) return Promise.reject(fail(Limits.Http.missing, 'not_found', 'No commit has this ref.'))
-  if (read === 'files') return delay(Limits.Fixture.readMs, { files: Object.keys(files).sort().map((path) => ({ path, type: 'blob' })) })
+  if (read === 'files')
+    return delay(Limits.Fixture.readMs, {
+      files: Object.keys(files)
+        .sort()
+        .map((path) => ({ path, type: 'blob' })),
+    })
   if (read === 'read') {
     const path = parsed.searchParams.get('path') ?? ''
     const text = files[path]
-    return text === undefined ? Promise.reject(fail(Limits.Http.missing, 'not_found', 'No file has this path.')) : delay(Limits.Fixture.readMs, { path, size: text.length, text })
+    return text === undefined
+      ? Promise.reject(fail(Limits.Http.missing, 'not_found', 'No file has this path.'))
+      : delay(Limits.Fixture.readMs, { path, size: text.length, text })
   }
   return delay(Limits.Fixture.readMs, { files: commit.paths.map((path) => added(path, files[path] ?? '')) })
 }
@@ -1357,7 +1712,9 @@ function spoken(text: string) {
 
 function mentions(swarm: Live, text: string) {
   const named = Mention.mentioned(text)
-  return members(swarm).filter((member) => named.includes(member.handle) || named.includes(Mention.handle(member.address))).map((member) => member.address)
+  return members(swarm)
+    .filter((member) => named.includes(member.handle) || named.includes(Mention.handle(member.address)))
+    .map((member) => member.address)
 }
 
 export function account(who: `0x${string}` | undefined): Promise<Account> {
@@ -1372,11 +1729,33 @@ export async function rider(who: string): Promise<Profile> {
   const handle = called(address)
   const grown = await treeView(treeId, { depth: Limits.Operations.riderTreeDepth })
   const items = grown.nodes
-    .filter((node) => node.form !== 'goal' && node.form !== 'triage' && (node.by.handle === handle || node.funders.some((funder) => funder.who.handle === handle)))
-    .map((node) => ({ created: node.by.handle === handle && !node.by.agent, node: node.id, ridden: node.funders.find((funder) => funder.who.handle === handle)?.amount ?? '0.000000', status: node.status, swarm: treeId, title: node.title }))
+    .filter(
+      (node) => node.form !== 'goal' && node.form !== 'triage' && (node.by.handle === handle || node.funders.some((funder) => funder.who.handle === handle)),
+    )
+    .map((node) => ({
+      created: node.by.handle === handle && !node.by.agent,
+      node: node.id,
+      ridden: node.funders.find((funder) => funder.who.handle === handle)?.amount ?? '0.000000',
+      status: node.status,
+      swarm: treeId,
+      title: node.title,
+    }))
     .sort((a, b) => Number(units(b.ridden) - units(a.ridden)))
-  const shown = fixtures.map(summary).sort((a, b) => Number(b.id === treeId) - Number(a.id === treeId)).slice(0, Limits.FixtureRiders.shownSwarms)
-  const swarms = shown.map((one, index) => ({ balance: one.balance, form: one.form, id: one.id, nickname: one.nickname, ridden: decimal(BigInt(Limits.FixtureRiders.firstRiddenMach - index * Limits.FixtureRiders.riddenStepMach) * Limits.FixtureMoney.machUnits), riders: one.contributors, since: one.createdAt, started: index === 1, title: one.title }))
+  const shown = fixtures
+    .map(summary)
+    .sort((a, b) => Number(b.id === treeId) - Number(a.id === treeId))
+    .slice(0, Limits.FixtureRiders.shownSwarms)
+  const swarms = shown.map((one, index) => ({
+    balance: one.balance,
+    form: one.form,
+    id: one.id,
+    nickname: one.nickname,
+    ridden: decimal(BigInt(Limits.FixtureRiders.firstRiddenMach - index * Limits.FixtureRiders.riddenStepMach) * Limits.FixtureMoney.machUnits),
+    riders: one.contributors,
+    since: one.createdAt,
+    started: index === 1,
+    title: one.title,
+  }))
   const ridden = decimal(swarms.reduce((sum, one) => sum + units(one.ridden), 0n))
   return delay(Limits.Fixture.readMs, { items, rider: { address, handle, name: names.get(address) ?? null }, ridden, swarms })
 }
@@ -1395,7 +1774,12 @@ const own: OwnAi = staged
       keys: scene.has('own') ? [{ added_at: Date.now(), hint: 'a4f2', provider: 'anthropic' }] : [],
       plans: {
         claude: { state: scene.has('own') ? 'authenticated' : 'signed_out' },
-        ...(scene.has('soon') ? {} : { antigravity: agy && !scene.has('signedout') ? { email: 'ada@gmail.com', state: 'authenticated' } : { state: 'signed_out' }, codex: { state: 'signed_out' } }),
+        ...(scene.has('soon')
+          ? {}
+          : {
+              antigravity: agy && !scene.has('signedout') ? { email: 'ada@gmail.com', state: 'authenticated' } : { state: 'signed_out' },
+              codex: { state: 'signed_out' },
+            }),
       },
       subject: visitor,
     }
@@ -1426,7 +1810,8 @@ export function ownAi(who: `0x${string}` | undefined) {
 }
 
 export function ownKey(provider: 'anthropic' | 'openai', key: string, who: `0x${string}` | undefined) {
-  if (who) own.keys = [...own.keys.filter((kept) => kept.provider !== provider), { added_at: Date.now(), hint: key.slice(key.length - [...'last'].length), provider }]
+  if (who)
+    own.keys = [...own.keys.filter((kept) => kept.provider !== provider), { added_at: Date.now(), hint: key.slice(key.length - [...'last'].length), provider }]
   return owned(who)
 }
 
@@ -1463,19 +1848,33 @@ export function ownSignOut(plan: Plan, who: `0x${string}` | undefined) {
 function lentTo(swarm: Live): `0x${string}`[] {
   if (swarm.lent) return swarm.lent
   if (swarm.poolSpec) return swarm.poolSpec.members.map((member) => member.rider)
-  return boardItems[swarm.id] ? ['0x1d9c000000000000000000000000000000000a41', '0x4f6000000000000000000000000000000000c4b3', ...(scene.has('lender') ? [visitor as `0x${string}`] : [])] : []
+  return boardItems[swarm.id]
+    ? ['0x1d9c000000000000000000000000000000000a41', '0x4f6000000000000000000000000000000000c4b3', ...(scene.has('lender') ? [visitor as `0x${string}`] : [])]
+    : []
 }
 
 export async function hostAi(id: string, on: boolean, who: `0x${string}` | undefined): Promise<Summary> {
   const swarm = await find(id)
   const harness = swarm.setup?.harness ?? 'claude'
   if (who && scene.has('lendfail')) throw fail(Limits.Http.upstream, 'upstream_failed', 'The gateway did not answer, so nothing changed.')
-  if (who && on && !Setup.credited(harness)) throw fail(Limits.Http.conflict, 'conflict', "An Antigravity swarm runs only on its creator's Antigravity plan: no rider's own AI or credit runs its model calls.")
+  if (who && on && !Setup.credited(harness))
+    throw fail(
+      Limits.Http.conflict,
+      'conflict',
+      "An Antigravity swarm runs only on its creator's Antigravity plan: no rider's own AI or credit runs its model calls.",
+    )
   const [plan, provider] = harness === 'claude' ? (['claude', 'anthropic'] as const) : (['codex', 'openai'] as const)
   const runs = own.plans[plan]?.state === 'authenticated' || own.keys.some((kept) => kept.provider === provider)
-  if (who && on && !runs) throw fail(Limits.Http.conflict, 'conflict', `This swarm's agent runs on ${harness === 'claude' ? 'Claude: connect your Claude plan or an Anthropic key' : 'Codex: connect your ChatGPT plan or an OpenAI key'} under Use your own AI first.`)
+  if (who && on && !runs)
+    throw fail(
+      Limits.Http.conflict,
+      'conflict',
+      `This swarm's agent runs on ${harness === 'claude' ? 'Claude: connect your Claude plan or an Anthropic key' : 'Codex: connect your ChatGPT plan or an OpenAI key'} under Use your own AI first.`,
+    )
   if (who) {
-    swarm.lent = on ? [...new Set([...lentTo(swarm), who.toLowerCase() as `0x${string}`])] : lentTo(swarm).filter((one) => one.toLowerCase() !== who.toLowerCase())
+    swarm.lent = on
+      ? [...new Set([...lentTo(swarm), who.toLowerCase() as `0x${string}`])]
+      : lentTo(swarm).filter((one) => one.toLowerCase() !== who.toLowerCase())
     if (on && swarm.status === 'paused' && poolOf(swarm)?.members.some((member) => member.resting === null)) {
       swarm.status = 'running'
       swarm.since = Date.now()
@@ -1492,7 +1891,8 @@ export function rename(who: `0x${string}` | undefined, name: string | null): Pro
   const wanted = name?.trim().replace(/^@/, '').toLowerCase() || null
   const wrong = wanted ? Mention.invalid(wanted) : undefined
   if (wrong) return Promise.reject(fail(Limits.Http.invalid, 'invalid_request', wrong))
-  if (wanted && [...names].some(([address, taken]) => taken === wanted && address !== who.toLowerCase())) return Promise.reject(fail(Limits.Http.conflict, 'conflict', `@${wanted} is taken. Pick another.`))
+  if (wanted && [...names].some(([address, taken]) => taken === wanted && address !== who.toLowerCase()))
+    return Promise.reject(fail(Limits.Http.conflict, 'conflict', `@${wanted} is taken. Pick another.`))
   if (wanted) names.set(who.toLowerCase(), wanted)
   else names.delete(who.toLowerCase())
   return account(who)
@@ -1500,7 +1900,15 @@ export function rename(who: `0x${string}` | undefined, name: string | null): Pro
 
 function steering(swarm: Live, amount: string, note: string): Said['steer'] {
   const found = swarm.notes.find((item) => item.note === note)
-  return { amount, backers: found?.backers ?? 1, live: swarm.status === 'running', note, noteId: found?.id ?? id(note), share: found?.share ?? 0, weight: found?.weight ?? amount }
+  return {
+    amount,
+    backers: found?.backers ?? 1,
+    live: swarm.status === 'running',
+    note,
+    noteId: found?.id ?? id(note),
+    share: found?.share ?? 0,
+    weight: found?.weight ?? amount,
+  }
 }
 
 const items: Record<string, readonly (readonly [message: number, title: string])[]> = Limits.FixtureRoom.items
@@ -1512,13 +1920,25 @@ const seededReactions: Record<string, readonly (readonly [message: number, emoji
 function longThreadTalk(): readonly (readonly [`0x${string}` | null, string, number])[] {
   const prompts: readonly (readonly [`0x${string}` | null, string])[] = [
     [gakonst, '@swarm Compare Groth16, PLONK, and Halo2 IPA verification latency on ARM64 and browser WASM. Keep all Rust code zero-unsafe.'],
-    [null, 'Starting the verification suite. I pinned `ark-groth16 0.5`, `halo2_proofs 0.3`, and `plonky2` on the ARM64 sandbox and generated deterministic test circuits for k=12 and k=14.'],
+    [
+      null,
+      'Starting the verification suite. I pinned `ark-groth16 0.5`, `halo2_proofs 0.3`, and `plonky2` on the ARM64 sandbox and generated deterministic test circuits for k=12 and k=14.',
+    ],
     [jxom, 'Make sure batch verification includes random linear combination scalar sampling cost — people always forget to time the Fiat-Shamir sponge.'],
-    [null, 'Good catch. Included full Blake2b and Poseidon2 transcript hashing in every measurement.\n\n| System | Single Verify | Batch-8 Verify | Proof Size |\n| --- | ---: | ---: | ---: |\n| Groth16 (BN254) | 1.98 ms | 1.42 ms / proof | 192 B |\n| PLONK (BN254) | 2.64 ms | 2.19 ms / proof | 768 B |\n| Halo2 IPA (k=14) | 7.12 ms | 6.81 ms / proof | 1.4 KiB |'],
+    [
+      null,
+      'Good catch. Included full Blake2b and Poseidon2 transcript hashing in every measurement.\n\n| System | Single Verify | Batch-8 Verify | Proof Size |\n| --- | ---: | ---: | ---: |\n| Groth16 (BN254) | 1.98 ms | 1.42 ms / proof | 192 B |\n| PLONK (BN254) | 2.64 ms | 2.19 ms / proof | 768 B |\n| Halo2 IPA (k=14) | 7.12 ms | 6.81 ms / proof | 1.4 KiB |',
+    ],
     [maya, 'That Groth16 batch-8 number is already fast enough for mobile light clients. What does the WASM binary size look like?'],
-    [null, 'Measured gzipped `wasm32-unknown-unknown` artifacts with `opt-level = "z"` and LTO enabled:\n\n```rust\npub fn verify_batch<E: Pairing>(vk: &PreparedVerifyingKey<E>, proofs: &[Proof<E>]) -> bool {\n    let mut acc = E::TargetField::one();\n    for proof in proofs {\n        acc *= E::pairing(proof.a, proof.b);\n    }\n    acc == vk.alpha_g1_beta_g2\n}\n```\n\nGroth16 clocks in at 118 KiB gzipped; Halo2 IPA is 312 KiB because of the polynomial commitment opening tables.'],
+    [
+      null,
+      'Measured gzipped `wasm32-unknown-unknown` artifacts with `opt-level = "z"` and LTO enabled:\n\n```rust\npub fn verify_batch<E: Pairing>(vk: &PreparedVerifyingKey<E>, proofs: &[Proof<E>]) -> bool {\n    let mut acc = E::TargetField::one();\n    for proof in proofs {\n        acc *= E::pairing(proof.a, proof.b);\n    }\n    acc == vk.alpha_g1_beta_g2\n}\n```\n\nGroth16 clocks in at 118 KiB gzipped; Halo2 IPA is 312 KiB because of the polynomial commitment opening tables.',
+    ],
     [gakonst, '@swarm Check constant-time Montgomery reduction in the Goldilocks field crate. Any branch depending on limb carry?'],
-    [null, 'Audited `goldilocks::reduce128`. Replaced one conditional subtraction with a branchless mask and verified equivalence against Sage over 100k random field elements.\n\n```rust\n#[inline(always)]\npub const fn sub_mod(a: u64, b: u64, modulus: u64) -> u64 {\n    let (diff, borrow) = a.overflowing_sub(b);\n    diff.wrapping_add(modulus & (0u64.wrapping_sub(borrow as u64)))\n}\n```'],
+    [
+      null,
+      'Audited `goldilocks::reduce128`. Replaced one conditional subtraction with a branchless mask and verified equivalence against Sage over 100k random field elements.\n\n```rust\n#[inline(always)]\npub const fn sub_mod(a: u64, b: u64, modulus: u64) -> u64 {\n    let (diff, borrow) = a.overflowing_sub(b);\n    diff.wrapping_add(modulus & (0u64.wrapping_sub(borrow as u64)))\n}\n```',
+    ],
   ]
   const out: (readonly [`0x${string}` | null, string, number])[] = []
   for (let i = 0; i < Limits.WebSandbox.longMessages; i++) {
@@ -1535,9 +1955,7 @@ const scenarioTalk: Record<string, readonly (readonly [`0x${string}` | null, str
     [null, 'Swarm configured in connected-only mode. No hosted sandboxes will be rented; waiting for a local GPU peer to attach.'],
     [gakonst, 'Bringing up the local H100 box now so it can claim the FlashAttention-3 warp specialization item.'],
   ],
-  'fresh-starting': [
-    [null, 'Booting sandbox and initializing the stablecoin settlement simulator (turn 0).'],
-  ],
+  'fresh-starting': [[null, 'Booting sandbox and initializing the stablecoin settlement simulator (turn 0).']],
   'goal-met-archived': [
     [gakonst, '@swarm Compare SHA-NI, AVX2 multi-buffer, and Apple M3 NEON SHA-256 throughput on 64 KiB messages.'],
     [null, 'Completed all three hardware profiles. Apple M3 ARMv8.2-A intrinsics hit 2.48 GiB/s single-core, ahead of Zen 4 SHA-NI at 2.14 GiB/s.'],
@@ -1549,7 +1967,10 @@ const scenarioTalk: Record<string, readonly (readonly [`0x${string}` | null, str
     [null, 'UTF-8/UTF-16 reader and canonical event stream are green (312/351 suite tests passing).'],
     [gakonst, 'Keep going on block-scalar chomping next — no unsafe pointer arithmetic in scanner.rs.'],
     [jxom, 'Make sure the full yaml-test-suite conformance matrix runs in CI once chomping passes.'],
-    [null, 'Hit daily session restart limit after Code Storage returned 503 Service Unavailable while saving scanner.rs. Waiting for guidance before retrying.'],
+    [
+      null,
+      'Hit daily session restart limit after Code Storage returned 503 Service Unavailable while saving scanner.rs. Waiting for guidance before retrying.',
+    ],
   ],
   'long-research-thread': longThreadTalk(),
   'needs-money-swarm': [
@@ -1588,7 +2009,15 @@ function seed(swarm: Live) {
   if (custom) {
     for (const [index, [author, raw, minutes]] of custom.entries()) {
       const text = author === null && !raw.startsWith('Update: ') ? 'Update: ' + raw : raw
-      swarm.chat.push({ artifact: null, at: at(minutes ?? custom.length - index), author, id: swarm.chat.length + 1, mentions: mentions(swarm, text), steer: null, text })
+      swarm.chat.push({
+        artifact: null,
+        at: at(minutes ?? custom.length - index),
+        author,
+        id: swarm.chat.length + 1,
+        mentions: mentions(swarm, text),
+        steer: null,
+        text,
+      })
     }
   } else {
     const settled = () => {
@@ -1597,9 +2026,20 @@ function seed(swarm: Live) {
         const node = grove.find((each) => each.title === title)
         if (item && node) item.node = node.id
       }
-      for (const [parent, person, line, minutes] of threads[swarm.id] ?? []) swarm.chat.push({ artifact: null, at: at(minutes), author: person === null ? null : (people[person] ?? visitor), id: swarm.chat.length + 1, mentions: [], parent, steer: null, text: spoken(line) })
+      for (const [parent, person, line, minutes] of threads[swarm.id] ?? [])
+        swarm.chat.push({
+          artifact: null,
+          at: at(minutes),
+          author: person === null ? null : (people[person] ?? visitor),
+          id: swarm.chat.length + 1,
+          mentions: [],
+          parent,
+          steer: null,
+          text: spoken(line),
+        })
       const known = reactionsOf(swarm)
-      for (const [message, emoji, who] of seededReactions[swarm.id] ?? []) known.set(message, [...(known.get(message) ?? []), { emoji, who: who.map((index) => people[index] ?? visitor) }])
+      for (const [message, emoji, who] of seededReactions[swarm.id] ?? [])
+        known.set(message, [...(known.get(message) ?? []), { emoji, who: who.map((index) => people[index] ?? visitor) }])
     }
     for (const [person, line, minutes, amount] of talk[swarm.id] ?? []) {
       const author = person === null ? null : (people[person] ?? visitor)
@@ -1611,18 +2051,45 @@ function seed(swarm: Live) {
         steer = steering(swarm, amount, Mention.idea(text))
       }
       const shown = person === null && line.startsWith('New artifact: ') ? (shelves[swarm.id] ?? []).find((item) => line.includes(item.title)) : undefined
-      swarm.chat.push({ artifact: shown ? { slug: shown.slug, title: shown.title } : null, at: at(minutes), author, id: swarm.chat.length + 1, mentions: mentions(swarm, text), steer, text })
+      swarm.chat.push({
+        artifact: shown ? { slug: shown.slug, title: shown.title } : null,
+        at: at(minutes),
+        author,
+        id: swarm.chat.length + 1,
+        mentions: mentions(swarm, text),
+        steer,
+        text,
+      })
     }
     settled()
   }
   const board = swarm.boardSpec?.items ?? boardItems[swarm.id]
   if (board) {
     const root = swarm.chat.length + 1
-    swarm.chat.push({ artifact: null, at: at(board.length * Limits.FixtureBoard.itemMinutes + 1), author: null, id: root, mentions: [], node: Drive.node, steer: null, text: 'Board: the goal, the plan and the backlog. The lead posts the next items here and works them without waiting for anyone. Reply in this thread to add an item or steer: your items go first.' })
+    swarm.chat.push({
+      artifact: null,
+      at: at(board.length * Limits.FixtureBoard.itemMinutes + 1),
+      author: null,
+      id: root,
+      mentions: [],
+      node: Drive.node,
+      steer: null,
+      text: 'Board: the goal, the plan and the backlog. The lead posts the next items here and works them without waiting for anyone. Reply in this thread to add an item or steer: your items go first.',
+    })
     for (const [index, [title, , source]] of [...board.entries()].reverse())
-      swarm.chat.push({ artifact: null, at: at((index + 1) * Limits.FixtureBoard.itemMinutes), author: source === 'human' ? (people[1] ?? visitor) : null, id: swarm.chat.length + 1, mentions: [], parent: root, steer: null, text: source === 'human' ? title : 'Next: ' + title })
+      swarm.chat.push({
+        artifact: null,
+        at: at((index + 1) * Limits.FixtureBoard.itemMinutes),
+        author: source === 'human' ? (people[1] ?? visitor) : null,
+        id: swarm.chat.length + 1,
+        mentions: [],
+        parent: root,
+        steer: null,
+        text: source === 'human' ? title : 'Next: ' + title,
+      })
     const halt = boardHalt(swarm)
-    if (halt) swarm.chat.push({ artifact: null, at: at(0), author: null, id: swarm.chat.length + 1, mentions: [], parent: root, steer: null, text: Drive.reason(halt) })
+    if (halt)
+      swarm.chat.push({ artifact: null, at: at(0), author: null, id: swarm.chat.length + 1, mentions: [], parent: root, steer: null, text: Drive.reason(halt) })
   }
   return swarm
 }
@@ -1642,22 +2109,26 @@ function members(swarm: Live): Member[] {
   for (const item of swarm.chat) if (item.author) add(item.author, 0n, 0n, undefined, item.at)
   for (const steer of swarm.steers) if (found.has(steer.contributor)) add(steer.contributor, 0n, units(steer.amount), undefined, Date.now())
   for (const put of planted.get(swarm.id) ?? []) if (found.has(put.contributor)) add(put.contributor, 0n, put.amount, undefined, Date.now())
-  return [...found].sort((a, b) => a[1].since - b[1].since).map(([address, item]) => ({
-    address,
-    available: decimal(item.backed > item.steered ? item.backed - item.steered : 0n),
-    backed: decimal(item.backed),
-    handle: called(address),
-    since: item.since,
-    steered: decimal(item.steered),
-    ways: [...item.ways],
-  }))
+  return [...found]
+    .sort((a, b) => a[1].since - b[1].since)
+    .map(([address, item]) => ({
+      address,
+      available: decimal(item.backed > item.steered ? item.backed - item.steered : 0n),
+      backed: decimal(item.backed),
+      handle: called(address),
+      since: item.since,
+      steered: decimal(item.steered),
+      ways: [...item.ways],
+    }))
 }
 
 function me(swarm: Live, who: `0x${string}` | undefined): Me | null {
   if (!who) return null
   const found = scene.has('outsider') ? undefined : members(swarm).find((member) => member.address.toLowerCase() === who.toLowerCase())
   if (found && scene.has('spent')) return { ...found, available: '0.000000', member: true, steered: found.backed }
-  return found ? { ...found, member: true } : { address: who, available: '0.000000', backed: '0.000000', handle: called(who), member: false, since: 0, steered: '0.000000', ways: [] }
+  return found
+    ? { ...found, member: true }
+    : { address: who, available: '0.000000', backed: '0.000000', handle: called(who), member: false, since: 0, steered: '0.000000', ways: [] }
 }
 
 function fail(status: number, code: string, detail: string) {
@@ -1670,7 +2141,21 @@ function tell(key: string, event: Chatter) {
 
 export function lent(key: string): { hands: Lent[] } {
   if (key !== 'bench-coders') return { hands: [] }
-  return { hands: [{ at: Date.now() - Limits.FixtureLent.agoMs, channels: '0.042000', charged: '0.042000', connected: true, earned: '0.042000', label: "tensorbox's 4090", name: 'gpu-box-7a1c', price: '$0.002 a command', requests: Limits.FixtureLent.requests }] }
+  return {
+    hands: [
+      {
+        at: Date.now() - Limits.FixtureLent.agoMs,
+        channels: '0.042000',
+        charged: '0.042000',
+        connected: true,
+        earned: '0.042000',
+        label: "tensorbox's 4090",
+        name: 'gpu-box-7a1c',
+        price: '$0.002 a command',
+        requests: Limits.FixtureLent.requests,
+      },
+    ],
+  }
 }
 
 const reactions = new Map<string, Map<number, Reaction[]>>()
@@ -1733,7 +2218,13 @@ export async function room(key: string, query: { after?: number; before?: number
   const swarm = seed(await find(key))
   if (scene.has('roomdown')) throw fail(Limits.Http.unavailable, 'unavailable', 'The room is not answering right now.')
   const top = swarm.chat.filter((item) => item.parent === undefined)
-  const messages = (query.before ? top.filter((item) => item.id < (query.before ?? 0)).slice(-Limits.Operations.messagesPage) : query.after ? top.filter((item) => item.id > (query.after ?? 0)) : top.slice(-Limits.Operations.messagesPage)).map((item) => decorated(swarm, item))
+  const messages = (
+    query.before
+      ? top.filter((item) => item.id < (query.before ?? 0)).slice(-Limits.Operations.messagesPage)
+      : query.after
+        ? top.filter((item) => item.id > (query.after ?? 0))
+        : top.slice(-Limits.Operations.messagesPage)
+  ).map((item) => decorated(swarm, item))
   return delay(Limits.Fixture.readMs, { me: me(swarm, who), members: members(swarm), messages, next: messages.at(-1)?.id ?? query.after ?? 0 })
 }
 
@@ -1743,7 +2234,13 @@ export async function replies(key: string, message: number, after: number, who: 
   const parent = swarm.chat.find((item) => item.id === top)
   if (top === undefined || !parent) throw fail(Limits.Http.missing, 'not_found', 'No message in this room has that id.')
   const list = swarm.chat.filter((item) => item.parent === top && item.id > after && item.node === topic).map((item) => decorated(swarm, item))
-  return delay(Limits.Fixture.repliesMs, { me: me(swarm, who), members: members(swarm), next: list.at(-1)?.id ?? after, parent: decorated(swarm, parent), replies: list })
+  return delay(Limits.Fixture.repliesMs, {
+    me: me(swarm, who),
+    members: members(swarm),
+    next: list.at(-1)?.id ?? after,
+    parent: decorated(swarm, parent),
+    replies: list,
+  })
 }
 
 export async function react(key: string, message: number, input: { emoji: string; on: boolean }, who: `0x${string}` | undefined): Promise<Reacted> {
@@ -1753,7 +2250,10 @@ export async function react(key: string, message: number, input: { emoji: string
   if (!swarm.chat.some((item) => item.id === message)) throw fail(Limits.Http.missing, 'not_found', 'No message in this room has that id.')
   const known = reactionsOf(swarm)
   const mine = who.toLowerCase() as `0x${string}`
-  const list = (known.get(message) ?? []).map((item) => ({ emoji: item.emoji, who: item.who.filter((address) => item.emoji !== input.emoji || address !== mine) }))
+  const list = (known.get(message) ?? []).map((item) => ({
+    emoji: item.emoji,
+    who: item.who.filter((address) => item.emoji !== input.emoji || address !== mine),
+  }))
   const found = list.find((item) => item.emoji === input.emoji)
   if (input.on && found) found.who.push(mine)
   else if (input.on) list.push({ emoji: input.emoji, who: [mine] })
@@ -1763,41 +2263,88 @@ export async function react(key: string, message: number, input: { emoji: string
   return delay(Limits.Fixture.reactMs, { id: message, reactions: kept })
 }
 
-export async function say(key: string, input: { artifact?: boolean; parent?: number; steer?: string; text: string; topic?: string }, who: `0x${string}` | undefined): Promise<Posted> {
+export async function say(
+  key: string,
+  input: { artifact?: boolean; parent?: number; steer?: string; text: string; topic?: string },
+  who: `0x${string}` | undefined,
+): Promise<Posted> {
   const swarm = seed(await find(key))
   if (scene.has('stall')) return new Promise<Posted>(() => {})
-  if (scene.has('mute')) return new Promise<Posted>((_, reject) => setTimeout(() => reject(fail(Limits.Http.unavailable, 'unavailable', 'The room is not answering right now.')), Limits.Fixture.askMs))
+  if (scene.has('mute'))
+    return new Promise<Posted>((_, reject) =>
+      setTimeout(() => reject(fail(Limits.Http.unavailable, 'unavailable', 'The room is not answering right now.')), Limits.Fixture.askMs),
+    )
   if (!who) throw fail(Limits.Http.unauthorized, 'unauthorized', 'Sign in with Tempo ID to post in a room.')
   if (!names.has(who.toLowerCase())) throw fail(Limits.Http.forbidden, 'username_required', 'Pick a username first.')
   const self = me(swarm, who) as Me
   const seated = swarm.steering === 'team' ? rostered(swarm).seats.find((found) => found.address === who.toLowerCase()) : undefined
   const owns = swarm.owner.toLowerCase() === who.toLowerCase()
-  if (!self?.member && !seated && !owns) throw fail(Limits.Http.forbidden, 'not_member', 'Ride this swarm first: money or a lent machine lets you post in its room.')
+  if (!self?.member && !seated && !owns)
+    throw fail(Limits.Http.forbidden, 'not_member', 'Ride this swarm first: money or a lent machine lets you post in its room.')
   const text = input.text.trim()
   if (input.topic !== undefined) {
     const root = swarm.chat.find((item) => item.node === Drive.node && item.parent === undefined)
     if (!root || !Drive.topic(input.topic)) throw fail(Limits.Http.missing, 'not_found', 'No Board item or agent in this swarm has that id.')
     const node = input.topic
-    const reply = post(key, swarm, { artifact: null, at: Date.now(), author: who, id: (swarm.chat.at(-1)?.id ?? 0) + 1, mentions: mentions(swarm, text), node, parent: root.id, steer: null, text })
+    const reply = post(key, swarm, {
+      artifact: null,
+      at: Date.now(),
+      author: who,
+      id: (swarm.chat.at(-1)?.id ?? 0) + 1,
+      mentions: mentions(swarm, text),
+      node,
+      parent: root.id,
+      steer: null,
+      text,
+    })
     changed(key, ['detail'])
     if (node.startsWith('agent:'))
-      setTimeout(() => void post(key, swarm, { artifact: null, at: Date.now(), author: null, id: (swarm.chat.at(-1)?.id ?? 0) + 1, mentions: [], node, parent: root.id, steer: null, text: 'Got it. I will fold that into my next step and report back here.' }), Limits.Fixture.askMs)
+      setTimeout(
+        () =>
+          void post(key, swarm, {
+            artifact: null,
+            at: Date.now(),
+            author: null,
+            id: (swarm.chat.at(-1)?.id ?? 0) + 1,
+            mentions: [],
+            node,
+            parent: root.id,
+            steer: null,
+            text: 'Got it. I will fold that into my next step and report back here.',
+          }),
+        Limits.Fixture.askMs,
+      )
     return delay(Limits.Fixture.postMs, { me: self, message: reply })
   }
   if (input.parent !== undefined) {
     if (Mention.steers(text)) throw fail(Limits.Http.invalid, 'invalid_request', '@swarm goes in the room, not in a thread: post it as its own message.')
     const parent = rooted(swarm, input.parent)
     if (parent === undefined) throw fail(Limits.Http.missing, 'not_found', 'No message in this room has that id to reply to.')
-    const reply = post(key, swarm, { artifact: null, at: Date.now(), author: who, id: (swarm.chat.at(-1)?.id ?? 0) + 1, mentions: mentions(swarm, text), parent, steer: null, text })
+    const reply = post(key, swarm, {
+      artifact: null,
+      at: Date.now(),
+      author: who,
+      id: (swarm.chat.at(-1)?.id ?? 0) + 1,
+      mentions: mentions(swarm, text),
+      parent,
+      steer: null,
+      text,
+    })
     return delay(Limits.Fixture.postMs, { me: self, message: reply })
   }
-  if (swarm.steering === 'team' && Mention.steers(text) && !seated) throw fail(Limits.Http.forbidden, 'not_member', "Only this swarm's team steers it. Its admins add who may: ask one of them in the room.")
+  if (swarm.steering === 'team' && Mention.steers(text) && !seated)
+    throw fail(Limits.Http.forbidden, 'not_member', "Only this swarm's team steers it. Its admins add who may: ask one of them in the room.")
   let steer: Said['steer'] = null
   if (Mention.steers(text)) {
     const note = Mention.idea(text)
     if (note.length < Limits.Operations.steerLeastChars) throw fail(Limits.Http.invalid, 'invalid_request', 'Say what the swarm should do after @swarm.')
     if (!input.steer) throw fail(Limits.Http.invalid, 'invalid_request', '@swarm steers the swarm with money: say how much of your backing goes behind it.')
-    if (seated ? units(input.steer) > units(seated.left) : units(input.steer) > units(self.available)) throw fail(Limits.Http.conflict, 'insufficient_balance', `You have ${usd(self.available)} of backing not yet behind a note. Put new money behind this idea instead.`)
+    if (seated ? units(input.steer) > units(seated.left) : units(input.steer) > units(self.available))
+      throw fail(
+        Limits.Http.conflict,
+        'insufficient_balance',
+        `You have ${usd(self.available)} of backing not yet behind a note. Put new money behind this idea instead.`,
+      )
     swarm.steers.push({ amount: decimal(units(input.steer)), contributor: who, note })
     swarm.steered.add(note)
     settle(swarm)
@@ -1805,16 +2352,31 @@ export async function say(key: string, input: { artifact?: boolean; parent?: num
     if (swarm.status === 'running') push(swarm, 'steer', `Steered the agent toward "${note}"`, null, Date.now())
     changed(key, ['detail', 'members'])
   }
-  const message = post(key, swarm, { artifact: null, at: Date.now(), author: who, id: (swarm.chat.at(-1)?.id ?? 0) + 1, mentions: mentions(swarm, text), steer, text })
+  const message = post(key, swarm, {
+    artifact: null,
+    at: Date.now(),
+    author: who,
+    id: (swarm.chat.at(-1)?.id ?? 0) + 1,
+    mentions: mentions(swarm, text),
+    steer,
+    text,
+  })
   return delay(Limits.Fixture.postMs, { me: me(swarm, who) as Me, message })
 }
 
-export async function btw(key: string, input: { branch?: number; question: string; thread: readonly { answer: string; question: string }[] }, who: `0x${string}` | undefined) {
+export async function btw(
+  key: string,
+  input: { branch?: number; question: string; thread: readonly { answer: string; question: string }[] },
+  who: `0x${string}` | undefined,
+) {
   const swarm = seed(await find(key))
   if (!who) throw fail(Limits.Http.unauthorized, 'unauthorized', 'Sign in with Tempo ID to ask the swarm side questions.')
   if (!names.has(who.toLowerCase())) throw fail(Limits.Http.forbidden, 'username_required', 'Pick a username first.')
   const asker = me(swarm, who)
-  if (!(asker?.member && units(asker.backed) >= Limits.Operations.transferLeastUnits) && !(swarm.steering === 'team' && rostered(swarm).seats.some((found) => found.address === who.toLowerCase())))
+  if (
+    !(asker?.member && units(asker.backed) >= Limits.Operations.transferLeastUnits) &&
+    !(swarm.steering === 'team' && rostered(swarm).seats.some((found) => found.address === who.toLowerCase()))
+  )
     throw fail(Limits.Http.forbidden, 'not_member', "Side questions are paid from the swarm's money, so they take at least $0.01 of your own sent to it.")
   const branch = input.branch === undefined ? undefined : grown(swarm).find((found) => found.id === input.branch)
   const answer = `${branch ? `${branch.role}, from what it has done on its branch` : `From what it has done so far on "${swarm.title}"`}: ${input.thread.length ? 'building on your earlier questions, ' : ''}it would answer "${input.question.trim()}" from its last update without stopping its work.`
@@ -1854,44 +2416,64 @@ export function chatter(key: string, listen: boolean, listener: (event: Chatter 
   const set = listeners.get(key) ?? new Set()
   set.add(listener)
   listeners.set(key, set)
-  const presence = () => listener({ online: [people[1], people[Limits.FixturePeople.tensorbox], ...(here ? [visitor as `0x${string}`] : [])], type: 'presence', watching: Limits.FixtureRoom.watching + (here ? 1 : 0) })
+  const presence = () =>
+    listener({
+      online: [people[1], people[Limits.FixturePeople.tensorbox], ...(here ? [visitor as `0x${string}`] : [])],
+      type: 'presence',
+      watching: Limits.FixtureRoom.watching + (here ? 1 : 0),
+    })
   const next = () => {
-    timer = setTimeout(() => {
-      void find(key).then((swarm) => {
-        if (!alive) return
-        if (swarm.status !== 'running') return next()
-        const person = Limits.FixtureRoom.typists[turn % Limits.FixtureRoom.typists.length] ?? 1
-        const author = people[person] ?? visitor
-        listener({ address: author, type: 'typing' })
-        setTimeout(() => {
+    timer = setTimeout(
+      () => {
+        void find(key).then((swarm) => {
           if (!alive) return
-          const text = spoken(remarks[turn % remarks.length] ?? '')
-          turn++
-          const message: Said = { artifact: null, at: Date.now(), author, id: (seed(swarm).chat.at(-1)?.id ?? 0) + 1, mentions: mentions(swarm, text), steer: null, text }
-          swarm.chat.push(message)
-          tell(key, { message, type: 'said' })
-          next()
-        }, Limits.Fixture.typingMs)
-      })
-    }, Limits.Fixture.chatterMs + ((turn * Limits.FixtureScript.jitterPrime) % Limits.Fixture.chatterJitterMs))
+          if (swarm.status !== 'running') return next()
+          const person = Limits.FixtureRoom.typists[turn % Limits.FixtureRoom.typists.length] ?? 1
+          const author = people[person] ?? visitor
+          listener({ address: author, type: 'typing' })
+          setTimeout(() => {
+            if (!alive) return
+            const text = spoken(remarks[turn % remarks.length] ?? '')
+            turn++
+            const message: Said = {
+              artifact: null,
+              at: Date.now(),
+              author,
+              id: (seed(swarm).chat.at(-1)?.id ?? 0) + 1,
+              mentions: mentions(swarm, text),
+              steer: null,
+              text,
+            }
+            swarm.chat.push(message)
+            tell(key, { message, type: 'said' })
+            next()
+          }, Limits.Fixture.typingMs)
+        })
+      },
+      Limits.Fixture.chatterMs + ((turn * Limits.FixtureScript.jitterPrime) % Limits.Fixture.chatterJitterMs),
+    )
   }
   const follow = () => {
     let sent: string | undefined
     let fed = 0
     let updates = 0
     watch = setInterval(() => {
-      void find(key).then((swarm) => {
-        if (!alive) return
-        const now = pulse(swarm)
-        const json = JSON.stringify(now)
-        if (sent !== undefined && json !== sent) listener({ type: 'pulse', version: version(key), ...now })
-        const grown = sent !== undefined && swarm.status !== 'running' && swarm.feed.length > fed
-        const updated = sent !== undefined && swarm.updates.length > updates
-        if (grown || updated) listener({ parts: [...(grown ? (['feed'] as const) : []), ...(updated ? (['detail'] as const) : [])], type: 'changed', version: version(key) })
-        sent = json
-        fed = swarm.feed.length
-        updates = swarm.updates.length
-      }, () => {})
+      void find(key).then(
+        (swarm) => {
+          if (!alive) return
+          const now = pulse(swarm)
+          const json = JSON.stringify(now)
+          if (sent !== undefined && json !== sent) listener({ type: 'pulse', version: version(key), ...now })
+          const grown = sent !== undefined && swarm.status !== 'running' && swarm.feed.length > fed
+          const updated = sent !== undefined && swarm.updates.length > updates
+          if (grown || updated)
+            listener({ parts: [...(grown ? (['feed'] as const) : []), ...(updated ? (['detail'] as const) : [])], type: 'changed', version: version(key) })
+          sent = json
+          fed = swarm.feed.length
+          updates = swarm.updates.length
+        },
+        () => {},
+      )
     }, Limits.Fixture.pulseMs)
   }
   setTimeout(() => {
@@ -1953,15 +2535,22 @@ function rostered(swarm: Live): Roster {
   const found = rosters.get(swarm.id)
   if (found) return { ...found, steering: swarm.steering }
   const owner = swarm.owner.toLowerCase() as `0x${string}`
-  const seats = swarm.steering === 'team' ? [{ address: owner, handle: called(owner), left: swarm.balance, limit: null, role: 'admin' as const, spent: '0.000000' }] : []
+  const seats =
+    swarm.steering === 'team' ? [{ address: owner, handle: called(owner), left: swarm.balance, limit: null, role: 'admin' as const, spent: '0.000000' }] : []
   return { admins: [owner], memberBudget: null, seats, steering: swarm.steering, team: null }
 }
 
-export async function edit(key: string, who: `0x${string}` | undefined, edits: { nickname?: string | null; picture?: Summary['picture']; title?: string }): Promise<Summary> {
+export async function edit(
+  key: string,
+  who: `0x${string}` | undefined,
+  edits: { nickname?: string | null; picture?: Summary['picture']; title?: string },
+): Promise<Summary> {
   const swarm = seed(await find(key))
   if (!who) throw fail(Limits.Http.unauthorized, 'unauthorized', "Sign in with Tempo ID as one of the swarm's admins.")
-  if (!rostered(swarm).admins.includes(who.toLowerCase() as `0x${string}`)) throw fail(Limits.Http.forbidden, 'access_denied', "Only the swarm's admins and the operator name it.")
-  if (edits.nickname && fixtures.some((other) => other.id !== swarm.id && other.nickname === edits.nickname)) throw fail(Limits.Http.conflict, 'conflict', 'Another swarm is called ' + edits.nickname + '.')
+  if (!rostered(swarm).admins.includes(who.toLowerCase() as `0x${string}`))
+    throw fail(Limits.Http.forbidden, 'access_denied', "Only the swarm's admins and the operator name it.")
+  if (edits.nickname && fixtures.some((other) => other.id !== swarm.id && other.nickname === edits.nickname))
+    throw fail(Limits.Http.conflict, 'conflict', 'Another swarm is called ' + edits.nickname + '.')
   if (edits.title !== undefined) swarm.title = edits.title.trim()
   if (edits.nickname !== undefined) swarm.nickname = edits.nickname
   if (edits.picture !== undefined) swarm.picture = edits.picture
@@ -1979,7 +2568,8 @@ export async function team(key: string): Promise<Roster> {
 
 function governed(swarm: Live, who: `0x${string}` | undefined) {
   if (!who) throw fail(Limits.Http.unauthorized, 'unauthorized', 'Sign in with Tempo ID to manage who steers a swarm.')
-  if (!rostered(swarm).admins.includes(who.toLowerCase() as `0x${string}`)) throw fail(Limits.Http.forbidden, 'access_denied', "Only this swarm's admins choose who steers it.")
+  if (!rostered(swarm).admins.includes(who.toLowerCase() as `0x${string}`))
+    throw fail(Limits.Http.forbidden, 'access_denied', "Only this swarm's admins choose who steers it.")
 }
 
 function regrouped(swarm: Live, next: Roster) {
@@ -1998,10 +2588,18 @@ export async function govern(key: string, input: { memberBudget?: number | null;
     tell(key, { roster: current, type: 'roster' })
     return delay(Limits.Fixture.postMs, current)
   }
-  return regrouped(swarm, { ...current, memberBudget: input.memberBudget === null ? null : decimal(units(String(input.memberBudget))), team: current.team ?? team0 })
+  return regrouped(swarm, {
+    ...current,
+    memberBudget: input.memberBudget === null ? null : decimal(units(String(input.memberBudget))),
+    team: current.team ?? team0,
+  })
 }
 
-export async function seat(key: string, input: { budget?: number | null; member: string; role: 'admin' | 'member' }, who: `0x${string}` | undefined): Promise<Roster> {
+export async function seat(
+  key: string,
+  input: { budget?: number | null; member: string; role: 'admin' | 'member' },
+  who: `0x${string}` | undefined,
+): Promise<Roster> {
   const swarm = seed(await find(key))
   governed(swarm, who)
   const asked = input.member.trim().replace(/^@/, '').toLowerCase()
@@ -2009,19 +2607,29 @@ export async function seat(key: string, input: { budget?: number | null; member:
   if (!address) throw fail(Limits.Http.missing, 'not_found', `No one is called @${asked}.`)
   const current = rostered(swarm)
   const limit = input.budget === undefined || input.budget === null ? current.memberBudget : decimal(units(String(input.budget)))
-  const seats = [...current.seats.filter((found) => found.address !== address), { address, handle: called(address), left: limit ?? swarm.balance, limit, role: input.role, spent: '0.000000' }]
-  return regrouped(swarm, { ...current, admins: seats.filter((found) => found.role === 'admin').map((found) => found.address), seats, team: current.team ?? team0 })
+  const seats = [
+    ...current.seats.filter((found) => found.address !== address),
+    { address, handle: called(address), left: limit ?? swarm.balance, limit, role: input.role, spent: '0.000000' },
+  ]
+  return regrouped(swarm, {
+    ...current,
+    admins: seats.filter((found) => found.role === 'admin').map((found) => found.address),
+    seats,
+    team: current.team ?? team0,
+  })
 }
 
 export async function unseat(key: string, member: string, who: `0x${string}` | undefined): Promise<Roster> {
   const swarm = seed(await find(key))
   const current = rosters.get(key)
   if (!who) throw fail(Limits.Http.unauthorized, 'unauthorized', "Sign in with Tempo ID to leave or manage a swarm's team.")
-  if (!current) throw member.toLowerCase() === swarm.owner.toLowerCase() ? fail(Limits.Http.conflict, 'conflict', "The swarm's last admin stays: add another admin first.") : fail(Limits.Http.missing, 'not_found', "No one else is on this swarm's team.")
+  if (!current)
+    throw member.toLowerCase() === swarm.owner.toLowerCase()
+      ? fail(Limits.Http.conflict, 'conflict', "The swarm's last admin stays: add another admin first.")
+      : fail(Limits.Http.missing, 'not_found', "No one else is on this swarm's team.")
   const seats = current.seats.filter((found) => found.address !== member.toLowerCase())
   return regrouped(swarm, { ...current, admins: seats.filter((found) => found.role === 'admin').map((found) => found.address), seats })
 }
-
 
 type Sprout = readonly [number, number | null, string, string, Branch['state'], string | null, string | null]
 
@@ -2038,10 +2646,33 @@ const errors: Record<number, string> = {
 }
 
 const found: Record<number, string> = {
-  [Limits.FixtureBranches.attention4]: JSON.stringify({ best_commit_dir: '/w/attention4_best', best_speedup: Limits.FixtureBranches.attention4Speedup, blockers: 'No correctness or infrastructure blockers. Further gains likely need a cache-gather redesign.', files_changed: ['attn.py'], summary: 'Best commit 4be1c0d. Gathered both KV heads per program in verify attention and split the softmax across warps, 1.37x over SGLang on the six loads. Configuration sweeps past that had diminishing returns.' }, null, 2),
-  [Limits.FixtureBranches.moe5]: JSON.stringify({ best_commit_dir: '/w/moe5_best', best_speedup: Limits.FixtureBranches.moe5Speedup, blockers: 'No active blockers. Small gains are close to the timing noise.', files_changed: ['moe.py'], summary: 'Best commit cfae32e. Fused pre-expert RMSNorm and local-id mapping with Marlin-compatible alignment in one Triton launch. Both best and final runs passed 13/13 judge tests.' }, null, 2),
+  [Limits.FixtureBranches.attention4]: JSON.stringify(
+    {
+      best_commit_dir: '/w/attention4_best',
+      best_speedup: Limits.FixtureBranches.attention4Speedup,
+      blockers: 'No correctness or infrastructure blockers. Further gains likely need a cache-gather redesign.',
+      files_changed: ['attn.py'],
+      summary:
+        'Best commit 4be1c0d. Gathered both KV heads per program in verify attention and split the softmax across warps, 1.37x over SGLang on the six loads. Configuration sweeps past that had diminishing returns.',
+    },
+    null,
+    2,
+  ),
+  [Limits.FixtureBranches.moe5]: JSON.stringify(
+    {
+      best_commit_dir: '/w/moe5_best',
+      best_speedup: Limits.FixtureBranches.moe5Speedup,
+      blockers: 'No active blockers. Small gains are close to the timing noise.',
+      files_changed: ['moe.py'],
+      summary:
+        'Best commit cfae32e. Fused pre-expert RMSNorm and local-id mapping with Marlin-compatible alignment in one Triton launch. Both best and final runs passed 13/13 judge tests.',
+    },
+    null,
+    2,
+  ),
   2: '18 parsing tasks with hidden tests, in `tasks/parse/`. Two of them (nested generics, raw strings) fail on every model so far.',
-  [Limits.FixtureBranches.licenseCheck]: 'Seven of the nine shortlisted models allow commercial use. **Llama 4** needs a separate license above 700M monthly users, and **Command R+** is non-commercial only. Details in `licenses.md`.',
+  [Limits.FixtureBranches.licenseCheck]:
+    'Seven of the nine shortlisted models allow commercial use. **Llama 4** needs a separate license above 700M monthly users, and **Command R+** is non-commercial only. Details in `licenses.md`.',
 }
 
 function grown(swarm: Live): Branch[] {
@@ -2061,7 +2692,10 @@ function grown(swarm: Live): Branch[] {
       budget: total === null ? null : decimal(total),
       error: errors[id] ?? null,
       funded: decimal(funded > 0n ? funded : 0n),
-      funders: [...shares].filter(([, amount]) => amount > 0n).sort((a, b) => (b[1] > a[1] ? 1 : -1)).map(([address, amount]) => ({ address, amount: decimal(amount), handle: called(address) })),
+      funders: [...shares]
+        .filter(([, amount]) => amount > 0n)
+        .sort((a, b) => (b[1] > a[1] ? 1 : -1))
+        .map(([address, amount]) => ({ address, amount: decimal(amount), handle: called(address) })),
       id,
       left: total === null || used === null ? null : decimal(total > used ? total - used : 0n),
       parent,
@@ -2085,7 +2719,8 @@ function directing(swarm: Live, who: `0x${string}` | undefined) {
   if (!who) throw fail(Limits.Http.unauthorized, 'unauthorized', "Sign in with Tempo ID to direct a swarm's money.")
   if (!names.has(who.toLowerCase())) throw fail(Limits.Http.forbidden, 'username_required', 'Pick a username first.')
   const seated = swarm.steering === 'team' ? rostered(swarm).seats.find((found) => found.address === who.toLowerCase()) : undefined
-  if (swarm.steering === 'team' && !seated) throw fail(Limits.Http.forbidden, 'not_member', "Only this swarm's team directs its money. Its admins add who may: ask one of them in the room.")
+  if (swarm.steering === 'team' && !seated)
+    throw fail(Limits.Http.forbidden, 'not_member', "Only this swarm's team directs its money. Its admins add who may: ask one of them in the room.")
   return seated
 }
 
@@ -2102,13 +2737,21 @@ export async function stop(key: string, branch: number, who: `0x${string}` | und
   const left = target.budget === null ? funded : target.left === null ? 0n : units(target.left)
   const back = left < funded ? left : funded
   if (back > 0n)
-    planted.set(swarm.id, [...(planted.get(swarm.id) ?? []), ...target.funders.map((funder) => ({ amount: -(back * units(funder.amount)) / funded, branch, contributor: funder.address }))])
+    planted.set(swarm.id, [
+      ...(planted.get(swarm.id) ?? []),
+      ...target.funders.map((funder) => ({ amount: -(back * units(funder.amount)) / funded, branch, contributor: funder.address })),
+    ])
   push(swarm, 'status', `${Mention.at(called(who as string))} stopped ${target.role} (branch ${branch}).`, null, Date.now())
   changed(key, ['branches', 'members'])
   return delay(Limits.Fixture.moveMs, grown(swarm).find((found) => found.id === branch) as Branch)
 }
 
-export async function fund(key: string, branch: number, input: { amount: string; artifact?: boolean; message?: string }, who: `0x${string}` | undefined): Promise<Branch> {
+export async function fund(
+  key: string,
+  branch: number,
+  input: { amount: string; artifact?: boolean; message?: string },
+  who: `0x${string}` | undefined,
+): Promise<Branch> {
   const swarm = seed(await find(key))
   const seated = directing(swarm, who)
   const target = grown(swarm).find((found) => found.id === branch && found.parent === null)
@@ -2116,16 +2759,35 @@ export async function fund(key: string, branch: number, input: { amount: string;
   const self = me(swarm, who)
   const amount = units(input.amount)
   if (!seated && (!self?.member || amount > units(self.available)))
-    throw fail(Limits.Http.conflict, 'insufficient_balance', `You have ${usd(self?.available ?? '0')} of backing not yet behind a note or branch. Put new money behind this branch instead.`)
+    throw fail(
+      Limits.Http.conflict,
+      'insufficient_balance',
+      `You have ${usd(self?.available ?? '0')} of backing not yet behind a note or branch. Put new money behind this branch instead.`,
+    )
   planted.set(swarm.id, [...(planted.get(swarm.id) ?? []), { amount, branch, contributor: who as `0x${string}` }])
   if (target.starved) woken.add(`${swarm.id}:${branch}`)
   const after = grown(swarm).find((found) => found.id === branch) as Branch
   if (input.message) {
     const at = Date.now()
     const seq = (swarm.feed.at(-1)?.seq ?? 0) + 1
-    swarm.feed.push({ at, detail: input.message, event: null, kind: 'steer', seq, text: `${Mention.at(called(who as string))} steered ${after.who} with ${usd(decimal(amount))}: ${input.message.split('\n')[0]?.slice(0, Limits.FixtureBranches.steerLineChars)}`, who: after.who })
+    swarm.feed.push({
+      at,
+      detail: input.message,
+      event: null,
+      kind: 'steer',
+      seq,
+      text: `${Mention.at(called(who as string))} steered ${after.who} with ${usd(decimal(amount))}: ${input.message.split('\n')[0]?.slice(0, Limits.FixtureBranches.steerLineChars)}`,
+      who: after.who,
+    })
     swarm.updatedAt = at
-  } else push(swarm, 'funds', `${Mention.at(called(who as string))} put ${usd(decimal(amount))} behind ${after.role} (branch ${branch}), whose budget is now ${usd(after.budget ?? '0')}.`, null, Date.now())
+  } else
+    push(
+      swarm,
+      'funds',
+      `${Mention.at(called(who as string))} put ${usd(decimal(amount))} behind ${after.role} (branch ${branch}), whose budget is now ${usd(after.budget ?? '0')}.`,
+      null,
+      Date.now(),
+    )
   changed(key, ['branches', 'members'])
   return delay(Limits.Fixture.moveMs, after)
 }
@@ -2140,7 +2802,8 @@ export async function move(key: string, branch: number, input: { amount: string;
   const amount = units(input.amount)
   const mine = units(source.funders.find((funder) => funder.address === who?.toLowerCase())?.amount ?? '0')
   if (amount > mine) throw fail(Limits.Http.conflict, 'insufficient_balance', `You put less than ${usd(decimal(amount))} behind ${source.role}.`)
-  if (source.left === null || amount > units(source.left)) throw fail(Limits.Http.conflict, 'insufficient_balance', `${source.role} has ${usd(source.left ?? '0')} of its budget left.`)
+  if (source.left === null || amount > units(source.left))
+    throw fail(Limits.Http.conflict, 'insufficient_balance', `${source.role} has ${usd(source.left ?? '0')} of its budget left.`)
   const contributor = (who as string).toLowerCase() as `0x${string}`
   planted.set(swarm.id, [...(planted.get(swarm.id) ?? []), { amount: -amount, branch, contributor }, { amount, branch: input.to, contributor }])
   const after = grown(swarm)
@@ -2148,8 +2811,31 @@ export async function move(key: string, branch: number, input: { amount: string;
   return delay(Limits.Fixture.moveMs, [after.find((found) => found.id === branch) as Branch, after.find((found) => found.id === input.to) as Branch])
 }
 
-
-const handles = ['ada', 'mira', 'kofi', 'lena', 'tomas', 'yuki', 'devi', 'sam', 'noor', 'ivan', 'zara', 'ben', 'olu', 'kai', 'rhea', 'tess', 'jun', 'pia', 'cal', 'eda', 'max', 'uma', 'leo'] as const
+const handles = [
+  'ada',
+  'mira',
+  'kofi',
+  'lena',
+  'tomas',
+  'yuki',
+  'devi',
+  'sam',
+  'noor',
+  'ivan',
+  'zara',
+  'ben',
+  'olu',
+  'kai',
+  'rhea',
+  'tess',
+  'jun',
+  'pia',
+  'cal',
+  'eda',
+  'max',
+  'uma',
+  'leo',
+] as const
 
 function who(index: number): Tree.Who {
   const address = index < people.length ? people[index] : (`0x${hex(`rider:${index % handles.length}`, Limits.OAuth.addressDigits)}` as const)
@@ -2192,48 +2878,480 @@ type Twig = {
   words: string
 }
 
-type Sprig = readonly [key: string, parent: string | null, form: Tree.Form, title: string, status: Tree.Status, spent: number, left: number, extra?: { by?: number | 'agent'; doing?: string; end?: [Tree.End['kind'], string]; needs?: readonly string[]; riders?: number; statement?: string; summaries?: readonly string[] }]
+type Sprig = readonly [
+  key: string,
+  parent: string | null,
+  form: Tree.Form,
+  title: string,
+  status: Tree.Status,
+  spent: number,
+  left: number,
+  extra?: {
+    by?: number | 'agent'
+    doing?: string
+    end?: [Tree.End['kind'], string]
+    needs?: readonly string[]
+    riders?: number
+    statement?: string
+    summaries?: readonly string[]
+  },
+]
 
 const sprigs: readonly Sprig[] = [
-  ['root', null, 'goal', 'Does P = NP?', 'in flight', Limits.FixtureSprigs.root.spent, Limits.FixtureSprigs.root.left, { by: Limits.FixtureSprigs.root.by, riders: Limits.FixtureSprigs.root.riders }],
-  ['triage', 'root', 'triage', 'Triage', 'in flight', Limits.FixtureSprigs.triage.spent, Limits.FixtureSprigs.triage.left, { by: 'agent', summaries: ['Approved 3 proposals, merged 1 duplicate, granted $4 to the switching lemma'] }],
-  ['found', 'root', 'program', 'Foundations: machines, P, NP and reductions', 'in flight', Limits.FixtureSprigs.found.spent, Limits.FixtureSprigs.found.left, { by: Limits.FixtureSprigs.found.by, riders: Limits.FixtureSprigs.found.riders }],
-  ['tm', 'found', 'lemma', 'A Turing machine model with time bounds', 'proven', Limits.FixtureSprigs.tm.spent, Limits.FixtureSprigs.tm.left, { by: 'agent', statement: 'theorem tm_time_bounded (M : TM) (n : ℕ) : M.steps n ≤ M.bound n', summaries: ['Wrote the machine model on Mathlib.Computability.TuringMachine', 'Proved; sent to the verifier'] }],
-  ['pclosed', 'found', 'lemma', 'P is closed under composition', 'proven', Limits.FixtureSprigs.pclosed.spent, Limits.FixtureSprigs.pclosed.left, { by: 'agent', needs: ['tm'], statement: 'theorem p_comp {f g : ℕ → ℕ} (hf : InP f) (hg : InP g) : InP (f ∘ g)', summaries: ['Proved with a polynomial bound on the composed running time'] }],
-  ['npver', 'found', 'lemma', 'NP has polynomial-time verifiers', 'proven', Limits.FixtureSprigs.npver.spent, Limits.FixtureSprigs.npver.left, { by: Limits.FixtureSprigs.npver.by, needs: ['tm'], statement: 'theorem np_iff_verifier (L : Lang) : L ∈ NP ↔ ∃ V, InP V ∧ PolyWitness V L', summaries: ['Split the equivalence into two directions', 'Proved both directions; sent to the verifier'] }],
-  ['red', 'found', 'lemma', 'Polynomial-time many-one reductions compose', 'in flight', Limits.FixtureSprigs.red.spent, Limits.FixtureSprigs.red.left, { by: 'agent', doing: 'Composing the two polynomial bounds', needs: ['pclosed'], riders: Limits.FixtureSprigs.red.riders, statement: 'theorem reduce_trans {A B C : Lang} : A ≤ₚ B → B ≤ₚ C → A ≤ₚ C', summaries: ['Stated the reduction and the bound; 3 of 5 steps compile'] }],
-  ['cook', 'found', 'lemma', 'Cook–Levin: SAT is NP-complete', 'funded', Limits.FixtureSprigs.cook.spent, Limits.FixtureSprigs.cook.left, { by: Limits.FixtureSprigs.cook.by, needs: ['npver', 'red'], riders: Limits.FixtureSprigs.cook.riders, statement: 'theorem cook_levin : NPComplete SAT' }],
-  ['lower', 'root', 'program', 'Lower bounds toward P ≠ NP', 'in flight', Limits.FixtureSprigs.lower.spent, Limits.FixtureSprigs.lower.left, { by: Limits.FixtureSprigs.lower.by, riders: Limits.FixtureSprigs.lower.riders }],
-  ['mono', 'lower', 'approach', 'Monotone circuit lower bounds', 'in flight', Limits.FixtureSprigs.mono.spent, Limits.FixtureSprigs.mono.left, { by: Limits.FixtureSprigs.mono.by, riders: Limits.FixtureSprigs.mono.riders }],
-  ['sun', 'mono', 'lemma', 'Sunflower lemma (Erdős–Rado)', 'proven', Limits.FixtureSprigs.sun.spent, Limits.FixtureSprigs.sun.left, { by: 'agent', riders: Limits.FixtureSprigs.sun.riders, statement: 'theorem sunflower (F : Finset (Finset α)) (hk : ∀ s ∈ F, s.card = k) (h : F.card > k ! * (p - 1) ^ k) : HasSunflower F p', summaries: ['Proved on paper by induction on k', 'Formalized the induction; sent to the verifier'] }],
-  ['razb', 'mono', 'lemma', "Razborov's approximation method for CLIQUE", 'in flight', Limits.FixtureSprigs.razb.spent, Limits.FixtureSprigs.razb.left, { by: 'agent', doing: 'Bounding the AND gate error for k = 5', needs: ['sun'], riders: Limits.FixtureSprigs.razb.riders, statement: 'theorem approx_error (C : MonoCircuit) : ApproxError C ≤ C.size * errorPerGate', summaries: ['Set up approximators as unions of cliques', 'Bounded the error per OR gate; the AND gate case is open', 'Proved the AND gate bound for k ≤ 4'] }],
-  ['clique', 'mono', 'lemma', 'Monotone circuits for CLIQUE need exponential size', 'proposed', Limits.FixtureSprigs.clique.spent, Limits.FixtureSprigs.clique.left, { by: Limits.FixtureSprigs.clique.by, needs: ['razb'], statement: 'theorem clique_mono_lower : ∃ ε > 0, ∀ n, monoSize (CLIQUE n) ≥ 2 ^ (n ^ ε)' }],
-  ['ac0', 'lower', 'approach', 'Parity is not in AC0', 'in flight', Limits.FixtureSprigs.ac0.spent, Limits.FixtureSprigs.ac0.left, { by: Limits.FixtureSprigs.ac0.by, riders: Limits.FixtureSprigs.ac0.riders }],
-  ['switch', 'ac0', 'lemma', "Håstad's switching lemma", 'in flight', Limits.FixtureSprigs.switch.spent, Limits.FixtureSprigs.switch.left, { by: 'agent', doing: 'Counting restrictions that leave depth above t', riders: Limits.FixtureSprigs.switch.riders, statement: 'theorem switching (f : DNF n w) (p : ℝ) : Pr[¬ DepthAtMost (restrict f ρ) t] ≤ (5 * p * w) ^ t', summaries: ['Chose the canonical decision tree argument', 'Encoded restrictions; the counting step compiles'] }],
-  ['depth', 'ac0', 'lemma', 'Depth reduction by random restrictions', 'proposed', Limits.FixtureSprigs.depth.spent, Limits.FixtureSprigs.depth.left, { by: 'agent', needs: ['switch'], statement: 'theorem depth_reduce (C : AC0 d s) : ∃ ρ, Depth (C.restrict ρ) ≤ d - 1' }],
-  ['gct', 'lower', 'idea', 'Separate permanent and determinant by orbit closures', 'dead end', Limits.FixtureSprigs.gct.spent, Limits.FixtureSprigs.gct.left, { by: Limits.FixtureSprigs.gct.by, end: ['exhausted', 'Three runs found no step a checked lemma could state; occurrence obstructions are known not to exist for this pair.'] }],
-  ['barrier', 'root', 'program', 'Barriers: why whole lines of attack fail', 'in flight', Limits.FixtureSprigs.barrier.spent, Limits.FixtureSprigs.barrier.left, { by: Limits.FixtureSprigs.barrier.by }],
-  ['bgs', 'barrier', 'lemma', 'Baker–Gill–Solovay: an oracle A with P^A = NP^A', 'proven', Limits.FixtureSprigs.bgs.spent, Limits.FixtureSprigs.bgs.left, { by: 'agent', statement: 'theorem bgs_eq : ∃ A, P[A] = NP[A]', summaries: ['Took A to be a PSPACE-complete set', 'Proved; sent to the verifier'] }],
-  ['bgs2', 'barrier', 'lemma', 'An oracle B with P^B ≠ NP^B', 'proven', Limits.FixtureSprigs.bgs2.spent, Limits.FixtureSprigs.bgs2.left, { by: 'agent', statement: 'theorem bgs_ne : ∃ B, P[B] ≠ NP[B]', summaries: ['Diagonalized against every polynomial-time oracle machine', 'Proved; sent to the verifier'] }],
-  ['natural', 'barrier', 'lemma', 'Natural proofs barrier (Razborov–Rudich)', 'proposed', Limits.FixtureSprigs.natural.spent, Limits.FixtureSprigs.natural.left, { by: Limits.FixtureSprigs.natural.by, statement: 'theorem natural_barrier (h : PRFExist) : ¬ ∃ P, NaturalAgainst P PPoly' }],
-  ['diag', 'barrier', 'idea', 'Diagonalization alone separates P and NP', 'dead end', Limits.FixtureSprigs.diag.spent, Limits.FixtureSprigs.diag.left, { by: Limits.FixtureSprigs.diag.by, end: ['barrier', 'Relativizes: the oracle B above has P^B ≠ NP^B and Baker–Gill–Solovay gives an oracle with equality, so no relativizing argument settles it.'] }],
-  ['upper', 'root', 'program', 'Upper bounds toward P = NP', 'in flight', Limits.FixtureSprigs.upper.spent, Limits.FixtureSprigs.upper.left, { by: Limits.FixtureSprigs.upper.by }],
-  ['twosat', 'upper', 'lemma', '2-SAT is in P', 'proven', Limits.FixtureSprigs.twosat.spent, Limits.FixtureSprigs.twosat.left, { by: 'agent', statement: 'theorem two_sat_in_p : TwoSAT ∈ P', summaries: ['Proved via strongly connected components of the implication graph'] }],
-  ['horn', 'upper', 'lemma', 'Horn-SAT is in P', 'proven', Limits.FixtureSprigs.horn.spent, Limits.FixtureSprigs.horn.left, { by: Limits.FixtureSprigs.horn.by, statement: 'theorem horn_sat_in_p : HornSAT ∈ P', summaries: ['Proved by unit propagation'] }],
-  ['schaefer', 'upper', 'lemma', "Schaefer's dichotomy theorem", 'funded', Limits.FixtureSprigs.schaefer.spent, Limits.FixtureSprigs.schaefer.left, { by: Limits.FixtureSprigs.schaefer.by, needs: ['twosat', 'horn'], riders: Limits.FixtureSprigs.schaefer.riders, statement: 'theorem schaefer (Γ : Constraints) : CSP Γ ∈ P ∨ NPComplete (CSP Γ)' }],
-  ['xor', 'upper', 'lemma', 'XOR-SAT is in P by Gaussian elimination', 'proposed', Limits.FixtureSprigs.xor.spent, Limits.FixtureSprigs.xor.left, { by: Limits.FixtureSprigs.xor.by, statement: 'theorem xor_sat_in_p : XorSAT ∈ P' }],
-  ['lp', 'upper', 'lemma', 'Linear programming is in P by the ellipsoid method', 'funded', Limits.FixtureSprigs.lp.spent, Limits.FixtureSprigs.lp.left, { by: Limits.FixtureSprigs.lp.by, riders: Limits.FixtureSprigs.lp.riders, statement: 'theorem lp_in_p : LinearProgramming ∈ P' }],
-  ['matching', 'upper', 'lemma', 'Bipartite matching is in P', 'proposed', Limits.FixtureSprigs.matching.spent, Limits.FixtureSprigs.matching.left, { by: Limits.FixtureSprigs.matching.by, riders: Limits.FixtureSprigs.matching.riders }],
-  ['aks', 'upper', 'lemma', 'Primality is in P (AKS)', 'proposed', Limits.FixtureSprigs.aks.spent, Limits.FixtureSprigs.aks.left, { by: Limits.FixtureSprigs.aks.by }],
-  ['parity', 'ac0', 'lemma', 'Parity needs depth-d circuits of size 2^(n^(1/d))', 'proposed', Limits.FixtureSprigs.parity.spent, Limits.FixtureSprigs.parity.left, { by: Limits.FixtureSprigs.parity.by, needs: ['depth'] }],
-  ['smol', 'ac0', 'lemma', 'Razborov–Smolensky: MOD3 is not in AC0[⊕]', 'proposed', Limits.FixtureSprigs.smol.spent, Limits.FixtureSprigs.smol.left, { by: Limits.FixtureSprigs.smol.by, riders: Limits.FixtureSprigs.smol.riders }],
-  ['ppoly', 'ac0', 'lemma', 'Random restrictions kill small DNFs', 'proposed', Limits.FixtureSprigs.ppoly.spent, Limits.FixtureSprigs.ppoly.left, { by: Limits.FixtureSprigs.ppoly.by }],
-  ['algebrize', 'barrier', 'lemma', 'Algebrization barrier (Aaronson–Wigderson)', 'proposed', Limits.FixtureSprigs.algebrize.spent, Limits.FixtureSprigs.algebrize.left, { by: Limits.FixtureSprigs.algebrize.by, riders: Limits.FixtureSprigs.algebrize.riders }],
-  ['space', 'found', 'lemma', 'The space hierarchy theorem', 'proposed', Limits.FixtureSprigs.space.spent, Limits.FixtureSprigs.space.left, { by: Limits.FixtureSprigs.space.by, riders: Limits.FixtureSprigs.space.riders }],
-  ['proof', 'root', 'program', 'Proof complexity: short proofs of tautologies', 'proposed', Limits.FixtureSprigs.proof.spent, Limits.FixtureSprigs.proof.left, { by: Limits.FixtureSprigs.proof.by, riders: Limits.FixtureSprigs.proof.riders }],
-  ['php', 'proof', 'lemma', 'Resolution needs exponential size for the pigeonhole principle', 'proposed', Limits.FixtureSprigs.php.spent, Limits.FixtureSprigs.php.left, { by: Limits.FixtureSprigs.php.by, riders: Limits.FixtureSprigs.php.riders }],
-  ['algebra', 'root', 'program', 'Algebraic complexity: VP versus VNP', 'proposed', Limits.FixtureSprigs.algebra.spent, Limits.FixtureSprigs.algebra.left, { by: Limits.FixtureSprigs.algebra.by }],
-  ['claim', 'upper', 'idea', 'A claimed polynomial algorithm for 3-SAT', 'dead end', Limits.FixtureSprigs.claim.spent, Limits.FixtureSprigs.claim.left, { by: Limits.FixtureSprigs.claim.by, end: ['refuted', 'A checked counterexample: a 14-variable formula on which the algorithm answers unsatisfiable though it has a satisfying assignment.'] }],
+  [
+    'root',
+    null,
+    'goal',
+    'Does P = NP?',
+    'in flight',
+    Limits.FixtureSprigs.root.spent,
+    Limits.FixtureSprigs.root.left,
+    { by: Limits.FixtureSprigs.root.by, riders: Limits.FixtureSprigs.root.riders },
+  ],
+  [
+    'triage',
+    'root',
+    'triage',
+    'Triage',
+    'in flight',
+    Limits.FixtureSprigs.triage.spent,
+    Limits.FixtureSprigs.triage.left,
+    { by: 'agent', summaries: ['Approved 3 proposals, merged 1 duplicate, granted $4 to the switching lemma'] },
+  ],
+  [
+    'found',
+    'root',
+    'program',
+    'Foundations: machines, P, NP and reductions',
+    'in flight',
+    Limits.FixtureSprigs.found.spent,
+    Limits.FixtureSprigs.found.left,
+    { by: Limits.FixtureSprigs.found.by, riders: Limits.FixtureSprigs.found.riders },
+  ],
+  [
+    'tm',
+    'found',
+    'lemma',
+    'A Turing machine model with time bounds',
+    'proven',
+    Limits.FixtureSprigs.tm.spent,
+    Limits.FixtureSprigs.tm.left,
+    {
+      by: 'agent',
+      statement: 'theorem tm_time_bounded (M : TM) (n : ℕ) : M.steps n ≤ M.bound n',
+      summaries: ['Wrote the machine model on Mathlib.Computability.TuringMachine', 'Proved; sent to the verifier'],
+    },
+  ],
+  [
+    'pclosed',
+    'found',
+    'lemma',
+    'P is closed under composition',
+    'proven',
+    Limits.FixtureSprigs.pclosed.spent,
+    Limits.FixtureSprigs.pclosed.left,
+    {
+      by: 'agent',
+      needs: ['tm'],
+      statement: 'theorem p_comp {f g : ℕ → ℕ} (hf : InP f) (hg : InP g) : InP (f ∘ g)',
+      summaries: ['Proved with a polynomial bound on the composed running time'],
+    },
+  ],
+  [
+    'npver',
+    'found',
+    'lemma',
+    'NP has polynomial-time verifiers',
+    'proven',
+    Limits.FixtureSprigs.npver.spent,
+    Limits.FixtureSprigs.npver.left,
+    {
+      by: Limits.FixtureSprigs.npver.by,
+      needs: ['tm'],
+      statement: 'theorem np_iff_verifier (L : Lang) : L ∈ NP ↔ ∃ V, InP V ∧ PolyWitness V L',
+      summaries: ['Split the equivalence into two directions', 'Proved both directions; sent to the verifier'],
+    },
+  ],
+  [
+    'red',
+    'found',
+    'lemma',
+    'Polynomial-time many-one reductions compose',
+    'in flight',
+    Limits.FixtureSprigs.red.spent,
+    Limits.FixtureSprigs.red.left,
+    {
+      by: 'agent',
+      doing: 'Composing the two polynomial bounds',
+      needs: ['pclosed'],
+      riders: Limits.FixtureSprigs.red.riders,
+      statement: 'theorem reduce_trans {A B C : Lang} : A ≤ₚ B → B ≤ₚ C → A ≤ₚ C',
+      summaries: ['Stated the reduction and the bound; 3 of 5 steps compile'],
+    },
+  ],
+  [
+    'cook',
+    'found',
+    'lemma',
+    'Cook–Levin: SAT is NP-complete',
+    'funded',
+    Limits.FixtureSprigs.cook.spent,
+    Limits.FixtureSprigs.cook.left,
+    { by: Limits.FixtureSprigs.cook.by, needs: ['npver', 'red'], riders: Limits.FixtureSprigs.cook.riders, statement: 'theorem cook_levin : NPComplete SAT' },
+  ],
+  [
+    'lower',
+    'root',
+    'program',
+    'Lower bounds toward P ≠ NP',
+    'in flight',
+    Limits.FixtureSprigs.lower.spent,
+    Limits.FixtureSprigs.lower.left,
+    { by: Limits.FixtureSprigs.lower.by, riders: Limits.FixtureSprigs.lower.riders },
+  ],
+  [
+    'mono',
+    'lower',
+    'approach',
+    'Monotone circuit lower bounds',
+    'in flight',
+    Limits.FixtureSprigs.mono.spent,
+    Limits.FixtureSprigs.mono.left,
+    { by: Limits.FixtureSprigs.mono.by, riders: Limits.FixtureSprigs.mono.riders },
+  ],
+  [
+    'sun',
+    'mono',
+    'lemma',
+    'Sunflower lemma (Erdős–Rado)',
+    'proven',
+    Limits.FixtureSprigs.sun.spent,
+    Limits.FixtureSprigs.sun.left,
+    {
+      by: 'agent',
+      riders: Limits.FixtureSprigs.sun.riders,
+      statement: 'theorem sunflower (F : Finset (Finset α)) (hk : ∀ s ∈ F, s.card = k) (h : F.card > k ! * (p - 1) ^ k) : HasSunflower F p',
+      summaries: ['Proved on paper by induction on k', 'Formalized the induction; sent to the verifier'],
+    },
+  ],
+  [
+    'razb',
+    'mono',
+    'lemma',
+    "Razborov's approximation method for CLIQUE",
+    'in flight',
+    Limits.FixtureSprigs.razb.spent,
+    Limits.FixtureSprigs.razb.left,
+    {
+      by: 'agent',
+      doing: 'Bounding the AND gate error for k = 5',
+      needs: ['sun'],
+      riders: Limits.FixtureSprigs.razb.riders,
+      statement: 'theorem approx_error (C : MonoCircuit) : ApproxError C ≤ C.size * errorPerGate',
+      summaries: [
+        'Set up approximators as unions of cliques',
+        'Bounded the error per OR gate; the AND gate case is open',
+        'Proved the AND gate bound for k ≤ 4',
+      ],
+    },
+  ],
+  [
+    'clique',
+    'mono',
+    'lemma',
+    'Monotone circuits for CLIQUE need exponential size',
+    'proposed',
+    Limits.FixtureSprigs.clique.spent,
+    Limits.FixtureSprigs.clique.left,
+    { by: Limits.FixtureSprigs.clique.by, needs: ['razb'], statement: 'theorem clique_mono_lower : ∃ ε > 0, ∀ n, monoSize (CLIQUE n) ≥ 2 ^ (n ^ ε)' },
+  ],
+  [
+    'ac0',
+    'lower',
+    'approach',
+    'Parity is not in AC0',
+    'in flight',
+    Limits.FixtureSprigs.ac0.spent,
+    Limits.FixtureSprigs.ac0.left,
+    { by: Limits.FixtureSprigs.ac0.by, riders: Limits.FixtureSprigs.ac0.riders },
+  ],
+  [
+    'switch',
+    'ac0',
+    'lemma',
+    "Håstad's switching lemma",
+    'in flight',
+    Limits.FixtureSprigs.switch.spent,
+    Limits.FixtureSprigs.switch.left,
+    {
+      by: 'agent',
+      doing: 'Counting restrictions that leave depth above t',
+      riders: Limits.FixtureSprigs.switch.riders,
+      statement: 'theorem switching (f : DNF n w) (p : ℝ) : Pr[¬ DepthAtMost (restrict f ρ) t] ≤ (5 * p * w) ^ t',
+      summaries: ['Chose the canonical decision tree argument', 'Encoded restrictions; the counting step compiles'],
+    },
+  ],
+  [
+    'depth',
+    'ac0',
+    'lemma',
+    'Depth reduction by random restrictions',
+    'proposed',
+    Limits.FixtureSprigs.depth.spent,
+    Limits.FixtureSprigs.depth.left,
+    { by: 'agent', needs: ['switch'], statement: 'theorem depth_reduce (C : AC0 d s) : ∃ ρ, Depth (C.restrict ρ) ≤ d - 1' },
+  ],
+  [
+    'gct',
+    'lower',
+    'idea',
+    'Separate permanent and determinant by orbit closures',
+    'dead end',
+    Limits.FixtureSprigs.gct.spent,
+    Limits.FixtureSprigs.gct.left,
+    {
+      by: Limits.FixtureSprigs.gct.by,
+      end: ['exhausted', 'Three runs found no step a checked lemma could state; occurrence obstructions are known not to exist for this pair.'],
+    },
+  ],
+  [
+    'barrier',
+    'root',
+    'program',
+    'Barriers: why whole lines of attack fail',
+    'in flight',
+    Limits.FixtureSprigs.barrier.spent,
+    Limits.FixtureSprigs.barrier.left,
+    { by: Limits.FixtureSprigs.barrier.by },
+  ],
+  [
+    'bgs',
+    'barrier',
+    'lemma',
+    'Baker–Gill–Solovay: an oracle A with P^A = NP^A',
+    'proven',
+    Limits.FixtureSprigs.bgs.spent,
+    Limits.FixtureSprigs.bgs.left,
+    { by: 'agent', statement: 'theorem bgs_eq : ∃ A, P[A] = NP[A]', summaries: ['Took A to be a PSPACE-complete set', 'Proved; sent to the verifier'] },
+  ],
+  [
+    'bgs2',
+    'barrier',
+    'lemma',
+    'An oracle B with P^B ≠ NP^B',
+    'proven',
+    Limits.FixtureSprigs.bgs2.spent,
+    Limits.FixtureSprigs.bgs2.left,
+    {
+      by: 'agent',
+      statement: 'theorem bgs_ne : ∃ B, P[B] ≠ NP[B]',
+      summaries: ['Diagonalized against every polynomial-time oracle machine', 'Proved; sent to the verifier'],
+    },
+  ],
+  [
+    'natural',
+    'barrier',
+    'lemma',
+    'Natural proofs barrier (Razborov–Rudich)',
+    'proposed',
+    Limits.FixtureSprigs.natural.spent,
+    Limits.FixtureSprigs.natural.left,
+    { by: Limits.FixtureSprigs.natural.by, statement: 'theorem natural_barrier (h : PRFExist) : ¬ ∃ P, NaturalAgainst P PPoly' },
+  ],
+  [
+    'diag',
+    'barrier',
+    'idea',
+    'Diagonalization alone separates P and NP',
+    'dead end',
+    Limits.FixtureSprigs.diag.spent,
+    Limits.FixtureSprigs.diag.left,
+    {
+      by: Limits.FixtureSprigs.diag.by,
+      end: [
+        'barrier',
+        'Relativizes: the oracle B above has P^B ≠ NP^B and Baker–Gill–Solovay gives an oracle with equality, so no relativizing argument settles it.',
+      ],
+    },
+  ],
+  [
+    'upper',
+    'root',
+    'program',
+    'Upper bounds toward P = NP',
+    'in flight',
+    Limits.FixtureSprigs.upper.spent,
+    Limits.FixtureSprigs.upper.left,
+    { by: Limits.FixtureSprigs.upper.by },
+  ],
+  [
+    'twosat',
+    'upper',
+    'lemma',
+    '2-SAT is in P',
+    'proven',
+    Limits.FixtureSprigs.twosat.spent,
+    Limits.FixtureSprigs.twosat.left,
+    { by: 'agent', statement: 'theorem two_sat_in_p : TwoSAT ∈ P', summaries: ['Proved via strongly connected components of the implication graph'] },
+  ],
+  [
+    'horn',
+    'upper',
+    'lemma',
+    'Horn-SAT is in P',
+    'proven',
+    Limits.FixtureSprigs.horn.spent,
+    Limits.FixtureSprigs.horn.left,
+    { by: Limits.FixtureSprigs.horn.by, statement: 'theorem horn_sat_in_p : HornSAT ∈ P', summaries: ['Proved by unit propagation'] },
+  ],
+  [
+    'schaefer',
+    'upper',
+    'lemma',
+    "Schaefer's dichotomy theorem",
+    'funded',
+    Limits.FixtureSprigs.schaefer.spent,
+    Limits.FixtureSprigs.schaefer.left,
+    {
+      by: Limits.FixtureSprigs.schaefer.by,
+      needs: ['twosat', 'horn'],
+      riders: Limits.FixtureSprigs.schaefer.riders,
+      statement: 'theorem schaefer (Γ : Constraints) : CSP Γ ∈ P ∨ NPComplete (CSP Γ)',
+    },
+  ],
+  [
+    'xor',
+    'upper',
+    'lemma',
+    'XOR-SAT is in P by Gaussian elimination',
+    'proposed',
+    Limits.FixtureSprigs.xor.spent,
+    Limits.FixtureSprigs.xor.left,
+    { by: Limits.FixtureSprigs.xor.by, statement: 'theorem xor_sat_in_p : XorSAT ∈ P' },
+  ],
+  [
+    'lp',
+    'upper',
+    'lemma',
+    'Linear programming is in P by the ellipsoid method',
+    'funded',
+    Limits.FixtureSprigs.lp.spent,
+    Limits.FixtureSprigs.lp.left,
+    { by: Limits.FixtureSprigs.lp.by, riders: Limits.FixtureSprigs.lp.riders, statement: 'theorem lp_in_p : LinearProgramming ∈ P' },
+  ],
+  [
+    'matching',
+    'upper',
+    'lemma',
+    'Bipartite matching is in P',
+    'proposed',
+    Limits.FixtureSprigs.matching.spent,
+    Limits.FixtureSprigs.matching.left,
+    { by: Limits.FixtureSprigs.matching.by, riders: Limits.FixtureSprigs.matching.riders },
+  ],
+  [
+    'aks',
+    'upper',
+    'lemma',
+    'Primality is in P (AKS)',
+    'proposed',
+    Limits.FixtureSprigs.aks.spent,
+    Limits.FixtureSprigs.aks.left,
+    { by: Limits.FixtureSprigs.aks.by },
+  ],
+  [
+    'parity',
+    'ac0',
+    'lemma',
+    'Parity needs depth-d circuits of size 2^(n^(1/d))',
+    'proposed',
+    Limits.FixtureSprigs.parity.spent,
+    Limits.FixtureSprigs.parity.left,
+    { by: Limits.FixtureSprigs.parity.by, needs: ['depth'] },
+  ],
+  [
+    'smol',
+    'ac0',
+    'lemma',
+    'Razborov–Smolensky: MOD3 is not in AC0[⊕]',
+    'proposed',
+    Limits.FixtureSprigs.smol.spent,
+    Limits.FixtureSprigs.smol.left,
+    { by: Limits.FixtureSprigs.smol.by, riders: Limits.FixtureSprigs.smol.riders },
+  ],
+  [
+    'ppoly',
+    'ac0',
+    'lemma',
+    'Random restrictions kill small DNFs',
+    'proposed',
+    Limits.FixtureSprigs.ppoly.spent,
+    Limits.FixtureSprigs.ppoly.left,
+    { by: Limits.FixtureSprigs.ppoly.by },
+  ],
+  [
+    'algebrize',
+    'barrier',
+    'lemma',
+    'Algebrization barrier (Aaronson–Wigderson)',
+    'proposed',
+    Limits.FixtureSprigs.algebrize.spent,
+    Limits.FixtureSprigs.algebrize.left,
+    { by: Limits.FixtureSprigs.algebrize.by, riders: Limits.FixtureSprigs.algebrize.riders },
+  ],
+  [
+    'space',
+    'found',
+    'lemma',
+    'The space hierarchy theorem',
+    'proposed',
+    Limits.FixtureSprigs.space.spent,
+    Limits.FixtureSprigs.space.left,
+    { by: Limits.FixtureSprigs.space.by, riders: Limits.FixtureSprigs.space.riders },
+  ],
+  [
+    'proof',
+    'root',
+    'program',
+    'Proof complexity: short proofs of tautologies',
+    'proposed',
+    Limits.FixtureSprigs.proof.spent,
+    Limits.FixtureSprigs.proof.left,
+    { by: Limits.FixtureSprigs.proof.by, riders: Limits.FixtureSprigs.proof.riders },
+  ],
+  [
+    'php',
+    'proof',
+    'lemma',
+    'Resolution needs exponential size for the pigeonhole principle',
+    'proposed',
+    Limits.FixtureSprigs.php.spent,
+    Limits.FixtureSprigs.php.left,
+    { by: Limits.FixtureSprigs.php.by, riders: Limits.FixtureSprigs.php.riders },
+  ],
+  [
+    'algebra',
+    'root',
+    'program',
+    'Algebraic complexity: VP versus VNP',
+    'proposed',
+    Limits.FixtureSprigs.algebra.spent,
+    Limits.FixtureSprigs.algebra.left,
+    { by: Limits.FixtureSprigs.algebra.by },
+  ],
+  [
+    'claim',
+    'upper',
+    'idea',
+    'A claimed polynomial algorithm for 3-SAT',
+    'dead end',
+    Limits.FixtureSprigs.claim.spent,
+    Limits.FixtureSprigs.claim.left,
+    {
+      by: Limits.FixtureSprigs.claim.by,
+      end: ['refuted', 'A checked counterexample: a 14-variable formula on which the algorithm answers unsatisfiable though it has a satisfying assignment.'],
+    },
+  ],
 ]
 
 const landing = nid('razb')
@@ -2253,11 +3371,16 @@ function checked(key: string, minutes: number): Tree.Check {
     command: `lake build Pnp.Check.N${node} && lake exe lean4checker Pnp.Check`,
     commit: hex(`commit:${key}`, Limits.FixtureHash.commitChars),
     contentHash: `sha256:${hex(`content:${key}`, Limits.FixtureHash.contentChars)}`,
-    durationMs: Limits.FixtureProof.leastMs + (Number.parseInt(hex(key, Limits.FixtureProof.durationSeedChars), Limits.FixtureHash.hexRadix) % Limits.FixtureProof.spreadMs),
+    durationMs:
+      Limits.FixtureProof.leastMs +
+      (Number.parseInt(hex(key, Limits.FixtureProof.durationSeedChars), Limits.FixtureHash.hexRadix) % Limits.FixtureProof.spreadMs),
     exitCode: 0,
     mathlib: hex('mathlib', Limits.FixtureHash.commitChars),
     repo: 'example/pnp-proofs',
-    run: String(Limits.FixtureProof.firstRun + (Number.parseInt(hex(`run:${key}`, Limits.FixtureProof.runSeedChars), Limits.FixtureHash.hexRadix) % Limits.FixtureProof.runSpread)),
+    run: String(
+      Limits.FixtureProof.firstRun +
+        (Number.parseInt(hex(`run:${key}`, Limits.FixtureProof.runSeedChars), Limits.FixtureHash.hexRadix) % Limits.FixtureProof.runSpread),
+    ),
     statement: hex(`stmt:${key}`, Limits.FixtureProof.statementChars),
     theorem: `Pnp.N${node}`,
     toolchain: 'leanprover/lean4:v4.24.0',
@@ -2265,7 +3388,33 @@ function checked(key: string, minutes: number): Tree.Check {
   }
 }
 
-const seededOnly = new Set(['root', 'triage', 'found', 'tm', 'pclosed', 'npver', 'red', 'cook', 'lower', 'mono', 'sun', 'razb', 'clique', 'ac0', 'switch', 'depth', 'barrier', 'bgs', 'bgs2', 'natural', 'upper', 'twosat', 'horn', 'schaefer', 'xor'])
+const seededOnly = new Set([
+  'root',
+  'triage',
+  'found',
+  'tm',
+  'pclosed',
+  'npver',
+  'red',
+  'cook',
+  'lower',
+  'mono',
+  'sun',
+  'razb',
+  'clique',
+  'ac0',
+  'switch',
+  'depth',
+  'barrier',
+  'bgs',
+  'bgs2',
+  'natural',
+  'upper',
+  'twosat',
+  'horn',
+  'schaefer',
+  'xor',
+])
 
 function micro(value: number) {
   return BigInt(Math.round(value * Limits.FixtureMoney.machUnitsNumber))
@@ -2274,23 +3423,87 @@ function micro(value: number) {
 function sprout(sprig: Sprig, index: number): Twig {
   const [key, parent, form, title, given, spentGiven, leftGiven, extra = {}] = sprig
   const seeded = scene.has('seeded')
-  const status: Tree.Status = seeded ? (key === 'triage' ? 'funded' : given === 'funded' ? 'funded' : 'proposed') : (form === 'goal' || form === 'program' || form === 'approach') && given === 'in flight' ? 'proposed' : given
+  const status: Tree.Status = seeded
+    ? key === 'triage'
+      ? 'funded'
+      : given === 'funded'
+        ? 'funded'
+        : 'proposed'
+    : (form === 'goal' || form === 'program' || form === 'approach') && given === 'in flight'
+      ? 'proposed'
+      : given
   const spent = seeded ? 0n : micro(spentGiven)
-  const left = seeded ? (key === 'root' ? micro(Limits.FixtureTree.seededRootMach) : key === 'cook' || key === 'schaefer' ? micro(Limits.FixtureTree.seededFundedMach) : 0n) : micro(leftGiven)
+  const left = seeded
+    ? key === 'root'
+      ? micro(Limits.FixtureTree.seededRootMach)
+      : key === 'cook' || key === 'schaefer'
+        ? micro(Limits.FixtureTree.seededFundedMach)
+        : 0n
+    : micro(leftGiven)
   const minutes = Limits.FixtureTree.oldestMinutes - index * Limits.FixtureTree.stepMinutes
   const node = nid(key)
   const by = seeded ? sown : extra.by === 'agent' && parent ? worker(nid(parent)) : who(typeof extra.by === 'number' ? extra.by : index)
   const proof = status === 'proven' ? checked(key, Math.max(Limits.FixtureTree.provenLeastMinutes, Limits.FixtureTree.provenOldestMinutes - index * 60)) : null
-  const end = status === 'dead end' && extra.end ? { at: at(Math.max(Limits.FixtureTree.endLeastMinutes, Limits.FixtureTree.endOldestMinutes - index * Limits.FixtureTree.endStepMinutes)), check: extra.end[0] === 'refuted' ? checked(key, Limits.FixtureTree.refutedMinutes) : null, into: null, kind: extra.end[0], why: extra.end[1] } : null
-  const runs = seeded ? [] : (extra.summaries ?? (spent > 0n ? ['Read the parent and its siblings; planned the first step'] : [])).map((summary, k): NodeRun => {
-    const share = spent / BigInt(Math.max(1, extra.summaries?.length ?? 1))
-    const until = k === (extra.summaries?.length ?? 1) - 1 && status === 'in flight' ? null : at(minutes - 60 - k * Limits.FixtureTree.runStepMinutes)
-    return { budget: decimal(share > Limits.FixtureTree.runBudgetUnits ? share : Limits.FixtureTree.runBudgetUnits), commit: until === null ? null : hex(`run:${key}:${k}`, Limits.FixtureHash.commitChars), k: k + 1, outcome: until === null ? null : status === 'proven' && k === (extra.summaries?.length ?? 1) - 1 ? 'proved' : /Split/.test(summary) ? 'split' : 'progress', since: at(minutes - Limits.FixtureTree.runEndMinutes - k * Limits.FixtureTree.runStepMinutes), spent: decimal(share), summary, task: `r:${node}:${k + 1}`, until }
-  })
-  const backers = extra.riders ? Array.from({ length: extra.riders }, (_, rank) => (index + rank * Limits.FixtureTree.riderStride) % handles.length) : key === 'root' ? Limits.FixtureTree.rootBackers : form === 'program' ? [index % Limits.FixtureTree.backerCycle] : spent > 0n || left > 0n ? [index % Limits.FixtureTree.backerCycle, (index + Limits.FixtureTree.backerOffset) % Limits.FixtureTree.backerCycle] : []
+  const end =
+    status === 'dead end' && extra.end
+      ? {
+          at: at(Math.max(Limits.FixtureTree.endLeastMinutes, Limits.FixtureTree.endOldestMinutes - index * Limits.FixtureTree.endStepMinutes)),
+          check: extra.end[0] === 'refuted' ? checked(key, Limits.FixtureTree.refutedMinutes) : null,
+          into: null,
+          kind: extra.end[0],
+          why: extra.end[1],
+        }
+      : null
+  const runs = seeded
+    ? []
+    : (extra.summaries ?? (spent > 0n ? ['Read the parent and its siblings; planned the first step'] : [])).map((summary, k): NodeRun => {
+        const share = spent / BigInt(Math.max(1, extra.summaries?.length ?? 1))
+        const until = k === (extra.summaries?.length ?? 1) - 1 && status === 'in flight' ? null : at(minutes - 60 - k * Limits.FixtureTree.runStepMinutes)
+        return {
+          budget: decimal(share > Limits.FixtureTree.runBudgetUnits ? share : Limits.FixtureTree.runBudgetUnits),
+          commit: until === null ? null : hex(`run:${key}:${k}`, Limits.FixtureHash.commitChars),
+          k: k + 1,
+          outcome:
+            until === null ? null : status === 'proven' && k === (extra.summaries?.length ?? 1) - 1 ? 'proved' : /Split/.test(summary) ? 'split' : 'progress',
+          since: at(minutes - Limits.FixtureTree.runEndMinutes - k * Limits.FixtureTree.runStepMinutes),
+          spent: decimal(share),
+          summary,
+          task: `r:${node}:${k + 1}`,
+          until,
+        }
+      })
+  const backers = extra.riders
+    ? Array.from({ length: extra.riders }, (_, rank) => (index + rank * Limits.FixtureTree.riderStride) % handles.length)
+    : key === 'root'
+      ? Limits.FixtureTree.rootBackers
+      : form === 'program'
+        ? [index % Limits.FixtureTree.backerCycle]
+        : spent > 0n || left > 0n
+          ? [index % Limits.FixtureTree.backerCycle, (index + Limits.FixtureTree.backerOffset) % Limits.FixtureTree.backerCycle]
+          : []
   const pledged = left + (spent * 2n) / Limits.FixtureTree.pledgedDivisor
-  const funders = backers.map((person, rank): Tree.Funder => ({ amount: decimal(backers.length ? pledged / BigInt(backers.length) + BigInt(rank) * Limits.FixtureTree.funderStepUnits : 0n), since: at(minutes - rank * Limits.FixtureTree.funderStepMinutes), who: who(person) }))
-  const run: Tree.Run | null = status === 'in flight' && form !== 'goal' && form !== 'program' && form !== 'approach' ? ({ agent: Limits.FixtureTree.firstAgent + index, attempt: 1, budget: '5.000000', checking: false, k: runs.length, since: at(Limits.FixtureTree.runSinceMinutes), spent: decimal(spent % Limits.FixtureTree.runBudgetUnits), task: `r:${node}:${runs.length}`, until: at(-Limits.FixtureTree.runUntilMinutes), ...(extra.doing ? { doing: { at: at(Limits.FixtureTree.doingLeastMinutes + (index % Limits.FixtureTree.doingSpreadMinutes)), text: extra.doing } } : {}) } as Tree.Run) : null
+  const funders = backers.map((person, rank): Tree.Funder => ({
+    amount: decimal(backers.length ? pledged / BigInt(backers.length) + BigInt(rank) * Limits.FixtureTree.funderStepUnits : 0n),
+    since: at(minutes - rank * Limits.FixtureTree.funderStepMinutes),
+    who: who(person),
+  }))
+  const run: Tree.Run | null =
+    status === 'in flight' && form !== 'goal' && form !== 'program' && form !== 'approach'
+      ? ({
+          agent: Limits.FixtureTree.firstAgent + index,
+          attempt: 1,
+          budget: '5.000000',
+          checking: false,
+          k: runs.length,
+          since: at(Limits.FixtureTree.runSinceMinutes),
+          spent: decimal(spent % Limits.FixtureTree.runBudgetUnits),
+          task: `r:${node}:${runs.length}`,
+          until: at(-Limits.FixtureTree.runUntilMinutes),
+          ...(extra.doing
+            ? { doing: { at: at(Limits.FixtureTree.doingLeastMinutes + (index % Limits.FixtureTree.doingSpreadMinutes)), text: extra.doing } }
+            : {}),
+        } as Tree.Run)
+      : null
   return {
     by,
     createdAt: at(minutes),
@@ -2310,15 +3523,44 @@ function sprout(sprig: Sprig, index: number): Twig {
     spent,
     statement: extra.statement ?? null,
     status,
-    steers: key === 'switch' ? [{ amount: '2.000000', at: at(Limits.FixtureTree.steerMinutes), note: 'Try the Razborov encoding proof first; it is shorter in Lean.', who: who(Limits.FixtureTree.steerRider) }] : [],
-    suggestions: key === 'lower' ? [{ at: at(Limits.FixtureTree.suggestionMinutes), id: 'idea-1', text: 'Formalize the Raz–McKenzie lifting theorem as its own approach.', who: who(Limits.FixtureTree.suggestionRider) }] : [],
+    steers:
+      key === 'switch'
+        ? [
+            {
+              amount: '2.000000',
+              at: at(Limits.FixtureTree.steerMinutes),
+              note: 'Try the Razborov encoding proof first; it is shorter in Lean.',
+              who: who(Limits.FixtureTree.steerRider),
+            },
+          ]
+        : [],
+    suggestions:
+      key === 'lower'
+        ? [
+            {
+              at: at(Limits.FixtureTree.suggestionMinutes),
+              id: 'idea-1',
+              text: 'Formalize the Raz–McKenzie lifting theorem as its own approach.',
+              who: who(Limits.FixtureTree.suggestionRider),
+            },
+          ]
+        : [],
     title,
     updatedAt: at(Math.max(1, minutes / Limits.FixtureTree.updatedDivisor)),
-    words: form === 'goal' ? 'Settle whether every problem whose answer can be checked quickly can also be solved quickly. Every result is checked in Lean, and every dead end is kept with its reason.' : form === 'program' ? `A program of the swarm: ${title.toLowerCase()}. Its money flows to the runnable lemmas under it.` : form === 'triage' ? 'Reads new proposals and suggestions, approves, merges and grants from the root, within 5% of what riders put on the root.' : 'Stated in Lean below. Proven only when the verifier builds a proof of exactly this statement.',
+    words:
+      form === 'goal'
+        ? 'Settle whether every problem whose answer can be checked quickly can also be solved quickly. Every result is checked in Lean, and every dead end is kept with its reason.'
+        : form === 'program'
+          ? `A program of the swarm: ${title.toLowerCase()}. Its money flows to the runnable lemmas under it.`
+          : form === 'triage'
+            ? 'Reads new proposals and suggestions, approves, merges and grants from the root, within 5% of what riders put on the root.'
+            : 'Stated in Lean below. Proven only when the verifier builds a proof of exactly this statement.',
   }
 }
 
-const grove: Twig[] = sprigs.filter(([key]) => (scene.has('empty') ? key === 'root' || key === 'triage' : scene.has('seeded') ? seededOnly.has(key) : true)).map(sprout)
+const grove: Twig[] = sprigs
+  .filter(([key]) => (scene.has('empty') ? key === 'root' || key === 'triage' : scene.has('seeded') ? seededOnly.has(key) : true))
+  .map(sprout)
 
 if (scene.has('empty')) for (const twig of grove) Object.assign(twig, { funders: [], left: 0n, pledged: 0n, runs: [], spent: 0n, status: 'proposed' })
 
@@ -2354,7 +3596,15 @@ function derive(): Record<string, Tree.Node> {
       form: twig.form,
       funders: twig.funders.slice(0, Limits.FixtureTree.shownFunders),
       id: twig.id,
-      money: { committed: twig.run ? twig.run.budget : '0', granted: decimal(children.reduce((sum, child) => sum + units(child.money.inherited), 0n)), inherited: decimal(twig.inherited), left: decimal(twig.left), pledged: decimal(twig.pledged), spent: decimal(twig.spent), subtree: { left: decimal(left), pledged: decimal(pledged), spent: decimal(spent) } },
+      money: {
+        committed: twig.run ? twig.run.budget : '0',
+        granted: decimal(children.reduce((sum, child) => sum + units(child.money.inherited), 0n)),
+        inherited: decimal(twig.inherited),
+        left: decimal(twig.left),
+        pledged: decimal(twig.pledged),
+        spent: decimal(twig.spent),
+        subtree: { left: decimal(left), pledged: decimal(pledged), spent: decimal(spent) },
+      },
       needs: twig.needs,
       parent: twig.parent,
       paused: null,
@@ -2398,14 +3648,23 @@ function twig(key: string, nidGiven: string) {
 export function treeView(key: string, query: { depth?: number; root?: string }): Promise<TreeView> {
   if (key !== treeId) return Promise.reject(fail(Limits.Http.missing, 'not_found', 'No swarm has this id.'))
   const nodes = derive()
-  return delay(Limits.Fixture.readMs, { headline: Tree.headline(Object.values(nodes)), nodes: deep(nodes, query.root ?? 'root', query.depth ?? Limits.Operations.treeDepth), seq: treeSeq })
+  return delay(Limits.Fixture.readMs, {
+    headline: Tree.headline(Object.values(nodes)),
+    nodes: deep(nodes, query.root ?? 'root', query.depth ?? Limits.Operations.treeDepth),
+    seq: treeSeq,
+  })
 }
 
 function told(found: Twig): Tree.Delta[] {
   const node = derive()[found.id]!
   const made: Tree.Delta[] = [{ at: found.createdAt, event: 'posted', node, seq: 1, text: `Proposed by @${found.by.handle}` }]
-  for (const funder of found.funders) made.push({ at: funder.since, event: 'funded', node, seq: 2, text: `@${funder.who.handle} put ${usd(funder.amount)} on it` })
-  for (const run of found.runs) made.push({ at: run.since, event: 'started', node, seq: Limits.FixtureTree.startedSeq, text: `Run ${run.k} started with ${usd(run.budget)}` }, ...(run.until ? [{ at: run.until, event: 'progress' as const, node, seq: Limits.FixtureTree.progressSeq, text: run.summary }] : []))
+  for (const funder of found.funders)
+    made.push({ at: funder.since, event: 'funded', node, seq: 2, text: `@${funder.who.handle} put ${usd(funder.amount)} on it` })
+  for (const run of found.runs)
+    made.push(
+      { at: run.since, event: 'started', node, seq: Limits.FixtureTree.startedSeq, text: `Run ${run.k} started with ${usd(run.budget)}` },
+      ...(run.until ? [{ at: run.until, event: 'progress' as const, node, seq: Limits.FixtureTree.progressSeq, text: run.summary }] : []),
+    )
   if (found.proof) made.push({ at: found.proof.at, event: 'proven', node, seq: Limits.FixtureTree.endSeq, text: 'Checked by Lean' })
   if (found.end) made.push({ at: found.end.at, event: 'ended', node, seq: Limits.FixtureTree.endSeq, text: found.end.why })
   return [...made, ...found.deltas].sort((a, b) => b.at - a.at)
@@ -2415,7 +3674,13 @@ export function nodeView(key: string, nidGiven: string): Promise<NodeView> {
   try {
     const found = twig(key, nidGiven)
     const node = derive()[found.id]!
-    return delay(Limits.Fixture.readMs, { ...node, funders: found.funders, runs: [...found.runs].reverse(), steers: found.steers, suggestions: found.suggestions })
+    return delay(Limits.Fixture.readMs, {
+      ...node,
+      funders: found.funders,
+      runs: [...found.runs].reverse(),
+      steers: found.steers,
+      suggestions: found.suggestions,
+    })
   } catch (error) {
     return Promise.reject(error)
   }
@@ -2436,15 +3701,29 @@ export function burn(key: string): Promise<ProgressView> {
   const total = grove.reduce((sum, each) => sum + each.spent, 0n)
   const hours = Limits.FixtureTree.burnHours
   const now = Date.now()
-  return delay(Limits.Fixture.readMs, { burn: scene.has('empty') ? [] : Array.from({ length: hours + 1 }, (_, index) => {
-    const when = now - (hours - index) * Limits.Clock.hourMs
-    return { at: when, deadEnds: dead.filter((time) => time <= when).length, proven: proven.filter((time) => time <= when).length, spent: decimal((total * BigInt(index)) / BigInt(hours)) }
-  }) })
+  return delay(Limits.Fixture.readMs, {
+    burn: scene.has('empty')
+      ? []
+      : Array.from({ length: hours + 1 }, (_, index) => {
+          const when = now - (hours - index) * Limits.Clock.hourMs
+          return {
+            at: when,
+            deadEnds: dead.filter((time) => time <= when).length,
+            proven: proven.filter((time) => time <= when).length,
+            spent: decimal((total * BigInt(index)) / BigInt(hours)),
+          }
+        }),
+  })
 }
 
 export function proofs(key: string): Promise<ProofsView> {
   if (key !== treeId) return Promise.reject(fail(Limits.Http.missing, 'not_found', 'No swarm has this id.'))
-  return delay(Limits.Fixture.readMs, { proofs: grove.filter((each) => each.proof).map((each) => ({ check: each.proof!, node: each.id, title: each.title })).sort((a, b) => b.check.at - a.check.at) })
+  return delay(Limits.Fixture.readMs, {
+    proofs: grove
+      .filter((each) => each.proof)
+      .map((each) => ({ check: each.proof!, node: each.id, title: each.title }))
+      .sort((a, b) => b.check.at - a.check.at),
+  })
 }
 
 function emit(found: Twig, event: Tree.Delta['event'], text: string) {
@@ -2455,7 +3734,8 @@ function emit(found: Twig, event: Tree.Delta['event'], text: string) {
   tell(treeId, { delta, type: 'delta' })
   const room = fixtures.find((each) => each.id === treeId)
   const head = room?.chat.find((item) => item.node === found.id && item.parent === undefined)
-  if (room && head && event !== 'posted' && event !== 'doing') post(treeId, room, { artifact: null, at: delta.at, author: null, id: (room.chat.at(-1)?.id ?? 0) + 1, mentions: [], parent: head.id, steer: null, text })
+  if (room && head && event !== 'posted' && event !== 'doing')
+    post(treeId, room, { artifact: null, at: delta.at, author: null, id: (room.chat.at(-1)?.id ?? 0) + 1, mentions: [], parent: head.id, steer: null, text })
   return delta
 }
 
@@ -2463,14 +3743,57 @@ const proposals = new Map<string, Twig>()
 
 const proposed = new Map<string, string>()
 
-export async function propose(key: string, input: { form: Tree.Form; parent: string; said?: string; spec: string; statement?: string; title: string }, by: `0x${string}` | undefined): Promise<Proposed> {
+export async function propose(
+  key: string,
+  input: { form: Tree.Form; parent: string; said?: string; spec: string; statement?: string; title: string },
+  by: `0x${string}` | undefined,
+): Promise<Proposed> {
   if (!by) throw fail(Limits.Http.unauthorized, 'unauthorized', 'Sign in with Tempo ID to propose.')
   const parent = twig(key, input.parent)
   const made = nid(`${parent.id}\n${input.title.trim().toLowerCase()}`)
   if (input.said?.trim()) proposed.set(made, input.said.trim())
-  proposals.set(made, { by: who(0), createdAt: Date.now(), deltas: [], end: null, form: input.form, funders: [], id: made, inherited: 0n, left: 0n, needs: [], parent: parent.id, pledged: 0n, proof: null, run: null, runs: [], spent: 0n, statement: input.statement?.trim() || null, status: 'proposed', steers: [], suggestions: [], title: input.title.trim(), updatedAt: Date.now(), words: input.spec.trim() })
+  proposals.set(made, {
+    by: who(0),
+    createdAt: Date.now(),
+    deltas: [],
+    end: null,
+    form: input.form,
+    funders: [],
+    id: made,
+    inherited: 0n,
+    left: 0n,
+    needs: [],
+    parent: parent.id,
+    pledged: 0n,
+    proof: null,
+    run: null,
+    runs: [],
+    spent: 0n,
+    statement: input.statement?.trim() || null,
+    status: 'proposed',
+    steers: [],
+    suggestions: [],
+    title: input.title.trim(),
+    updatedAt: Date.now(),
+    words: input.spec.trim(),
+  })
   const memo = `0x${hex(`memo:${made}`, Limits.FixtureHash.memoChars)}` as `0x${string}`
-  return delay(Limits.Fixture.createMs, { nid: made, transfer: { amount: '1.000000', call: null, link: '', memo, memoText: `n:${made}`, note: `n:${made}`, swarm: key, symbol: 'USDC.e', to: '0x40def0Cf3B5d28B6e9a7976BA10591e515AfECFE', token: 'usdce', tokenAddress: '0x20C000000000000000000000b9537d11c60E8b50' } })
+  return delay(Limits.Fixture.createMs, {
+    nid: made,
+    transfer: {
+      amount: '1.000000',
+      call: null,
+      link: '',
+      memo,
+      memoText: `n:${made}`,
+      note: `n:${made}`,
+      swarm: key,
+      symbol: 'USDC.e',
+      to: '0x40def0Cf3B5d28B6e9a7976BA10591e515AfECFE',
+      token: 'usdce',
+      tokenAddress: '0x20C000000000000000000000b9537d11c60E8b50',
+    },
+  })
 }
 
 async function uncountable() {
@@ -2491,7 +3814,17 @@ export async function ride(key: string, input: { hash: string; node: string }): 
     grove.push(fresh)
     const said = proposed.get(input.node)
     const room = said ? seed(await find(key)) : undefined
-    if (said && room) post(key, room, { artifact: null, at: Date.now(), author: visitor, id: (room.chat.at(-1)?.id ?? 0) + 1, mentions: mentions(room, said), node: fresh.id, steer: null, text: said })
+    if (said && room)
+      post(key, room, {
+        artifact: null,
+        at: Date.now(),
+        author: visitor,
+        id: (room.chat.at(-1)?.id ?? 0) + 1,
+        mentions: mentions(room, said),
+        node: fresh.id,
+        steer: null,
+        text: said,
+      })
     proposed.delete(input.node)
   }
   const found = twig(key, input.node)
@@ -2551,38 +3884,54 @@ function woods(listener: (event: Chatter | { type: 'open' | 'closed' }) => void)
   listeners.set(treeId, set)
   const timers: ReturnType<typeof setTimeout>[] = []
   let beat: ReturnType<typeof setInterval> | undefined
-  timers.push(setTimeout(() => {
-    listener({ type: 'open' })
-    if (offline) return
-    listener({ type: 'welcome', version: String(treeSeq) })
-    if (scene.has('landing')) {
-      const found = grove.find((each) => each.id === landing)
-      if (found && found.status !== 'proven') {
-        timers.push(setTimeout(() => {
-          if (found.run) found.run = { ...found.run, checking: true }
-          emit(found, 'checking', 'Run 4 says proved; the verifier is building it')
-        }, Limits.Fixture.checkingMs))
-        timers.push(setTimeout(() => {
-          found.status = 'proven'
-          found.run = null
-          found.proof = checked('razb', 0)
-          found.proof.at = Date.now()
-          found.runs.push({ budget: '5.000000', commit: found.proof.commit, k: found.runs.length + 1, outcome: 'proved', since: Date.now() - Limits.FixtureTree.provenRunAgoMs, spent: '1.120000', summary: 'Proved the AND gate bound for all k; sent to the verifier', task: `r:${found.id}:${found.runs.length + 1}`, until: Date.now() })
-          emit(found, 'proven', 'Checked by Lean')
-        }, Limits.Fixture.provenMs))
+  timers.push(
+    setTimeout(() => {
+      listener({ type: 'open' })
+      if (offline) return
+      listener({ type: 'welcome', version: String(treeSeq) })
+      if (scene.has('landing')) {
+        const found = grove.find((each) => each.id === landing)
+        if (found && found.status !== 'proven') {
+          timers.push(
+            setTimeout(() => {
+              if (found.run) found.run = { ...found.run, checking: true }
+              emit(found, 'checking', 'Run 4 says proved; the verifier is building it')
+            }, Limits.Fixture.checkingMs),
+          )
+          timers.push(
+            setTimeout(() => {
+              found.status = 'proven'
+              found.run = null
+              found.proof = checked('razb', 0)
+              found.proof.at = Date.now()
+              found.runs.push({
+                budget: '5.000000',
+                commit: found.proof.commit,
+                k: found.runs.length + 1,
+                outcome: 'proved',
+                since: Date.now() - Limits.FixtureTree.provenRunAgoMs,
+                spent: '1.120000',
+                summary: 'Proved the AND gate bound for all k; sent to the verifier',
+                task: `r:${found.id}:${found.runs.length + 1}`,
+                until: Date.now(),
+              })
+              emit(found, 'proven', 'Checked by Lean')
+            }, Limits.Fixture.provenMs),
+          )
+        }
       }
-    }
-    if (!scene.has('empty') && !scene.has('seeded'))
-      beat = setInterval(() => {
-        const busy = grove.filter((each) => each.status === 'in flight' && each.run && !each.run.checking)
-        const found = busy[Math.floor(Date.now() / Limits.Fixture.beatMs) % Math.max(1, busy.length)]
-        if (!found?.run) return
-        found.spent += Limits.FixtureTree.beatUnits
-        found.left = found.left > Limits.FixtureTree.beatUnits ? found.left - Limits.FixtureTree.beatUnits : 0n
-        found.run = { ...found.run, spent: decimal(units(found.run.spent) + Limits.FixtureTree.beatUnits) }
-        emit(found, 'progress', 'Spent $0.03 on the next step')
-      }, Limits.Fixture.beatMs)
-  }, Limits.Fixture.openMs))
+      if (!scene.has('empty') && !scene.has('seeded'))
+        beat = setInterval(() => {
+          const busy = grove.filter((each) => each.status === 'in flight' && each.run && !each.run.checking)
+          const found = busy[Math.floor(Date.now() / Limits.Fixture.beatMs) % Math.max(1, busy.length)]
+          if (!found?.run) return
+          found.spent += Limits.FixtureTree.beatUnits
+          found.left = found.left > Limits.FixtureTree.beatUnits ? found.left - Limits.FixtureTree.beatUnits : 0n
+          found.run = { ...found.run, spent: decimal(units(found.run.spent) + Limits.FixtureTree.beatUnits) }
+          emit(found, 'progress', 'Spent $0.03 on the next step')
+        }, Limits.Fixture.beatMs)
+    }, Limits.Fixture.openMs),
+  )
   return {
     close: () => {
       for (const timer of timers) clearTimeout(timer)
@@ -2595,17 +3944,53 @@ function woods(listener: (event: Chatter | { type: 'open' | 'closed' }) => void)
 }
 
 const hallSaid: Said[] = [
-  { artifact: null, at: at(Limits.FixtureHall.rodeMinutes), author: people[2], id: 1, mentions: [], steer: null, text: 'Rode Does P = NP? with $5. Every green dot on its board is a proof Lean checked.' },
-  { artifact: null, at: at(Limits.FixtureHall.kernelsMinutes), author: people[Limits.FixturePeople.tensorbox], id: 2, mentions: [], steer: null, text: 'Is anyone starting a channel on attention kernels for small GPUs? I would ride it.' },
-  { artifact: null, at: at(Limits.FixtureHall.jsonMinutes), author: people[1], id: Limits.FixtureHall.jsonId, mentions: [], steer: null, text: 'The JSON channel parsed its terabyte for under a dollar, about $c = k \\cdot n^{2}$ per task, \\(\\nu \\le 3\\). It cost $5 and $10.\n\n\\[\\frac{a}{b} = \\sqrt{c^2 + d_i}\\]' },
-  { artifact: null, at: at(Limits.FixtureHall.startMinutes), author: people[2], id: Limits.FixtureHall.startId, mentions: [], steer: null, text: '@tensorbox start it, I put in $10 the minute it exists.' },
+  {
+    artifact: null,
+    at: at(Limits.FixtureHall.rodeMinutes),
+    author: people[2],
+    id: 1,
+    mentions: [],
+    steer: null,
+    text: 'Rode Does P = NP? with $5. Every green dot on its board is a proof Lean checked.',
+  },
+  {
+    artifact: null,
+    at: at(Limits.FixtureHall.kernelsMinutes),
+    author: people[Limits.FixturePeople.tensorbox],
+    id: 2,
+    mentions: [],
+    steer: null,
+    text: 'Is anyone starting a channel on attention kernels for small GPUs? I would ride it.',
+  },
+  {
+    artifact: null,
+    at: at(Limits.FixtureHall.jsonMinutes),
+    author: people[1],
+    id: Limits.FixtureHall.jsonId,
+    mentions: [],
+    steer: null,
+    text: 'The JSON channel parsed its terabyte for under a dollar, about $c = k \\cdot n^{2}$ per task, \\(\\nu \\le 3\\). It cost $5 and $10.\n\n\\[\\frac{a}{b} = \\sqrt{c^2 + d_i}\\]',
+  },
+  {
+    artifact: null,
+    at: at(Limits.FixtureHall.startMinutes),
+    author: people[2],
+    id: Limits.FixtureHall.startId,
+    mentions: [],
+    steer: null,
+    text: '@tensorbox start it, I put in $10 the minute it exists.',
+  },
 ]
 
 const hallListeners = new Set<(event: Heard | { type: 'open' | 'closed' }) => void>()
 
 export async function general(query: { after?: number; before?: number }): Promise<Hall> {
   const messages = query.before ? hallSaid.filter((item) => item.id < (query.before ?? 0)) : hallSaid.filter((item) => item.id > (query.after ?? 0))
-  return delay(Limits.Fixture.readMs, { messages, names: Object.fromEntries(hallSaid.flatMap((item) => (item.author ? [[item.author, called(item.author)]] : []))), next: messages.at(-1)?.id ?? query.after ?? 0 })
+  return delay(Limits.Fixture.readMs, {
+    messages,
+    names: Object.fromEntries(hallSaid.flatMap((item) => (item.author ? [[item.author, called(item.author)]] : []))),
+    next: messages.at(-1)?.id ?? query.after ?? 0,
+  })
 }
 
 export async function ideas(text: string): Promise<Thought> {

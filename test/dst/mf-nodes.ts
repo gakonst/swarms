@@ -1103,7 +1103,7 @@ async function api(seed: string): Promise<Outcome> {
   const w = world((async (request: Request, url: URL) => {
     if (url.pathname === '/v1/models')
       return Response.json({
-        data: [Setup.flash, Setup.glmFlash, Setup.fable, Setup.sol, 'vercel/google/gemini-3.8-flash'].map((id) => ({
+        data: [Setup.flash, Setup.glmFlash, Setup.fable, Setup.sol, Setup.sonnet].map((id) => ({
           id,
           kind: 'generate',
           pricing: { cached: 0.01, input: 0.1, output: 0.4 },
@@ -1201,7 +1201,7 @@ async function api(seed: string): Promise<Outcome> {
       ana,
     )
     const chosen = other.ok ? (JSON.parse(String((await Store.find(w.env, other.value.id))?.setup)) as import('../../src/shared/Setup.ts').Setup) : undefined
-    const want = { harnesses: ['claude', 'codex'], models: [Setup.fable, 'vercel/google/gemini-3.8-flash', Setup.sol] }
+    const want = { harnesses: ['claude', 'codex'], models: [Setup.fable, Setup.sonnet, Setup.sol] }
     if (
       !chosen ||
       chosen.template !== 'board' ||

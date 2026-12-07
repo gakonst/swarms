@@ -337,17 +337,17 @@ const geminis = [Setup.gemini, 'gemini-3.8-flash', 'gemini-4-argon']
 const planned = 'an antigravity setup runs gemini- models on antigravity only, and nothing else names antigravity'
 
 const movedTo: Record<string, string> = {
-  'boundless/anthropic/claude-fable-5.2': Setup.fable,
-  'boundless/anthropic/claude-opus-5.5': Setup.opus,
-  'boundless/deepseek/deepseek-v4.1-flash-1017': Setup.flash,
-  'boundless/moonshotai/kimi-k3.1-pro': Setup.kimi,
-  'boundless/unknown/model': Setup.opus,
-  'boundless/z-ai/glm-5.3': Setup.glm,
+  'vercel/anthropic/claude-fable-5.2': Setup.fable,
+  'vercel/anthropic/claude-opus-5.5': Setup.opus,
+  'vercel/deepseek/deepseek-v4.1-flash-1017': Setup.flash,
+  'vercel/moonshotai/kimi-k3.1-pro': Setup.kimi,
+  'vercel/unknown/model': Setup.opus,
+  '@cf/zai-org/glm-5.3': Setup.glm,
 }
 
 const known = [Setup.fable, Setup.opus, Setup.sol, Setup.astra, Setup.flash, Setup.glmFlash, Setup.glm, Setup.kimi]
 
-const extras = ['vercel/google/gemini-3.8-flash', 'vercel/openai/gpt-oss-120b', 'vercel/xai/grok-4.7', 'vercel/anthropic/claude-haiku-5']
+const extras = ['boundless/anthropic/claude-sonnet-5.5', 'boundless/anthropic/claude-haiku-5.5', 'boundless/openai/gpt-6-luna', 'boundless/qwen/qwen4-35b-a3b']
 
 function microOf(usdValue: number) {
   return BigInt(Math.ceil(usdValue * limits.micro))
@@ -392,7 +392,7 @@ async function setup(seed: string): Promise<Outcome> {
   for (; steps < L.steps; steps++) {
     const prices = new Map<string, Setup.Price>()
     for (const id of [...known, ...extras, ...Object.keys(movedTo)])
-      if (random.chance(id.startsWith('boundless/') ? 1 / L.extras : 1 - 1 / L.extras))
+      if (random.chance(id.startsWith('boundless/') ? 1 - 1 / L.extras : 1 / L.extras))
         prices.set(id, { cached: random.next() / L.extras, id, input: random.next() * L.priceMost, output: random.next() * L.priceMost })
     const op = random.pick(['template', 'custom', 'reserve', 'moved', 'board', 'plan'] as const)
     if (op === 'template') {
@@ -522,9 +522,9 @@ async function setup(seed: string): Promise<Outcome> {
         fail('setup told', 'the antigravity brief is ' + told.slice(0, L.reads * L.extras))
       return
     }
-    const missing = [resolved.model, ...(resolved.subagents?.models ?? [])].find((one) => !prices.has(one))
+    const missing = [resolved.model, ...(resolved.subagents?.models ?? [])].find((one) => !Setup.boundless(one) || !prices.has(one))
     if (missing) {
-      const why = Setup.direct(missing) ? 'do not run on Boundless' : 'is not a gateway model'
+      const why = !Setup.boundless(missing) ? 'run on Boundless models only' : 'is not a Boundless model'
       if (typeof priced !== 'string' || !priced.includes(missing) || !priced.includes(why))
         fail('setup cost', 'pricing without ' + missing + ' gave ' + JSON.stringify(priced).slice(0, L.reads * L.extras))
       return

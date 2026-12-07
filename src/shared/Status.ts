@@ -44,7 +44,6 @@ const parts: Record<Provider, { many: boolean; noun: string }> = {
   browserbase: { many: false, noun: 'its browser' },
   e2b: { many: true, noun: 'its machines' },
   gateway: { many: false, noun: 'its AI' },
-  modal: { many: true, noun: 'its GPUs' },
 }
 
 export function outage(provider: Provider, spent: boolean) {

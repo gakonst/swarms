@@ -768,8 +768,8 @@ async function pick(seed: string): Promise<Outcome> {
     const Nodes = await import('../../src/worker/Nodes.ts')
     const Setup = await import('../../src/shared/Setup.ts')
     const P = limits.pick
-    const models = [Setup.fable, Setup.sol, 'vercel/google/gemini-3.8-flash']
-    const offers = [...models, 'vercel/openai/gpt-9', '']
+    const models = [Setup.fable, Setup.sol, Setup.sonnet]
+    const offers = [...models, 'boundless/openai/gpt-9', '']
     let steps = 0
     for (; steps < P.fuzz; steps++) {
       const model = random.pick(offers)

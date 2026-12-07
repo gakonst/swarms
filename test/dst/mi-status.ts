@@ -264,7 +264,7 @@ async function status(seed: string): Promise<Outcome> {
   a.as('no reason or pill a rider sees names the infrastructure behind it')
   {
     const infra = /gateway|sponsor|Browserbase|E2B|Modal/
-    for (const provider of ['browserbase', 'e2b', 'gateway', 'modal'] as const) {
+    for (const provider of ['browserbase', 'e2b', 'gateway'] as const) {
       for (const spent of [false, true]) a.doesNotMatch(Status.outage(provider, spent), infra)
       const held = { ...swarm, status: 'paused', waiting: provider, why: 'provider' } as const
       a.doesNotMatch(Status.badge(held), infra)

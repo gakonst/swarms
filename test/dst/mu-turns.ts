@@ -266,7 +266,7 @@ async function turns(seed: string): Promise<Outcome> {
       async (_t) => {
         const Phase = await import('../../src/worker/Phase.ts')
         const now = Date.now()
-        const provider = { message: 'HTTP 402: spend limit', name: 'modal' as const, spent: true, tries: 1 }
+        const provider = { message: 'HTTP 402: spend limit', name: 'e2b' as const, spent: true, tries: 1 }
         const facts = { balance: '1', commits: [], left: '0', needs: '5', pushed: '', refused: true, short: false, spent: '0', sponsor: true }
         const down = Turns.owed({ ...facts, provider }, now)
         a.ok(Phase.single(down))

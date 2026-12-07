@@ -183,7 +183,7 @@ async function models(env: Cloudflare.Env) {
   for (const model of listed.data ?? []) {
     const price = model.pricing
     if (model.kind !== 'generate' || model.capabilities?.tools === false || price?.input === undefined || price.output === undefined) continue
-    if (guards.direct && Setup.direct(model.id)) continue
+    if (guards.direct && !Setup.boundless(model.id)) continue
     found.push({ cached: price.cached ?? price.input, id: model.id, input: price.input, output: price.output })
   }
   return found
@@ -449,13 +449,9 @@ export async function event(env: Cloudflare.Env, swarm: string, agent: string, s
   return send<Page>(env, `/v1/agents/${agent}/events?after=${seq - 1}&limit=${limit}`, { app: app(swarm) })
 }
 
-export async function probe(env: Cloudflare.Env, swarm: string, provider: 'e2b' | 'modal') {
+export async function probe(env: Cloudflare.Env, swarm: string, _provider: 'e2b' = 'e2b') {
   const seconds = Limits.Provider.probeSeconds
-  const target = guards.probe ? provider : 'modal'
-  const body =
-    target === 'modal'
-      ? { cpu: Limits.Provider.probeCpu, lease: seconds, memory: Limits.Provider.probeMemory, provider: target, timeout: seconds }
-      : { lease: seconds, provider: target, timeout: seconds }
+  const body = { image: Limits.Provider.e2bDefaultTemplate, lease: seconds, provider: 'e2b', timeout: seconds }
   const made = await send<{ sandboxId: string }>(env, '/v1/compute/create', { app: app(swarm), body })
   if (made.ok) await terminate(env, swarm, made.value.sandboxId)
   return made

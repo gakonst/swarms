@@ -56,42 +56,7 @@ async function follow(seed: string): Promise<Outcome> {
         a.deepEqual([now?.id, now?.cursor, now?.briefed], ['agt_new', 0, false])
       },
     ],
-    [
-      'the agent is told to move off Modal only once the gateway took the message, and only once per refusal',
-      async (_t) => {
-        const kept = new Map<string, unknown>()
-        kept.set('provider', { count: 1, gpu: false, message: 'spend limit reached', provider: 'modal', spent: true, tool: 'compute_create' })
-        let status = 401
-        let prompts = 0
-        const logged: string[] = []
-        const object = {
-          env: {
-            GATEWAY: {
-              fetch: async () => {
-                prompts += 1
-                return status === 200 ? Response.json({ request_id: 'agt_1:4', status: 'queued' }) : new Response('{"detail":"no"}', { status })
-              },
-            },
-            GATEWAY_URL: 'https://gateway.test',
-            SWARMS_GATEWAY_KEY: 'test',
-          },
-          kv: { delete: (key: string) => kept.delete(key), get: (key: string) => kept.get(key), put: (key: string, value: unknown) => kept.set(key, value) },
-          log: (_kind: string, text: string) => logged.push(text),
-        }
-        const row = { id: 'abc123abc123' } as never
-        const agent = { briefed: true, cursor: 0, id: 'agt_1', url: 'backers' }
-        const run = { from: 0, n: 3, since: 1, started: 1, state: 'working', turn: 'agt_1:3' } as const
-        await Follow.reroute(object as never, row, agent, run)
-        a.ok(prompts > 0)
-        a.deepEqual([kept.has('rerouted'), logged.length], [false, 0])
-        status = 200
-        await Follow.reroute(object as never, row, agent, run)
-        a.deepEqual([kept.has('rerouted'), logged.length], [true, 1])
-        const sent = prompts
-        await Follow.reroute(object as never, row, agent, run)
-        a.deepEqual([prompts, logged.length], [sent, 1])
-      },
-    ],
+
     [
       'a malformed stream frame is skipped instead of failing the step',
       async (_t) => {

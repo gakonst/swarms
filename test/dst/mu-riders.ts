@@ -36,7 +36,7 @@ async function riders(seed: string): Promise<Outcome> {
     const w = world(async (request, url) => {
       if (url.pathname === '/v1/models')
         return Response.json({
-          data: [Setup.flash, Setup.glmFlash, Setup.fable, Setup.sol, 'vercel/google/gemini-3.8-flash'].map((id) => ({
+          data: [Setup.flash, Setup.glmFlash, Setup.fable, Setup.sol, Setup.sonnet].map((id) => ({
             id,
             kind: 'generate',
             pricing: { cached: 0.01, input: 0.1, output: 0.4 },

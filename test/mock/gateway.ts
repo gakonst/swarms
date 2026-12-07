@@ -88,17 +88,83 @@ export type Options = {
 }
 
 export const models = [
-  { capabilities: { tools: true }, id: 'vercel/deepseek/deepseek-v4.1-flash-1017', kind: 'generate', metered: true, pricing: { cached: 0.000_000_02, input: 0.000_000_1, output: 0.000_000_4 } },
-  { capabilities: { tools: true }, id: '@cf/zai-org/glm-5.3-flash', kind: 'generate', metered: true, pricing: { cached: 0.000_000_02, input: 0.000_000_1, output: 0.000_000_3 } },
-  { capabilities: { tools: true }, id: '@cf/zai-org/glm-5.3', kind: 'generate', metered: true, pricing: { cached: 0.000_000_1, input: 0.000_000_6, output: 0.000_002 } },
-  { capabilities: { tools: true }, id: 'vercel/moonshotai/kimi-k3.1-pro', kind: 'generate', metered: true, pricing: { cached: 0.000_000_15, input: 0.000_000_6, output: 0.000_002_5 } },
-  { capabilities: { tools: true }, id: 'vercel/anthropic/claude-opus-5.5', kind: 'generate', metered: true, pricing: { cached: 0.000_000_5, input: 0.000_005, output: 0.000_025 } },
-  { capabilities: { tools: true }, id: 'vercel/anthropic/claude-fable-5.2', kind: 'generate', metered: true, pricing: { cached: 0.000_000_3, input: 0.000_003, output: 0.000_015 } },
-  { capabilities: { tools: true }, id: 'vercel/openai/gpt-6.1-sol', kind: 'generate', metered: true, pricing: { cached: 0.000_000_125, input: 0.000_001_25, output: 0.000_01 } },
-  { capabilities: { tools: true }, id: 'vercel/google/gemini-3.8-flash', kind: 'generate', metered: true, pricing: { cached: 0.000_000_075, input: 0.000_000_75, output: 0.000_003_75 } },
-  { capabilities: { tools: true }, id: 'vercel/openai/gpt-6-astra', kind: 'generate', metered: true, pricing: { cached: 0.000_000_05, input: 0.000_000_5, output: 0.000_004 } },
-  { capabilities: { tools: true }, id: 'boundless/z-ai/glm-5.3-flash', kind: 'generate', metered: false, pricing: { cached: 0, input: 0, output: 0 } },
-  { capabilities: { tools: false }, id: 'vercel/openai/text-embedding-4', kind: 'embed', metered: true, pricing: { input: 0.000_000_02 } },
+  {
+    capabilities: { tools: true },
+    id: 'boundless/deepseek/deepseek-v4.1-flash-1017',
+    kind: 'generate',
+    metered: true,
+    pricing: { cached: 0.000_000_004_8, input: 0.000_000_24, output: 0.000_000_96 },
+  },
+  {
+    capabilities: { tools: true },
+    id: 'boundless/z-ai/glm-5.3-flash',
+    kind: 'generate',
+    metered: true,
+    pricing: { cached: 0.000_000_024, input: 0.000_000_12, output: 0.000_000_4 },
+  },
+  {
+    capabilities: { tools: true },
+    id: 'boundless/moonshotai/kimi-k3.1-pro',
+    kind: 'generate',
+    metered: true,
+    pricing: { cached: 0.000_000_2, input: 0.000_001_7, output: 0.000_008_5 },
+  },
+  {
+    capabilities: { tools: true },
+    id: 'boundless/anthropic/claude-opus-5.5',
+    kind: 'generate',
+    metered: true,
+    pricing: { cached: 0.000_000_2, input: 0.000_004, output: 0.000_02 },
+  },
+  {
+    capabilities: { tools: true },
+    id: 'boundless/anthropic/claude-fable-5.2',
+    kind: 'generate',
+    metered: true,
+    pricing: { cached: 0.000_000_2, input: 0.000_008, output: 0.000_04 },
+  },
+  {
+    capabilities: { tools: true },
+    id: 'boundless/anthropic/claude-sonnet-5.5',
+    kind: 'generate',
+    metered: true,
+    pricing: { cached: 0.000_000_1, input: 0.000_002, output: 0.000_01 },
+  },
+  {
+    capabilities: { tools: true },
+    id: 'boundless/anthropic/claude-haiku-5.5',
+    kind: 'generate',
+    metered: true,
+    pricing: { cached: 0.000_000_01, input: 0.000_000_1, output: 0.000_000_5 },
+  },
+  {
+    capabilities: { tools: true },
+    id: 'boundless/openai/gpt-6.2-sol',
+    kind: 'generate',
+    metered: true,
+    pricing: { cached: 0.000_000_1, input: 0.000_002, output: 0.000_01 },
+  },
+  {
+    capabilities: { tools: true },
+    id: 'boundless/openai/gpt-6.2-astra',
+    kind: 'generate',
+    metered: true,
+    pricing: { cached: 0.000_000_4, input: 0.000_008, output: 0.000_04 },
+  },
+  {
+    capabilities: { tools: true },
+    id: 'boundless/openai/gpt-6-luna',
+    kind: 'generate',
+    metered: true,
+    pricing: { cached: 0.000_000_01, input: 0.000_000_1, output: 0.000_000_5 },
+  },
+  {
+    capabilities: { tools: true },
+    id: 'boundless/qwen/qwen4-35b-a3b',
+    kind: 'generate',
+    metered: true,
+    pricing: { cached: 0.000_000_003, input: 0.000_000_06, output: 0.000_000_36 },
+  },
 ]
 
 class Problem extends Error {
@@ -130,16 +196,40 @@ export async function start(options: Options = {}) {
   const scripts = [...(options.scripts ?? [])]
   const calls: { at: number; method: string; path: string; status: number }[] = []
   const errors: string[] = []
-  const settings = { codeStorage: options.codeStorage ?? 'paid', credentialRoute: options.credentialRoute ?? true, dispatcherBudget: options.dispatcherBudget, dispatcherUsd: options.dispatcherUsd ?? 0.0005, spawnRoute: options.spawnRoute ?? true, unsolicited: options.unsolicited ?? false }
+  const settings = {
+    codeStorage: options.codeStorage ?? 'paid',
+    credentialRoute: options.credentialRoute ?? true,
+    dispatcherBudget: options.dispatcherBudget,
+    dispatcherUsd: options.dispatcherUsd ?? 0.0005,
+    spawnRoute: options.spawnRoute ?? true,
+    unsolicited: options.unsolicited ?? false,
+  }
   const keyed = new Map<string, number>()
-  const owned = new Map<string, { antigravity: string; claude: string; codex: string; codexCode: string; keys: Map<string, { added_at: number; hint: string }> }>()
+  const owned = new Map<
+    string,
+    { antigravity: string; claude: string; codex: string; codexCode: string; keys: Map<string, { added_at: number; hint: string }> }
+  >()
   let agentCount = 0
   let closing = false
 
   const app = (name: string) => {
     let found = apps.get(name)
     if (!found) {
-      found = { agents: [], backings: [], bucket: new Map(), charges: [], commits: [], deposits: [], git: new Map(), hands: [], kv: new Map(), moves: [], name, refunds: [], sandboxes: [] }
+      found = {
+        agents: [],
+        backings: [],
+        bucket: new Map(),
+        charges: [],
+        commits: [],
+        deposits: [],
+        git: new Map(),
+        hands: [],
+        kv: new Map(),
+        moves: [],
+        name,
+        refunds: [],
+        sandboxes: [],
+      }
       apps.set(name, found)
     }
     return found
@@ -151,7 +241,9 @@ export async function start(options: Options = {}) {
     const refunded = found.refunds.reduce((sum, each) => sum + each.amount, 0n)
     const out = found.moves.filter((each) => each.way === 'out').reduce((sum, each) => sum + each.amount, 0n)
     const spent = found.charges.reduce((sum, each) => sum + each.usd, 0n)
-    const held = [...agents.values()].filter((agent) => agent.app === name).reduce((sum, agent) => sum + [...agent.subs.values()].reduce((inner, sub) => inner + sub.held, 0n), 0n)
+    const held = [...agents.values()]
+      .filter((agent) => agent.app === name)
+      .reduce((sum, agent) => sum + [...agent.subs.values()].reduce((inner, sub) => inner + sub.held, 0n), 0n)
     return { deposited: deposited - refunded - out, held, movedOut: out, received: deposited, refunded, spent, left: deposited - refunded - out - spent }
   }
 
@@ -162,7 +254,7 @@ export async function start(options: Options = {}) {
 
   const lineage = (agent: Agent, id: number) => {
     const chain: Sub[] = []
-    for (let at: number | null = id; at !== null; ) {
+    for (let at: number | null = id; at !== null;) {
       const sub = agent.subs.get(at)
       if (!sub) break
       chain.push(sub)
@@ -171,7 +263,12 @@ export async function start(options: Options = {}) {
     return chain
   }
 
-  const subtree = (agent: Agent, sub: Sub, field: 'held' | 'own'): bigint => sub[field] + sub.children.reduce((sum, child) => { const found = agent.subs.get(child); return sum + (found ? subtree(agent, found, field) : 0n) }, 0n)
+  const subtree = (agent: Agent, sub: Sub, field: 'held' | 'own'): bigint =>
+    sub[field] +
+    sub.children.reduce((sum, child) => {
+      const found = agent.subs.get(child)
+      return sum + (found ? subtree(agent, found, field) : 0n)
+    }, 0n)
 
   const raw = (agent: Agent, sub: Sub) => ({
     agent_id: sub.id,
@@ -179,7 +276,9 @@ export async function start(options: Options = {}) {
     created_at: sub.createdAt,
     harness: sub.harness,
     ...(sub.status.output === undefined ? {} : { last_output: sub.status.output }),
-    lineage: lineage(agent, sub.id).map((each) => each.id).reverse(),
+    lineage: lineage(agent, sub.id)
+      .map((each) => each.id)
+      .reverse(),
     model: sub.model,
     parent_agent_id: sub.parent,
     role: sub.role,
@@ -200,26 +299,39 @@ export async function start(options: Options = {}) {
     for (const stream of agent.streams) stream.write('event: live\ndata: ' + JSON.stringify(entry) + '\n\n')
   }
 
-  const emitted = (agent: Agent, sub: Sub | null) => (type: string, payload: Record<string, unknown>, streamed = false) => {
-    const inner = { payload, type }
-    const event = sub ? { root_session_id: agent.id, source: 'subagent', update: { event: inner, id: sub.id, type: 'event' } } : { event: inner, source: 'session' }
-    if (streamed) live(agent, event)
-    else append(agent, event)
-  }
+  const emitted =
+    (agent: Agent, sub: Sub | null) =>
+    (type: string, payload: Record<string, unknown>, streamed = false) => {
+      const inner = { payload, type }
+      const event = sub
+        ? { root_session_id: agent.id, source: 'subagent', update: { event: inner, id: sub.id, type: 'event' } }
+        : { event: inner, source: 'session' }
+      if (streamed) live(agent, event)
+      else append(agent, event)
+    }
 
   const meter = async (agent: Agent, sub: Sub | null, usd: number, ms: number, what: string) => {
     const amount = units(usd)
     const standingNow = ledger(agent.app)
     if (standingNow.left - standingNow.held < amount)
-      return { error: `This app's credit has $${decimal(standingNow.left)} left, less than this call's $${decimal(amount)}: the call was not paid: over_limit`, ok: false as const, status: 402 as const }
+      return {
+        error: `This app's credit has $${decimal(standingNow.left)} left, less than this call's $${decimal(amount)}: the call was not paid: over_limit`,
+        ok: false as const,
+        status: 402 as const,
+      }
     if (sub) {
       for (const bound of lineage(agent, sub.id)) {
         if (bound.budget === null) continue
         const spent = subtree(agent, bound, 'own')
         const held = subtree(agent, bound, 'held')
         if (spent + amount > bound.budget)
-          return { error: `over_limit: subagent ${bound.id}'s budget of $${decimal(bound.budget)} has $${decimal(spent)} spent, and this call needs $${decimal(amount)}`, ok: false as const, status: 402 as const }
-        if (spent + held + amount > bound.budget) return { error: `over_limit: subagent ${bound.id}'s budget is held by requests in flight`, ok: false as const, status: 429 as const }
+          return {
+            error: `over_limit: subagent ${bound.id}'s budget of $${decimal(bound.budget)} has $${decimal(spent)} spent, and this call needs $${decimal(amount)}`,
+            ok: false as const,
+            status: 402 as const,
+          }
+        if (spent + held + amount > bound.budget)
+          return { error: `over_limit: subagent ${bound.id}'s budget is held by requests in flight`, ok: false as const, status: 429 as const }
       }
       sub.held += amount
     }
@@ -233,7 +345,12 @@ export async function start(options: Options = {}) {
 
   const bill = (found: App, usd: bigint, what: string) => {
     const standingNow = ledger(found.name)
-    if (standingNow.left - standingNow.held < usd) throw new Problem(402, 'over_limit', `This app's credit has $${decimal(standingNow.left)} left, less than this call's $${decimal(usd)}: the call was not paid: over_limit`)
+    if (standingNow.left - standingNow.held < usd)
+      throw new Problem(
+        402,
+        'over_limit',
+        `This app's credit has $${decimal(standingNow.left)} left, less than this call's $${decimal(usd)}: the call was not paid: over_limit`,
+      )
     found.charges.push({ agent: '', at: Date.now(), subagent: null, tree: null, usd, what })
   }
 
@@ -244,9 +361,19 @@ export async function start(options: Options = {}) {
     if (typeof commit === 'string') {
       const found = app(agent.app)
       found.git.set('swarm', { public: true })
-      found.commits.push({ branch: 'node/' + Model.nid(sub.role), date: new Date().toISOString(), message: sub.role + ': ' + String((status.output as { summary?: unknown }).summary ?? ''), parents: [], sha: commit })
+      found.commits.push({
+        branch: 'node/' + Model.nid(sub.role),
+        date: new Date().toISOString(),
+        message: sub.role + ': ' + String((status.output as { summary?: unknown }).summary ?? ''),
+        parents: [],
+        sha: commit,
+      })
     }
-    append(agent, { root_session_id: agent.id, source: 'subagent', update: { id: sub.id, status, type: status.state === 'completed' ? 'completion' : 'status' } })
+    append(agent, {
+      root_session_id: agent.id,
+      source: 'subagent',
+      update: { id: sub.id, status, type: status.state === 'completed' ? 'completion' : 'status' },
+    })
   }
 
   const spawn = (agent: Agent, parent: Sub | null, input: Model.Spawn & { harness?: string | null; model?: string | null }) => {
@@ -267,7 +394,11 @@ export async function start(options: Options = {}) {
     }
     agent.subs.set(sub.id, sub)
     parent?.children.push(sub.id)
-    append(agent, { root_session_id: agent.id, source: 'subagent', update: { agent: { id: sub.id, parent_agent_id: sub.parent, role: sub.role, task: sub.task }, type: 'added' } })
+    append(agent, {
+      root_session_id: agent.id,
+      source: 'subagent',
+      update: { agent: { id: sub.id, parent_agent_id: sub.parent, role: sub.role, task: sub.task }, type: 'added' },
+    })
     const scripted = input.steps ?? scripts.find((each) => sub.role.includes(each.match) || sub.task.includes(each.match))?.steps
     const steps = Model.script(sub.role, sub.task, scripted)
     const ended = (state: string) => ['closed', 'completed', 'failed', 'interrupted'].includes(state)
@@ -366,7 +497,8 @@ export async function start(options: Options = {}) {
   const credit = (name: string, hash: string) => {
     const transfer = chain.find(hash)
     const moved = app(name).deposits.filter((each) => each.hash === hash.toLowerCase())
-    if (!transfer && moved.length && counted.get(hash.toLowerCase()) === name) return { created: false, credit: standing(name), deposits: moved.map(({ amount, from, log, tag, token }) => ({ amount, from, log, tag, token })) }
+    if (!transfer && moved.length && counted.get(hash.toLowerCase()) === name)
+      return { created: false, credit: standing(name), deposits: moved.map(({ amount, from, log, tag, token }) => ({ amount, from, log, tag, token })) }
     if (!transfer) throw new Problem(404, 'not_found', `No transfer ${hash} on chain ${Chain.chainId}.`)
     const prefix = Chain.prefix(wallet, name)
     const logs = transfer.logs.flatMap((log, index) => (log.to === Chain.recipient && log.memo.startsWith(prefix) ? [{ index, log }] : []))
@@ -388,7 +520,8 @@ export async function start(options: Options = {}) {
   }
 
   const refund = (input: { amount?: unknown; app?: unknown; id?: unknown; to?: unknown }) => {
-    if (typeof input.app !== 'string' || typeof input.to !== 'string' || typeof input.amount !== 'string' || typeof input.id !== 'string') throw new Problem(400, 'invalid_request', 'Refund takes app, to, amount and id.')
+    if (typeof input.app !== 'string' || typeof input.to !== 'string' || typeof input.amount !== 'string' || typeof input.id !== 'string')
+      throw new Problem(400, 'invalid_request', 'Refund takes app, to, amount and id.')
     const { amount: text, app: name, id, to } = input as { amount: string; app: string; id: string; to: string }
     return once('refund:' + id, () => {
       const amount = units(text)
@@ -396,7 +529,12 @@ export async function start(options: Options = {}) {
       const found = app(name)
       const put = found.deposits.filter((each) => each.from === from).reduce((sum, each) => sum + units(each.amount), 0n)
       const back = found.refunds.filter((each) => each.to === from).reduce((sum, each) => sum + each.amount, 0n)
-      if (amount <= 0n || amount > put - back) throw new Problem(409, 'conflict', `${from} deposited $${decimal(put)} to ${name} and was refunded $${decimal(back)}; $${decimal(amount)} is more than the rest.`)
+      if (amount <= 0n || amount > put - back)
+        throw new Problem(
+          409,
+          'conflict',
+          `${from} deposited $${decimal(put)} to ${name} and was refunded $${decimal(back)}; $${decimal(amount)} is more than the rest.`,
+        )
       if (amount > ledger(name).left) throw new Problem(402, 'over_limit', `${name} has $${decimal(ledger(name).left)} left.`)
       const transfer = chain.transfer({ amount: decimal(amount), from: Chain.recipient, memo: keccak256(stringToHex('refund:' + id)), to: from })
       found.refunds.push({ amount, at: Date.now(), hash: transfer.hash, id, to: from })
@@ -405,16 +543,19 @@ export async function start(options: Options = {}) {
   }
 
   const move = (input: { from?: unknown; id?: unknown; riders?: unknown; tag?: unknown; to?: unknown }) => {
-    if (typeof input.from !== 'string' || typeof input.to !== 'string' || typeof input.id !== 'string' || !Array.isArray(input.riders)) throw new Problem(400, 'invalid_request', 'Move takes from, to, id and riders [{ address, amount }].')
+    if (typeof input.from !== 'string' || typeof input.to !== 'string' || typeof input.id !== 'string' || !Array.isArray(input.riders))
+      throw new Problem(400, 'invalid_request', 'Move takes from, to, id and riders [{ address, amount }].')
     const { from, id, to } = input as { from: string; id: string; to: string }
     const riders = (input.riders as { address?: unknown; amount?: unknown }[]).map((each) => {
-      if (typeof each.address !== 'string' || typeof each.amount !== 'string') throw new Problem(400, 'invalid_request', 'Each rider has an address and an amount.')
+      if (typeof each.address !== 'string' || typeof each.amount !== 'string')
+        throw new Problem(400, 'invalid_request', 'Each rider has an address and an amount.')
       return { address: each.address.toLowerCase() as Chain.Address, amount: units(each.amount) }
     })
     const tag = (typeof input.tag === 'string' ? input.tag : '0x' + '0'.repeat(32)) as Chain.Hex
     return once('move:' + id, () => {
       const total = riders.reduce((sum, each) => sum + each.amount, 0n)
-      if (total <= 0n || total > ledger(from).left) throw new Problem(402, 'over_limit', `${from} has $${decimal(ledger(from).left)} left, less than $${decimal(total)}.`)
+      if (total <= 0n || total > ledger(from).left)
+        throw new Problem(402, 'over_limit', `${from} has $${decimal(ledger(from).left)} left, less than $${decimal(total)}.`)
       app(from).moves.push({ amount: total, app: to, at: Date.now(), id, way: 'out' })
       app(to).moves.push({ amount: total, app: from, at: Date.now(), id, way: 'in' })
       const deposits = riders.map((each, log) => {
@@ -428,7 +569,13 @@ export async function start(options: Options = {}) {
     })
   }
 
-  const route = async (method: string, url: URL, body: Record<string, unknown>, headers: IncomingMessage['headers'], response: ServerResponse): Promise<unknown> => {
+  const route = async (
+    method: string,
+    url: URL,
+    body: Record<string, unknown>,
+    headers: IncomingMessage['headers'],
+    response: ServerResponse,
+  ): Promise<unknown> => {
     const path = url.pathname
     const name = typeof headers['gateway-app'] === 'string' ? headers['gateway-app'] : null
     const named = () => {
@@ -443,19 +590,47 @@ export async function start(options: Options = {}) {
       const userCode = url.searchParams.get('user_code') ?? ''
       const approving = [...owned.values()].find((each) => each.codexCode && each.codexCode === userCode)
       if (signing[2] && approving) approving.codex = 'authenticated'
-      const shown = which === 'claude' ? '<p>Your code</p><code>mock-code#state</code>' : which === 'antigravity' ? '<p>You landed on</p><code>https://antigravity.google/oauth-callback?code=mock-code&amp;state=s</code>' : signing[2] ? '<p>Approved. You can close this window.</p>' : '<p>Code</p><code>' + userCode + '</code><p><a id="approve" href="/mock/plan/codex/approve?user_code=' + encodeURIComponent(userCode) + '">Continue</a></p>'
+      const shown =
+        which === 'claude'
+          ? '<p>Your code</p><code>mock-code#state</code>'
+          : which === 'antigravity'
+            ? '<p>You landed on</p><code>https://antigravity.google/oauth-callback?code=mock-code&amp;state=s</code>'
+            : signing[2]
+              ? '<p>Approved. You can close this window.</p>'
+              : '<p>Code</p><code>' +
+                userCode +
+                '</code><p><a id="approve" href="/mock/plan/codex/approve?user_code=' +
+                encodeURIComponent(userCode) +
+                '">Continue</a></p>'
       response.writeHead(200, { 'content-type': 'text/html' })
-      response.end('<!doctype html><title>Mock ' + which + ' sign-in</title><body style="font:16px system-ui;padding:24px"><h1>Mock ' + which + ' sign-in</h1>' + shown + '</body>')
+      response.end(
+        '<!doctype html><title>Mock ' +
+          which +
+          ' sign-in</title><body style="font:16px system-ui;padding:24px"><h1>Mock ' +
+          which +
+          ' sign-in</h1>' +
+          shown +
+          '</body>',
+      )
       return streaming
     }
 
     if (path === '/mock/transfer' && method === 'POST') {
       const tag = (typeof body['tag'] === 'string' ? body['tag'] : '0x' + '0'.repeat(32)) as Chain.Hex
       const memo = (typeof body['memo'] === 'string' ? body['memo'] : Chain.memo(String(body['owner'] ?? wallet), String(body['app'] ?? ''), tag)) as Chain.Hex
-      return chain.transfer({ amount: String(body['amount'] ?? '0'), from: String(body['from'] ?? Chain.address('rider')) as Chain.Address, memo, ...(body['token'] ? { token: body['token'] as Token } : {}) })
+      return chain.transfer({
+        amount: String(body['amount'] ?? '0'),
+        from: String(body['from'] ?? Chain.address('rider')) as Chain.Address,
+        memo,
+        ...(body['token'] ? { token: body['token'] as Token } : {}),
+      })
     }
-    if (path === '/mock/ledger') return Object.fromEntries([...apps.keys()].filter((each) => !url.searchParams.get('app') || each === url.searchParams.get('app')).map((each) => [each, view(each)]))
-    if (path === '/mock/agents') return [...agents.values()].filter((agent) => !url.searchParams.get('app') || agent.app === url.searchParams.get('app')).map((agent) => described(agent))
+    if (path === '/mock/ledger')
+      return Object.fromEntries(
+        [...apps.keys()].filter((each) => !url.searchParams.get('app') || each === url.searchParams.get('app')).map((each) => [each, view(each)]),
+      )
+    if (path === '/mock/agents')
+      return [...agents.values()].filter((agent) => !url.searchParams.get('app') || agent.app === url.searchParams.get('app')).map((agent) => described(agent))
     if (path === '/mock/scripts' && method === 'POST') {
       scripts.unshift({ match: String(body['match'] ?? ''), steps: body['steps'] as Model.Step[] })
       return { scripts: scripts.length }
@@ -474,7 +649,12 @@ export async function start(options: Options = {}) {
       const found = app(String(body['app']))
       const kind = String(body['kind'])
       if (kind === 'sandbox') {
-        found.sandboxes.push({ hand: null, log: [{ at: Date.now(), stream: 'stdout', text: String(body['text'] ?? 'ok') }], sandboxId: String(body['key']), status: 'running' })
+        found.sandboxes.push({
+          hand: null,
+          log: [{ at: Date.now(), stream: 'stdout', text: String(body['text'] ?? 'ok') }],
+          sandboxId: String(body['key']),
+          status: 'running',
+        })
         return { ok: true }
       }
       if (kind === 'hand') {
@@ -493,18 +673,30 @@ export async function start(options: Options = {}) {
       const parts = path.split('/')
       const found = apps.get(parts[3] ?? '')
       if (!found) throw new Problem(404, 'not_found', 'No such app.')
-      if (settings.codeStorage === 'treasury' && (parts[4] !== 'git' || parts.length > 5)) throw new Problem(503, 'unavailable', "The gateway's treasury cannot cover Code Storage now, and this caller cannot pay it directly.")
-      if (parts[4] === 'kv' || parts[4] === 'bucket') return { entries: [...(parts[4] === 'kv' ? found.kv : found.bucket)].filter(([, stored]) => stored.public).map(([stored]) => ({ key: stored })), objects: [] }
+      if (settings.codeStorage === 'treasury' && (parts[4] !== 'git' || parts.length > 5))
+        throw new Problem(503, 'unavailable', "The gateway's treasury cannot cover Code Storage now, and this caller cannot pay it directly.")
+      if (parts[4] === 'kv' || parts[4] === 'bucket')
+        return {
+          entries: [...(parts[4] === 'kv' ? found.kv : found.bucket)].filter(([, stored]) => stored.public).map(([stored]) => ({ key: stored })),
+          objects: [],
+        }
       if (parts.length <= 5) return { repos: [...found.git].filter(([, stored]) => stored.public).map(([repo]) => ({ name: repo, public: true })) }
       const ref = url.searchParams.get('ref')
       const view = parts[6] ?? ''
-      if (view === 'branches') return { branches: [...new Set(found.commits.map((each) => each.branch))].map((branch) => ({ name: branch, sha: found.commits.filter((each) => each.branch === branch).at(-1)?.sha ?? null })) }
+      if (view === 'branches')
+        return {
+          branches: [...new Set(found.commits.map((each) => each.branch))].map((branch) => ({
+            name: branch,
+            sha: found.commits.filter((each) => each.branch === branch).at(-1)?.sha ?? null,
+          })),
+        }
       if (view === 'log') return { commits: found.commits.filter((each) => !ref || ref === 'main' || each.sha === ref || each.branch === ref).reverse() }
       if (view === 'files' || view === 'diff') return { files: [] }
       throw new Problem(404, 'not_found', 'No such file.')
     }
 
-    if (!settings.credentialRoute && path.startsWith('/v1/credentials/')) throw new Problem(404, 'not_found', `No route answers ${method} ${path}; the routes are in /openapi.json and at /reference.`)
+    if (!settings.credentialRoute && path.startsWith('/v1/credentials/'))
+      throw new Problem(404, 'not_found', `No route answers ${method} ${path}; the routes are in /openapi.json and at /reference.`)
 
     if (headers['authorization'] !== 'Bearer ' + key) throw new Problem(401, 'invalid_api_key', 'The sk-tempo- key in Authorization is unknown.')
 
@@ -534,11 +726,18 @@ export async function start(options: Options = {}) {
       }
       if (provider && method === 'DELETE') return { deleted: own.keys.delete(provider) }
       const plan = credential[4] === 'antigravity' ? 'antigravity' : credential[4] === 'codex' ? 'codex' : 'claude'
-      const device = () => ({ expires_at: Date.now() + 600_000, poll_after_ms: 500, state: 'pending', user_code: own.codexCode, verification_url: 'http://' + String(headers['host']) + '/mock/plan/codex' })
+      const device = () => ({
+        expires_at: Date.now() + 600_000,
+        poll_after_ms: 500,
+        state: 'pending',
+        user_code: own.codexCode,
+        verification_url: 'http://' + String(headers['host']) + '/mock/plan/codex',
+      })
       if (credential[5] && method === 'POST') {
         if (plan === 'codex') throw new Problem(404, 'not_found', 'No route answers ' + method + ' ' + path + '.')
         const code = typeof body['code'] === 'string' ? body['code'] : ''
-        if (plan === 'antigravity' ? !/(^|[?&]code=)mock-code($|&)/.test(code) : code.split('#')[0] !== 'mock-code') throw new Problem(400, 'invalid_request', 'That code is not the one the sign-in page showed.')
+        if (plan === 'antigravity' ? !/(^|[?&]code=)mock-code($|&)/.test(code) : code.split('#')[0] !== 'mock-code')
+          throw new Problem(400, 'invalid_request', 'That code is not the one the sign-in page showed.')
         own[plan] = 'authenticated'
         return { state: own[plan] }
       }
@@ -549,15 +748,23 @@ export async function start(options: Options = {}) {
           return { provider: 'codex', status: device() }
         }
         if (plan === 'antigravity') own.antigravity = 'pending'
-        return { authorization_url: 'http://' + String(headers['host']) + '/mock/plan/' + plan, expires_at: Date.now() + 600_000, ...(plan === 'antigravity' ? { provider: 'antigravity' } : {}) }
+        return {
+          authorization_url: 'http://' + String(headers['host']) + '/mock/plan/' + plan,
+          expires_at: Date.now() + 600_000,
+          ...(plan === 'antigravity' ? { provider: 'antigravity' } : {}),
+        }
       }
       if (credential[2] && method === 'DELETE') {
         own[plan] = plan === 'claude' ? 'none' : 'signed_out'
         if (plan === 'codex') own.codexCode = ''
         return { deleted: true }
       }
-      const antigravity = own.antigravity === 'authenticated' ? { account_id: 'mock-account', email: 'ana@gmail.com', expires_at: Date.now() + 3_600_000, project: 'mock-project', state: own.antigravity } : { state: own.antigravity }
-      const codex = own.codex === 'pending' ? device() : own.codex === 'authenticated' ? { expires_at: Date.now() + 3_600_000, state: own.codex } : { state: own.codex }
+      const antigravity =
+        own.antigravity === 'authenticated'
+          ? { account_id: 'mock-account', email: 'ana@gmail.com', expires_at: Date.now() + 3_600_000, project: 'mock-project', state: own.antigravity }
+          : { state: own.antigravity }
+      const codex =
+        own.codex === 'pending' ? device() : own.codex === 'authenticated' ? { expires_at: Date.now() + 3_600_000, state: own.codex } : { state: own.codex }
       return { keys: [...own.keys].map(([each, kept]) => ({ ...kept, provider: each })), plans: { antigravity, claude: { state: own.claude }, codex }, subject }
     }
 
@@ -568,7 +775,8 @@ export async function start(options: Options = {}) {
     if (path === '/v1/agents' && method === 'POST') {
       if (body['harness'] === 'antigravity') {
         const model = typeof body['model'] === 'string' ? body['model'] : 'gemini-4-neon'
-        if (!/^gemini-/.test(model)) throw new Problem(400, 'invalid_request', 'An antigravity agent runs a gemini- model on its Antigravity plan, not ' + model + '.')
+        if (!/^gemini-/.test(model))
+          throw new Problem(400, 'invalid_request', 'An antigravity agent runs a gemini- model on its Antigravity plan, not ' + model + '.')
         body['model'] = model
       }
       const id = 'agt_' + (++agentCount).toString(36) + Math.random().toString(36).slice(2, 6)
@@ -592,7 +800,8 @@ export async function start(options: Options = {}) {
       app(agent.app).agents.push(id)
       return { id, name: agent.name }
     }
-    if (path === '/v1/agents' && method === 'GET') return { agents: [...agents.values()].filter((agent) => agent.app === name).map((agent) => ({ id: agent.id, name: agent.name })) }
+    if (path === '/v1/agents' && method === 'GET')
+      return { agents: [...agents.values()].filter((agent) => agent.app === name).map((agent) => ({ id: agent.id, name: agent.name })) }
 
     const matched = /^\/v1\/agents\/([^/]+)(\/.*)?$/.exec(path)
     if (matched) {
@@ -614,9 +823,20 @@ export async function start(options: Options = {}) {
         const known = agent.turns.get(request)
         if (known) return { request_id: known.request_id, status: known.status }
         if (agent.harness === 'antigravity' && typeof body['credentials'] !== 'string')
-          throw new Problem(400, 'invalid_request', 'An antigravity agent runs Gemini only on an Antigravity plan: send credentials naming a subject signed in to one.')
+          throw new Problem(
+            400,
+            'invalid_request',
+            'An antigravity agent runs Gemini only on an Antigravity plan: send credentials naming a subject signed in to one.',
+          )
         if (agent.harness === 'antigravity' && !onPlan(String(body['credentials']))) throw new Problem(409, 'conflict', gemini)
-        const turn: Turn = { createdAt: Date.now(), ...(typeof body['credentials'] === 'string' ? { credentials: body['credentials'] } : {}), prompt: String(body['prompt'] ?? ''), request_id: request, spent: 0n, status: 'queued' }
+        const turn: Turn = {
+          createdAt: Date.now(),
+          ...(typeof body['credentials'] === 'string' ? { credentials: body['credentials'] } : {}),
+          prompt: String(body['prompt'] ?? ''),
+          request_id: request,
+          spent: 0n,
+          status: 'queued',
+        }
         agent.turns.set(request, turn)
         setTimeout(() => void play(agent, turn).catch((error: unknown) => errors.push(String(error))), 5)
         return { request_id: request, status: 'queued' }
@@ -664,8 +884,11 @@ export async function start(options: Options = {}) {
         if (again !== undefined) return { agent: raw(agent, sub(agent, String(again))), created: false }
         if (typeof body['role'] !== 'string' || typeof body['task'] !== 'string') throw new Problem(400, 'invalid_request', 'Spawn takes role and task.')
         const budget = body['budget_usd']
-        if (budget !== undefined && budget !== null && (typeof budget !== 'number' || !(budget > 0))) throw new Problem(400, 'invalid_request', 'budget_usd is a positive number or null.')
-        const known = [...agent.subs.values()].find((each) => each.role === body['role'] && each.parent === null && !['closed', 'completed', 'failed', 'interrupted'].includes(each.status.state))
+        if (budget !== undefined && budget !== null && (typeof budget !== 'number' || !(budget > 0)))
+          throw new Problem(400, 'invalid_request', 'budget_usd is a positive number or null.')
+        const known = [...agent.subs.values()].find(
+          (each) => each.role === body['role'] && each.parent === null && !['closed', 'completed', 'failed', 'interrupted'].includes(each.status.state),
+        )
         if (known) return { agent: raw(agent, known), created: false }
         const made = spawn(agent, null, {
           role: body['role'],
@@ -684,12 +907,14 @@ export async function start(options: Options = {}) {
         if (action === '') return { agent: raw(agent, found) }
         if (action === '/budget' && method === 'POST') {
           const budget = body['budget_usd']
-          if (budget !== null && (typeof budget !== 'number' || !(budget > 0) || budget > 1_000_000)) throw new Problem(400, 'invalid_request', 'budget_usd is a positive number up to 1000000, or null.')
+          if (budget !== null && (typeof budget !== 'number' || !(budget > 0) || budget > 1_000_000))
+            throw new Problem(400, 'invalid_request', 'budget_usd is a positive number up to 1000000, or null.')
           found.budget = budget === null ? null : units(budget)
           return { agent: raw(agent, found) }
         }
         if (action === '/messages' && method === 'POST') {
-          if (['closed', 'completed', 'failed', 'interrupted'].includes(found.status.state)) throw new Problem(409, 'conflict', `Subagent ${found.id} is ${found.status.state}.`)
+          if (['closed', 'completed', 'failed', 'interrupted'].includes(found.status.state))
+            throw new Problem(409, 'conflict', `Subagent ${found.id} is ${found.status.state}.`)
           found.messages.push({ at: Date.now(), message: String(body['message'] ?? ''), priority: String(body['priority'] ?? 'deferred'), read: false })
           return { disposition: body['priority'] === 'urgent' ? 'steered' : 'queued' }
         }
@@ -704,14 +929,19 @@ export async function start(options: Options = {}) {
         }
         if (action === '/events') {
           const after = Number(url.searchParams.get('after') ?? 0)
-          const mine = agent.events.filter((each) => each.seq > after && (each.event['update'] as { id?: unknown; agent?: { id?: unknown } } | undefined)?.id === found.id)
+          const mine = agent.events.filter(
+            (each) => each.seq > after && (each.event['update'] as { id?: unknown; agent?: { id?: unknown } } | undefined)?.id === found.id,
+          )
           return { events: mine, has_more: false, next_cursor: mine.at(-1)?.seq ?? after }
         }
       }
     }
 
     const found = name ? app(name) : undefined
-    const listed = (into: Map<string, Stored> | undefined) => [...(into ?? new Map<string, Stored>())].filter(([stored]) => stored.startsWith(String(body['prefix'] ?? ''))).map(([stored, value]) => ({ key: stored, public: value.public }))
+    const listed = (into: Map<string, Stored> | undefined) =>
+      [...(into ?? new Map<string, Stored>())]
+        .filter(([stored]) => stored.startsWith(String(body['prefix'] ?? '')))
+        .map(([stored, value]) => ({ key: stored, public: value.public }))
     if (path === '/v1/kv/list') return { cursor: null, entries: listed(found?.kv) }
     if (path === '/v1/bucket/list') return { cursor: null, objects: listed(found?.bucket) }
     if (path === '/v1/git/create' && found) {
@@ -739,7 +969,8 @@ export async function start(options: Options = {}) {
       into.set(item, { public: body['public'] === true })
       return { public: body['public'] === true }
     }
-    if (path === '/v1/compute/list') return { sandboxes: (found?.sandboxes ?? []).map(({ hand, sandboxId, status }) => ({ hand: hand ?? null, sandboxId, status })) }
+    if (path === '/v1/compute/list')
+      return { sandboxes: (found?.sandboxes ?? []).map(({ hand, sandboxId, status }) => ({ hand: hand ?? null, sandboxId, status })) }
     if (path === '/v1/compute/output' || path === '/v1/compute/terminate' || path === '/v1/compute/logs') {
       const sandbox = found?.sandboxes.find((each) => each.sandboxId === body['sandboxId'])
       if (!sandbox) throw new Problem(404, 'not_found', 'No such sandbox.')
@@ -800,7 +1031,10 @@ export async function start(options: Options = {}) {
     model: agent.model,
     name: agent.name,
     offer: agent.subagents,
-    subagents: [...agent.subs.values()].map((each) => ({ ...raw(agent, each), messages: each.messages.map(({ message, priority, read }) => ({ message, priority, read })) })),
+    subagents: [...agent.subs.values()].map((each) => ({
+      ...raw(agent, each),
+      messages: each.messages.map(({ message, priority, read }) => ({ message, priority, read })),
+    })),
     turns: [...agent.turns.values()].map(({ credentials, prompt, request_id, status }) => ({ credentials: credentials ?? null, prompt, request_id, status })),
   })
 
@@ -860,7 +1094,12 @@ export async function start(options: Options = {}) {
     settings,
     standing,
     transfer(input: { amount: string; app: string; from: Chain.Address; tag?: Chain.Hex; token?: Token }) {
-      return chain.transfer({ amount: input.amount, from: input.from, memo: Chain.memo(wallet, input.app, input.tag ?? (('0x' + '0'.repeat(32)) as Chain.Hex)), ...(input.token ? { token: input.token } : {}) })
+      return chain.transfer({
+        amount: input.amount,
+        from: input.from,
+        memo: Chain.memo(wallet, input.app, input.tag ?? (('0x' + '0'.repeat(32)) as Chain.Hex)),
+        ...(input.token ? { token: input.token } : {}),
+      })
     },
     url,
     view,
@@ -875,7 +1114,10 @@ function sleep(ms: number) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const gateway = await start({ ...(process.env['MOCK_GATEWAY_KEY'] ? { key: process.env['MOCK_GATEWAY_KEY'] } : {}), port: Number(process.env['MOCK_GATEWAY_PORT'] ?? 8788) })
+  const gateway = await start({
+    ...(process.env['MOCK_GATEWAY_KEY'] ? { key: process.env['MOCK_GATEWAY_KEY'] } : {}),
+    port: Number(process.env['MOCK_GATEWAY_PORT'] ?? 8788),
+  })
   process.stdout.write(JSON.stringify({ key: gateway.key, url: gateway.url, wallet: gateway.wallet }) + '\n')
   const stop = () => void gateway.close().then(() => process.exit(0))
   process.on('SIGINT', stop)

@@ -395,7 +395,7 @@ export const schema = {
       .min(1)
       .max(Limits.Operations.modelChars)
       .optional()
-      .describe("custom only: the lead agent's gateway model id, such as vercel/anthropic/claude-opus-5.5."),
+      .describe("custom only: the lead agent's Boundless model id, such as boundless/anthropic/claude-opus-5.5."),
     subagents: z
       .object({
         harnesses: z.array(z.enum(Setup.harnesses)).min(1).max(Setup.harnesses.length),

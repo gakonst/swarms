@@ -409,10 +409,12 @@ export const Provider = {
   mostMs: 4 * 60 * 60_000,
   messageMost: 400,
   probeSeconds: 60,
-  probeCpu: 0.125,
-  probeMemory: 128,
-  e2bCpu: 1,
-  e2bMemory: 512,
+  e2bCpu: 4,
+  e2bMemory: 4096,
+  e2bMaxCpu: 8,
+  e2bMaxMemory: 8192,
+  e2bMaxSeconds: 86_400,
+  e2bDefaultTemplate: 'base-4',
 } as const
 
 export const Relay = {

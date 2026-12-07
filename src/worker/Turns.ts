@@ -337,7 +337,7 @@ export async function remodel(self: Swarm, row: Store.Row): Promise<Store.Row | 
   const next = Setup.moved(setup, prices)
   if (!next) return row
   const priced = Setup.priced(next, prices)
-  if (typeof priced === 'string') return { detail: priced, error: 'The swarm could not be moved to models the gateway meters.' }
+  if (typeof priced === 'string') return { detail: priced, error: 'The swarm could not be moved to Boundless models.' }
   await Store.update(self.env, row.id, { setup: JSON.stringify(priced) })
   const moved = { ...row, setup: JSON.stringify(priced) }
   self.remember(moved)
@@ -346,7 +346,7 @@ export async function remodel(self: Swarm, row: Store.Row): Promise<Store.Row | 
   self.kv.delete('instructions')
   self.log(
     'status',
-    `Moved the swarm off Boundless: it runs on ${Setup.name(priced.model)} now, which the gateway charges for by what each call uses. It starts a new agent, which keeps the repository, the results and the notes.`,
+    `Moved the swarm onto Boundless: it runs on ${Setup.name(priced.model)} now. It starts a new agent, which keeps the repository, the results and the notes.`,
     `${setup.model} -> ${priced.model}`,
   )
   self.changed('detail')
@@ -723,7 +723,7 @@ async function ending(self: Swarm, row: Store.Row, n: number): Promise<number | 
             : null
     const storedMessage = underlying && crashed(message) ? underlying : message
     const down = run.ending.provider
-    const outage = !short && Provider.decisive(down) ? { gpu: down.gpu, message: down.message, name: down.provider, spent: down.spent, tries: 1 } : undefined
+    const outage = !short && Provider.decisive(down) ? { message: down.message, name: down.provider, spent: down.spent, tries: 1 } : undefined
     const nonCrash = kind === 'billing' || kind === 'plan_limit' || kind === 'provider'
     const refused = outage !== undefined || (status !== 'completed' && (short || ((nonCrash || broke(message) || unpaidBy !== undefined) && !grew)))
     const note = !short && !outage ? billingNote(kind, underlying ?? message ?? unpaidBy?.error ?? null) : undefined
@@ -866,23 +866,13 @@ export function owed(facts: Run.Facts, now: number): Phase.Pause {
 }
 
 async function probed(self: Swarm, row: Store.Row, run: Run.At<'paused'>, down: Phase.Outage) {
-  const machine = down.name === 'gateway' ? undefined : { gpu: down.gpu === true, provider: down.name }
-  const around = machine !== undefined && Provider.avoidable(machine)
-  const target = machine?.provider === 'browserbase' || around ? undefined : machine?.provider
+  const target = down.name === 'e2b' ? 'e2b' : undefined
   const tried = target ? await Gateway.probe(self.env, row.id, target) : undefined
   if (Run.rev(self.run()) !== Run.rev(run)) return null
-  const asked = target ? { gpu: machine?.gpu === true, provider: target } : undefined
-  const still = tried && !tried.ok ? Provider.found('compute_create', 'HTTP ' + tried.status + ': ' + tried.detail, true, asked) : undefined
+  const still = tried && !tried.ok ? Provider.found('compute_create', 'HTTP ' + tried.status + ': ' + tried.detail, true) : undefined
   if (!still) {
     self.kv.delete('provider')
-    self.log(
-      'status',
-      around
-        ? 'Its GPUs are still unavailable, but this work does not need one, so the swarm goes back to work on its machines.'
-        : tried
-          ? 'It reached ' + Status.on(down.name) + ' again, so the swarm goes back to work.'
-          : 'Trying ' + Status.on(down.name) + ' again.',
-    )
+    self.log('status', tried ? 'It reached ' + Status.on(down.name) + ' again, so the swarm goes back to work.' : 'Trying ' + Status.on(down.name) + ' again.')
     self.set({ from: run.pause, since: null, state: 'waiting', until: Date.now() }, Run.rev(run))
     return null
   }
