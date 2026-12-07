@@ -509,7 +509,7 @@ async function runs(seed: string): Promise<Outcome> {
           },
         },
         GATEWAY_URL: 'https://gateway.test',
-        SWARMS_WALLET_KEY: 'test',
+        SWARMS_WALLET_SEED: 'test',
       },
     })
     const rows = life.db.prepare('SELECT seq, at, kind, text, detail, who, event FROM feed ORDER BY seq').all() as unknown as Entry[]

@@ -728,7 +728,7 @@ function incarnation(sim: Sim, sw: SimSwarm, gen: number, previous = false): Inc
     GATEWAY_URL: 'https://gateway.test',
     GITHUB: { fetch: async (request: Request) => (request.method === 'GET' ? Response.json({ workflow_runs: [] }) : new Response(null, { status: 204 })) },
     LOBBY: { getByName: () => ({ changed: async () => undefined }) },
-    SWARMS_WALLET_KEY: 'test',
+    SWARMS_WALLET_SEED: 'test',
     SWARMS_GITHUB_TOKEN: 't',
     SWARMS_URL: 'https://swarms.test',
   } as unknown as Cloudflare.Env
@@ -1046,7 +1046,7 @@ function workerEnv(sim: Sim, sw: SimSwarm): Cloudflare.Env {
     GATEWAY_URL: 'https://gateway.test',
     LOBBY: { getByName: () => ({ changed: async () => undefined }) },
     SWARMS: { get: () => stub, idFromName: (name: string) => name },
-    SWARMS_WALLET_KEY: 'test',
+    SWARMS_WALLET_SEED: 'test',
     SWARMS_URL: 'https://swarms.test',
   } as unknown as Cloudflare.Env
 }

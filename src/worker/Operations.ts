@@ -1028,7 +1028,7 @@ function coded(env: Cloudflare.Env, row: Store.Row, code: Detail['code']) {
   if (!row.repo) return null
   const url = Nanoversion.view(env, row.repo)
   return {
-    app: Gateway.app(row.id),
+    app: Runtime.app(row.id),
     backend: 'nanoversion' as const,
     clone: url,
     name: row.repo,
@@ -1050,8 +1050,10 @@ export async function stamped(env: Cloudflare.Env, input: Input<'swarm'>, feed =
 
   const { ledger, row, view } = loaded
   resume(env, [Store.summary(row)])
+  const wallet = await Runtime.swarmWallet(env, row.id)
   const detail: Detail = {
     ...Store.summary(row),
+    ...(wallet ? { wallet } : {}),
     about: view.about,
     ...boarded(view, row.ai),
     code: coded(env, row, view.code),
@@ -1076,8 +1078,10 @@ export async function get(env: Cloudflare.Env, input: Input<'swarm'>): Promise<P
   if (!loaded) return missing()
 
   const { ledger, row, view } = loaded
+  const wallet = await Runtime.swarmWallet(env, row.id)
   return Problem.ok({
     ...Store.summary(row),
+    ...(wallet ? { wallet } : {}),
     about: view.about,
     ...boarded(view, row.ai),
     code: coded(env, row, view.code),
@@ -2390,7 +2394,7 @@ export async function transfer(env: Cloudflare.Env, input: Input<'transfer'>, or
   const parsed = parse(schema.transfer, input)
   if (!parsed.ok) return parsed
   const request = parsed.value
-  const [row, owner] = await Promise.all([Store.find(env, request.swarm), Runtime.wallet(env)])
+  const [row, owner, swarmWallet] = await Promise.all([Store.find(env, request.swarm), Runtime.wallet(env), Runtime.swarmWallet(env, request.swarm)])
   if (!row) return missing()
   if (row.archived_at) return Problem.fail(Limits.Http.gone, 'gone', 'This swarm is archived: it takes no new rides.')
   if (!owner) return Problem.fail(Limits.Http.upstream, 'unavailable', 'The gateway did not answer, so a transfer cannot be prepared right now.')
@@ -2399,6 +2403,7 @@ export async function transfer(env: Cloudflare.Env, input: Input<'transfer'>, or
   const note = row.form === 'tree' ? (request.node && request.node !== Nodes.root ? 'n:' + request.node : null) : request.note || null
   const amount = request.amount === undefined ? null : units(request.amount)
   const memo = Credit.memo(owner, row.id, note)
+  const recipient = swarmWallet ?? Chain.recipient
   const token = request.token === 'mach' ? Chain.mach : Chain.tokens[request.token]
   const query = new URLSearchParams({
     fund: '',
@@ -2411,14 +2416,14 @@ export async function transfer(env: Cloudflare.Env, input: Input<'transfer'>, or
     call:
       amount === null
         ? null
-        : { data: encodeFunctionData({ abi: Abis.tip20, args: [Chain.recipient, amount, memo], functionName: 'transferWithMemo' }), to: token.address },
+        : { data: encodeFunctionData({ abi: Abis.tip20, args: [recipient, amount, memo], functionName: 'transferWithMemo' }), to: token.address },
     link: row.form === 'tree' && request.node ? `${origin}${Nickname.path(row)}/t/${request.node}?${query}` : `${origin}${Nickname.path(row)}?${query}`,
     memo,
     memoText: `bytes16(keccak256("gateway:credit:${Credit.chainId}:${owner}:${Credit.app(row.id)}")) ++ bytes16(keccak256("${note ? `note:${row.id}:${note}` : `swarm:${row.id}`}"))`,
     note,
     swarm: row.id,
     symbol: token.symbol,
-    to: Chain.recipient,
+    to: recipient,
     token: request.token,
     tokenAddress: token.address,
   })
@@ -2836,7 +2841,7 @@ async function digest(text: string) {
 }
 
 export async function keyed(env: Cloudflare.Env, bearer: string | undefined) {
-  const operator = bearer && (await Filled.secret(env, 'SWARMS_WALLET_KEY'))
+  const operator = bearer && (await Filled.secret(env, 'SWARMS_WALLET_SEED'))
   if (!bearer || !operator) return false
   const [given, held] = await Promise.all([digest(bearer), digest(operator)])
   return given.every((byte, index) => byte === held[index])

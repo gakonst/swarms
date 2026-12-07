@@ -99,6 +99,12 @@ async function turns(seed: string): Promise<Outcome> {
         )
         a.equal(Turns.classify('the turn restarted 4 times without progress', ['A model call failed: HTTP 503 service unavailable']), 'provider')
         a.equal(Turns.classify('the turn restarted 4 times without progress', []), 'crash')
+        const Wallet = await import('../../src/worker/Wallet.ts')
+        const k1 = await Wallet.deriveKey('0x' + '11'.repeat(32), '15b9068e09f8')
+        const k2 = await Wallet.deriveKey('0x' + '11'.repeat(32), '3b5af5c04c6c')
+        const k1Again = await Wallet.deriveKey('0x' + '11'.repeat(32), '15b9068e09f8')
+        a.equal(k1, k1Again)
+        a.notEqual(k1, k2)
         a.ok(Turns.broke('Boundless was not paid: fetch failed'))
         a.ok(!Turns.broke(null))
         a.ok(Turns.broke('Messages stream error api_error: Boundless was not paid: No method found for challenges: tempo.session'))
@@ -150,7 +156,7 @@ async function turns(seed: string): Promise<Outcome> {
                 },
               },
               GATEWAY_URL: 'https://gateway.test',
-              SWARMS_WALLET_KEY: 'test',
+              SWARMS_WALLET_SEED: 'test',
             },
             kv: { get: () => undefined, put: () => undefined },
             remember: () => undefined,
@@ -243,7 +249,7 @@ async function turns(seed: string): Promise<Outcome> {
               },
             },
             GATEWAY_URL: 'https://gateway.test',
-            SWARMS_WALLET_KEY: 'test',
+            SWARMS_WALLET_SEED: 'test',
           },
           kv,
           last: () => 0,
@@ -312,7 +318,7 @@ async function turns(seed: string): Promise<Outcome> {
               },
             },
             GATEWAY_URL: 'https://gateway.test',
-            SWARMS_WALLET_KEY: 'test',
+            SWARMS_WALLET_SEED: 'test',
           },
           kv: { get: () => undefined, put: () => undefined },
           remember: () => undefined,

@@ -579,6 +579,11 @@ const schemas = {
     status: ref('Status'),
     title: string,
     updatedAt: time,
+    wallet: nullable({
+      description: "This swarm's unique Tempo wallet address. Backers fund this address directly and the swarm pays Boundless and E2B over MPP from it.",
+      format: 'address',
+      type: 'string',
+    }),
     waiting: nullable({
       description:
         "Who the swarm is waiting on when it is not money: tempo while Tempo cannot pay the network fee for its AI calls (it has money and tries again by itself); e2b or browserbase while that provider refuses machines, gateway while the agent's next message keeps failing to go through (why is provider). null otherwise.",

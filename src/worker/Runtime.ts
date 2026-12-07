@@ -185,6 +185,11 @@ export async function wallet(env: Cloudflare.Env): Promise<`0x${string}` | undef
   return found.ok ? found.value.wallet : undefined
 }
 
+export async function swarmWallet(env: Cloudflare.Env, swarm: string): Promise<`0x${string}` | undefined> {
+  if (mocked(env)) return undefined
+  return await Wallet.address(env, swarm)
+}
+
 export function credit(env: Cloudflare.Env, swarm: string) {
   const hook = mocked(env)
   if (hook) return safe<Wallet.Standing>(() => hook.fetch(new Request('https://runtime.internal/api/keys/credit', { headers: { 'gateway-app': app(swarm) } })))

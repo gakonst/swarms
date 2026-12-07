@@ -292,7 +292,7 @@ async function verify(seed: string): Promise<Outcome> {
       GATEWAY_URL: 'https://gateway.test',
       GITHUB: github,
       GITHUB_API: 'https://api.github.test',
-      SWARMS_WALLET_KEY: 'test',
+      SWARMS_WALLET_SEED: 'test',
       SWARMS_GITHUB_TOKEN: 'token',
       SWARMS_GITHUB_WEBHOOK_SECRET: secret,
       SWARMS_PROOFS_REPO: repo,
@@ -531,7 +531,7 @@ async function verify(seed: string): Promise<Outcome> {
             },
           },
           GATEWAY_URL: 'https://gateway.test',
-          SWARMS_WALLET_KEY: 'test',
+          SWARMS_WALLET_SEED: 'test',
           SWARMS_URL: 'https://swarms.test',
         } as unknown as Verify.Env
         const source = 'https://gateway.test/p/0xabc/swarm-' + swarm + '/git/proofs.git'
@@ -610,7 +610,7 @@ async function verify(seed: string): Promise<Outcome> {
             },
           },
           GATEWAY_URL: 'https://gateway.test',
-          SWARMS_WALLET_KEY: 'test',
+          SWARMS_WALLET_SEED: 'test',
         } as unknown as Cloudflare.Env
         const id = 'r' + hex(random, L.cut)
         const was = exists

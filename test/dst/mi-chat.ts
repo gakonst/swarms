@@ -55,7 +55,7 @@ async function vault(seed: string): Promise<Outcome> {
           failing--
           throw new Error('down')
         }
-        return { SWARMS_WALLET_KEY: 'k', TELEGRAM_BOT_TOKEN: 't' }
+        return { SWARMS_WALLET_SEED: 'k', TELEGRAM_BOT_TOKEN: 't' }
       },
     }
     const env = (own ? Object.fromEntries(Filled.names.map((name) => [name, 'own'])) : { DB: 'db', VAULT: source }) as Record<string, unknown>
@@ -73,12 +73,12 @@ async function vault(seed: string): Promise<Outcome> {
       same(
         'filled',
         out.value ?? null,
-        own ? 'own' : (({ SWARMS_WALLET_KEY: 'k', TELEGRAM_BOT_TOKEN: 't' } as Record<string, string>)[name] ?? null),
+        own ? 'own' : (({ SWARMS_WALLET_SEED: 'k', TELEGRAM_BOT_TOKEN: 't' } as Record<string, string>)[name] ?? null),
         'request ' + at + ' ' + name,
       )
     }
     same('once per isolate', calls, own ? 0 : failed + 1, (own ? 'own secrets' : failed + ' failed reads') + ' then ' + limits.requests + ' requests')
-    holds('env untouched', own || env['SWARMS_WALLET_KEY'] === undefined, 'the shared env got the vault secret')
+    holds('env untouched', own || env['SWARMS_WALLET_SEED'] === undefined, 'the shared env got the vault secret')
   }
   return { steps: steps(), violations }
 }

@@ -37,8 +37,8 @@ function clampTimeout(raw: unknown) {
   return Math.max(Limits.E2b.minTimeout, Math.min(Limits.E2b.maxTimeout, value))
 }
 
-async function mppFetch(env: Cloudflare.Env, url: string, init: RequestInit) {
-  const acc = await Wallet.account(env)
+async function mppFetch(env: Cloudflare.Env, swarm: string, url: string, init: RequestInit) {
+  const acc = await Wallet.account(env, swarm)
   if (!acc) return fetch(url, init)
   const client = Mppx.create({
     methods: [tempo({ account: acc })],
@@ -74,7 +74,7 @@ export async function create(
 ): Promise<Result<{ provider: 'e2b'; sandboxId: string; template: string; timeout: number }>> {
   const template = pickTemplate(input.template ?? input.image, input.cpu, input.memory)
   const timeout = clampTimeout(input.timeout ?? input.lease)
-  const response = await mppFetch(env, endpoint(env) + '/sandboxes', {
+  const response = await mppFetch(env, swarm, endpoint(env) + '/sandboxes', {
     body: JSON.stringify({ templateID: template, timeout }),
     headers: { 'content-type': 'application/json' },
     method: 'POST',
@@ -100,7 +100,7 @@ export async function create(
 
 export async function renew(env: Cloudflare.Env, swarm: string, sandboxId: string, seconds: number): Promise<Result<{ expiresAt: number; sandboxId: string }>> {
   const timeout = clampTimeout(seconds)
-  const response = await mppFetch(env, endpoint(env) + '/sandboxes/' + encodeURIComponent(sandboxId) + '/timeout', {
+  const response = await mppFetch(env, swarm, endpoint(env) + '/sandboxes/' + encodeURIComponent(sandboxId) + '/timeout', {
     body: JSON.stringify({ timeout }),
     headers: { 'content-type': 'application/json' },
     method: 'POST',
@@ -113,7 +113,7 @@ export async function renew(env: Cloudflare.Env, swarm: string, sandboxId: strin
 }
 
 export async function terminate(env: Cloudflare.Env, swarm: string, sandboxId: string): Promise<Result<{ ok: true; sandboxId: string }>> {
-  const response = await mppFetch(env, endpoint(env) + '/sandboxes/' + encodeURIComponent(sandboxId), {
+  const response = await mppFetch(env, swarm, endpoint(env) + '/sandboxes/' + encodeURIComponent(sandboxId), {
     method: 'DELETE',
     signal: AbortSignal.timeout(Limits.E2b.execTimeoutMs),
   })
@@ -157,13 +157,13 @@ export async function sandboxes(
 
 export async function output(
   env: Cloudflare.Env,
-  _swarm: string,
+  swarm: string,
   sandboxId: string,
   input: { before?: string | undefined; limit: number },
 ): Promise<Result<Logged>> {
   const params = new URLSearchParams({ limit: String(input.limit) })
   if (input.before) params.set('start', input.before)
-  const response = await mppFetch(env, endpoint(env) + '/v2/sandboxes/' + encodeURIComponent(sandboxId) + '/logs?' + params.toString(), {
+  const response = await mppFetch(env, swarm, endpoint(env) + '/v2/sandboxes/' + encodeURIComponent(sandboxId) + '/logs?' + params.toString(), {
     method: 'GET',
     signal: AbortSignal.timeout(Limits.E2b.execTimeoutMs),
   })

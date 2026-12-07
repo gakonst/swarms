@@ -82,7 +82,7 @@ async function funding(seed: string): Promise<Outcome> {
       },
       GATEWAY_URL: 'https://gateway.test',
       SWARMS: { get: () => object, idFromName: (name: string) => name },
-      SWARMS_WALLET_KEY: 'test',
+      SWARMS_WALLET_SEED: 'test',
       SWARMS_URL: 'https://swarms.test',
     } as unknown as Cloudflare.Env
     const member = async () => {

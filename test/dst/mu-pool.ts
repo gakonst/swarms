@@ -73,7 +73,7 @@ async function picks(seed: string): Promise<Outcome> {
       },
     },
     GATEWAY_URL: 'https://gateway.test',
-    SWARMS_WALLET_KEY: 'test',
+    SWARMS_WALLET_SEED: 'test',
   } as unknown as Cloudflare.Env
   let now = 1_800_000_000_000
   const row = { ai: random.chance(0.3) ? random.pick(riders) : null, creator: random.chance(0.3) ? random.pick(riders) : null }

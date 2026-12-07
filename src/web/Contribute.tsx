@@ -27,6 +27,7 @@ export type Target = {
   node?: string | undefined
   parent?: string | undefined
   title?: string | undefined
+  wallet?: `0x${string}` | null | undefined
 }
 
 export type Prefill = { amount: string; note: string; token: Currency | undefined }
@@ -58,7 +59,7 @@ async function payment(config: Config, target: Target, amount: bigint, note: str
   return {
     amount,
     memo: memo(config.credit.owner, target.id, target.node ? `n:${target.node}` : note),
-    to: config.credit.recipient,
+    to: target.wallet ?? config.credit.recipient,
     token,
   }
 }

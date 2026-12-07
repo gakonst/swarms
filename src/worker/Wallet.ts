@@ -31,6 +31,9 @@ export type Teammate = { budget: number | string | null; limit: number | string 
 
 const transferTopic = keccak256(toBytes('Transfer(address,address,uint256)'))
 const transferWithMemoTopic = keccak256(toBytes('TransferWithMemo(address,address,uint256,bytes32)'))
+const balanceOfSelector = '0x70a08231'
+const secp256k1Order = Limits.Wallet.secp256k1Order
+const stablecoins: readonly `0x${string}`[] = [Chain.tokens.usdce.address, Chain.tokens.ousd.address, Chain.tokens.pathusd.address, Chain.mach.address]
 
 function tokenOf(address: string): Deposit['token'] | undefined {
   const lower = address.toLowerCase()
@@ -45,21 +48,36 @@ function unpadAddress(topic: string): `0x${string}` {
   return ('0x' + topic.slice(Limits.Wallet.addressSlice)).toLowerCase() as `0x${string}`
 }
 
-export async function privateKey(env: Cloudflare.Env): Promise<`0x${string}` | undefined> {
-  const raw = await Filled.secret(env, 'SWARMS_WALLET_KEY')
-  if (!raw) return undefined
-  const trimmed = raw.trim()
-  if (!trimmed) return undefined
-  return (trimmed.startsWith('0x') ? trimmed : '0x' + trimmed) as `0x${string}`
+function toHex(bytes: Uint8Array): `0x${string}` {
+  return ('0x' + [...bytes].map((byte) => byte.toString(Limits.Wallet.hexRadix).padStart(2, '0')).join('')) as `0x${string}`
 }
 
-export async function account(env: Cloudflare.Env) {
-  const key = await privateKey(env)
-  return key ? privateKeyToAccount(key) : undefined
+export async function deriveKey(seed: string, scope: string): Promise<`0x${string}`> {
+  const encoder = new TextEncoder()
+  const hmacKey = await crypto.subtle.importKey('raw', encoder.encode(seed), { hash: 'SHA-256', name: 'HMAC' }, false, ['sign'])
+  const first = new Uint8Array(await crypto.subtle.sign('HMAC', hmacKey, encoder.encode('swarms:wallet:v1:' + scope)))
+  const hex = toHex(first)
+  const scalar = BigInt(hex)
+  if (scalar > 0n && scalar < secp256k1Order) return hex
+  const second = new Uint8Array(await crypto.subtle.sign('HMAC', hmacKey, encoder.encode('swarms:wallet:v1:' + scope + ':1')))
+  return toHex(second)
 }
 
-export async function address(env: Cloudflare.Env): Promise<`0x${string}` | undefined> {
-  const acc = await account(env)
+export async function seed(env: Cloudflare.Env): Promise<string | undefined> {
+  const raw = await Filled.secret(env, 'SWARMS_WALLET_SEED')
+  const trimmed = raw?.trim()
+  return trimmed || undefined
+}
+
+export async function account(env: Cloudflare.Env, swarm = 'operator') {
+  const master = await seed(env)
+  if (!master) return undefined
+  const key = await deriveKey(master, swarm)
+  return privateKeyToAccount(key)
+}
+
+export async function address(env: Cloudflare.Env, swarm = 'operator'): Promise<`0x${string}` | undefined> {
+  const acc = await account(env, swarm)
   return acc?.address
 }
 
@@ -67,30 +85,61 @@ function toDollars(micro: string) {
   return Memo.decimal(BigInt(micro || '0'))
 }
 
-export async function credit(env: Cloudflare.Env, swarm: string): Promise<Result<Standing>> {
-  const row = await env.DB.prepare('SELECT balance, spent FROM swarms WHERE id = ?').bind(swarm).first<{ balance: string; spent: string }>()
-  if (!row) return { detail: 'Swarm not found.', ok: false, status: Limits.Http.missing }
-  const deposited = BigInt(row.balance || '0')
-  const spent = BigInt(row.spent || '0')
-  const left = deposited > spent ? deposited - spent : 0n
-  return { ok: true, value: { deposited: toDollars(String(deposited)), left: toDollars(String(left)), spent: toDollars(String(spent)) } }
+export async function onChainBalance(env: Cloudflare.Env, walletAddress: `0x${string}`): Promise<Result<bigint>> {
+  const rpcUrl = (env as unknown as { TEMPO_RPC?: string }).TEMPO_RPC ?? 'https://rpc.tempo.xyz'
+  const callData = balanceOfSelector + walletAddress.slice(2).toLowerCase().padStart(Limits.Wallet.padTopic, '0')
+  const payload = stablecoins.map((token, idx) => ({
+    id: idx + 1,
+    jsonrpc: '2.0',
+    method: 'eth_call',
+    params: [{ data: callData, to: token }, 'latest'],
+  }))
+  const rpcRes = await fetch(rpcUrl, {
+    body: JSON.stringify(payload),
+    headers: { 'content-type': 'application/json' },
+    method: 'POST',
+    signal: AbortSignal.timeout(Limits.Wallet.rpcTimeoutMs),
+  })
+  if (!rpcRes.ok) return { detail: 'Tempo RPC returned HTTP ' + rpcRes.status, ok: false, status: Limits.Http.upstream }
+  const replies = (await rpcRes.json()) as { error?: { message?: string }; result?: string }[]
+  if (!Array.isArray(replies)) return { detail: 'Tempo RPC returned an unexpected balance batch.', ok: false, status: Limits.Http.upstream }
+  let total = 0n
+  for (const reply of replies) {
+    if (reply.error || !reply.result || reply.result === '0x') continue
+    total += BigInt(reply.result)
+  }
+  return { ok: true, value: total }
 }
 
-export async function spend(env: Cloudflare.Env, swarm: string, micro: bigint) {
-  if (micro <= 0n) return
-  const row = await env.DB.prepare('SELECT spent FROM swarms WHERE id = ?').bind(swarm).first<{ spent: string }>()
-  if (!row) return
-  const next = BigInt(row.spent || '0') + micro
-  await env.DB.prepare('UPDATE swarms SET spent = ? WHERE id = ?').bind(String(next), swarm).run()
+async function recordedDeposits(env: Cloudflare.Env, swarm: string): Promise<bigint> {
+  const direct = await env.DB.prepare('SELECT amount_micro FROM swarm_deposits WHERE swarm = ?')
+    .bind(swarm)
+    .all<{ amount_micro: string }>()
+    .catch(() => ({ results: [] as { amount_micro: string }[] }))
+  let sum = 0n
+  for (const row of direct.results ?? []) sum += BigInt(row.amount_micro || '0')
+  return sum
+}
+
+export async function credit(env: Cloudflare.Env, swarm: string): Promise<Result<Standing>> {
+  const walletAddress = await address(env, swarm)
+  if (!walletAddress) return { detail: 'Swarms wallet seed is not configured.', ok: false, status: Limits.Http.unavailable }
+  const [live, recorded] = await Promise.all([onChainBalance(env, walletAddress), recordedDeposits(env, swarm)])
+  if (!live.ok) return live
+  const left = live.value
+  const deposited = recorded > left ? recorded : left
+  const spent = deposited > left ? deposited - left : 0n
+  return { ok: true, value: { deposited: toDollars(String(deposited)), left: toDollars(String(left)), spent: toDollars(String(spent)) } }
 }
 
 type RpcLog = { address?: string; data?: string; logIndex?: string; topics?: string[] }
 
 export async function credited(env: Cloudflare.Env, swarm: string, hash: string): Promise<Result<{ created: boolean; credit: Standing; deposits: Deposit[] }>> {
   const rpcUrl = (env as unknown as { TEMPO_RPC?: string }).TEMPO_RPC ?? 'https://rpc.tempo.xyz'
-  const op = await address(env)
-  const recipients = new Set([Chain.recipient.toLowerCase(), ...(op ? [op.toLowerCase()] : [])])
-  const expectedTag = op ? Credit.memo(op, swarm).toLowerCase() : undefined
+  const [swarmAddr, op] = await Promise.all([address(env, swarm), address(env, 'operator')])
+  if (!swarmAddr) return { detail: 'Swarms wallet seed is not configured.', ok: false, status: Limits.Http.unavailable }
+  const recipients = new Set([swarmAddr.toLowerCase(), Chain.recipient.toLowerCase()])
+  const expectedTag = op ? Credit.memo(op, swarm).toLowerCase() : Credit.memo(swarmAddr, swarm).toLowerCase()
   const rpcRes = await fetch(rpcUrl, {
     body: JSON.stringify({ id: 1, jsonrpc: '2.0', method: 'eth_getTransactionReceipt', params: [hash] }),
     headers: { 'content-type': 'application/json' },
@@ -110,29 +159,24 @@ export async function credited(env: Cloudflare.Env, swarm: string, hash: string)
     const to = unpadAddress(log.topics[2])
     if (!recipients.has(to)) continue
     const memoTopic = log.topics[Limits.Wallet.memoTopicIndex]
-    const tag = (
-      topic0 === transferWithMemoTopic && memoTopic ? memoTopic : (expectedTag ?? '0x' + '0'.repeat(Limits.Wallet.padTopic))
-    ).toLowerCase() as `0x${string}`
-    if (expectedTag && topic0 === transferWithMemoTopic && tag !== expectedTag) continue
+    const tag = (topic0 === transferWithMemoTopic && memoTopic ? memoTopic : expectedTag).toLowerCase() as `0x${string}`
+    if (to === Chain.recipient.toLowerCase() && topic0 === transferWithMemoTopic && tag !== expectedTag) continue
     const rawAmount = log.data ? BigInt(log.data) : 0n
     if (rawAmount <= 0n) continue
     const logIdx = log.logIndex ? Number.parseInt(log.logIndex, Limits.Wallet.hexRadix) : 0
     matched.push({ amount: toDollars(String(rawAmount)), from: unpadAddress(log.topics[1]), log: logIdx, tag, token })
   }
-  if (!matched.length) return { detail: 'No matching Tempo deposit log found in transaction.', ok: false, status: Limits.Http.invalid }
+  if (!matched.length) return { detail: 'No matching Tempo deposit log found for this swarm wallet.', ok: false, status: Limits.Http.invalid }
   const now = Date.now()
   const existing = await env.DB.prepare('SELECT log_idx FROM swarm_deposits WHERE hash = ?').bind(hash.toLowerCase()).all<{ log_idx: number }>()
   const seen = new Set((existing.results ?? []).map((r) => r.log_idx))
   const fresh = matched.filter((d) => !seen.has(d.log))
   if (fresh.length) {
-    const addedMicro = fresh.reduce((sum, d) => sum + Memo.units(d.amount), 0n)
     const stmts = fresh.map((d) =>
       env.DB.prepare(
         'INSERT OR IGNORE INTO swarm_deposits (hash, log_idx, swarm, sender, token, amount_micro, tag, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
       ).bind(hash.toLowerCase(), d.log, swarm, d.from, d.token, String(Memo.units(d.amount)), d.tag, now),
     )
-    const row = await env.DB.prepare('SELECT balance FROM swarms WHERE id = ?').bind(swarm).first<{ balance: string }>()
-    if (row) stmts.push(env.DB.prepare('UPDATE swarms SET balance = ? WHERE id = ?').bind(String(BigInt(row.balance || '0') + addedMicro), swarm))
     await env.DB.batch(stmts)
   }
   const standing = await credit(env, swarm)

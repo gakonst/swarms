@@ -15,7 +15,7 @@ export const Gateway = await import('../../src/worker/Runtime.ts')
 export const Credit = await import('../../src/shared/Credit.ts')
 
 export function env(gateway: { key: string; url: string }) {
-  return { GATEWAY_URL: gateway.url, SWARMS_WALLET_KEY: gateway.key } as unknown as Cloudflare.Env
+  return { GATEWAY_URL: gateway.url, SWARMS_WALLET_SEED: gateway.key } as unknown as Cloudflare.Env
 }
 
 export type Frame = { data: Record<string, unknown>; live: boolean }

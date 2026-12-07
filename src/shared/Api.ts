@@ -39,6 +39,7 @@ export type Summary = {
   title: string
   updatedAt: number
   waiting?: Waiting | null
+  wallet?: `0x${string}` | null | undefined
   why: Why | null
 }
 

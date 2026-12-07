@@ -106,7 +106,7 @@ export function world(route: Route) {
       },
     },
     NANOVERSION_URL: 'https://nanoversion.test',
-    SWARMS_WALLET_KEY: 'test',
+    SWARMS_WALLET_SEED: 'test',
     SWARMS_URL: 'https://swarms.test',
   } as unknown as Cloudflare.Env
   const ctx = {

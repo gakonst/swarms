@@ -108,7 +108,7 @@ function world(kit: Kit, operator: string, swarm: string, options: { creator: Ad
     RUNTIME_FETCH: { fetch: gateway },
     GATEWAY_URL: 'https://gateway.test',
     SWARMS: { get: () => room, idFromName: (name: string) => name },
-    SWARMS_WALLET_KEY: 'test',
+    SWARMS_WALLET_SEED: 'test',
     SWARMS_URL: 'https://swarms.test',
   } as unknown as Cloudflare.Env
   db.sqlite

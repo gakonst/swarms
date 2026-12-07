@@ -66,7 +66,7 @@ async function instructions(seed: string): Promise<Outcome> {
           },
         },
         GATEWAY_URL: 'https://gateway.test',
-        SWARMS_WALLET_KEY: 'test',
+        SWARMS_WALLET_SEED: 'test',
         SWARMS_URL: 'https://swarms.test',
       },
       kv,

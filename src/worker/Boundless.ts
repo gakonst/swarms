@@ -48,8 +48,8 @@ function toRate(value: number | string | undefined) {
   return undefined
 }
 
-async function mppFetch(env: Cloudflare.Env, url: string, init: RequestInit) {
-  const acc = await Wallet.account(env)
+async function mppFetch(env: Cloudflare.Env, swarm: string, url: string, init: RequestInit) {
+  const acc = await Wallet.account(env, swarm)
   if (!acc) return fetch(url, init)
   const client = Mppx.create({
     methods: [tempo({ account: acc })],
@@ -101,7 +101,7 @@ export async function complete(
   body: { max_tokens: number; messages: { content: string; role: string }[]; model: string },
 ): Promise<Result<{ choices?: { message?: { content?: string | null } }[] }>> {
   const model = stripPrefix(body.model)
-  const response = await mppFetch(env, baseUrl(env) + '/chat/completions', {
+  const response = await mppFetch(env, 'ideas', baseUrl(env) + '/chat/completions', {
     body: JSON.stringify({
       max_tokens: body.max_tokens,
       messages: body.messages,
@@ -332,17 +332,6 @@ function chatToResponses(data: Record<string, unknown>, model: string) {
   }
 }
 
-async function recordSpend(env: Cloudflare.Env, swarm: string | undefined, model: string, inputTokens: number, outputTokens: number) {
-  if (!swarm || (inputTokens <= 0 && outputTokens <= 0)) return
-  const map = await prices(env)
-  const key = model.startsWith('boundless/') ? model : 'boundless/' + model
-  const price = map?.get(key)
-  if (!price) return
-  const usd = inputTokens * price.input + outputTokens * price.output
-  const micro = BigInt(Math.ceil(usd * Limits.Boundless.microScale))
-  if (micro > 0n) await Wallet.spend(env, swarm, micro)
-}
-
 function streamChatToAnthropic(upstream: ReadableStream<Uint8Array>, model: string, onUsage: (input: number, output: number) => void) {
   const encoder = new TextEncoder()
   const decoder = new TextDecoder()
@@ -486,7 +475,7 @@ export function egress(env: Cloudflare.Env) {
       const rawBody = (await request.json()) as Record<string, unknown>
       const requestedModel = String(rawBody['model'] ?? dispatch.model ?? Setup.fable)
       const chatPayload = provider === 'codex' ? responsesToChat(rawBody) : anthropicToChat(rawBody)
-      const upstream = await mppFetch(env, baseUrl(env) + '/chat/completions', {
+      const upstream = await mppFetch(env, swarm ?? 'operator', baseUrl(env) + '/chat/completions', {
         body: JSON.stringify(chatPayload),
         headers: { 'content-type': 'application/json' },
         method: 'POST',
@@ -506,14 +495,10 @@ export function egress(env: Cloudflare.Env) {
         )
       }
       if (chatPayload.stream && upstream.body && provider !== 'codex') {
-        const body = streamChatToAnthropic(upstream.body, requestedModel, (inp, out) => {
-          void recordSpend(env, swarm, requestedModel, inp, out)
-        })
+        const body = streamChatToAnthropic(upstream.body, requestedModel, () => undefined)
         return new Response(body, { headers: { 'cache-control': 'no-store', 'content-type': 'text/event-stream; charset=utf-8' }, status: Limits.Http.ok })
       }
       const data = (await upstream.json()) as Record<string, unknown>
-      const usage = (data['usage'] ?? {}) as { completion_tokens?: number; prompt_tokens?: number }
-      await recordSpend(env, swarm, requestedModel, usage.prompt_tokens ?? 0, usage.completion_tokens ?? 0)
       const translated = provider === 'codex' ? chatToResponses(data, requestedModel) : chatToAnthropic(data, requestedModel)
       return Response.json(translated)
     },

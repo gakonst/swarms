@@ -11,7 +11,7 @@ interface __BaseEnv_Env {
   SWARMS_URL: 'https://paradigm.xyz/swarms'
   TELEGRAM_BOT: 'TempoSwarmsBot'
   TEMPO_RPC: 'https://rpc.tempo.xyz'
-  SWARMS_WALLET_KEY: string
+  SWARMS_WALLET_SEED: string
   SWARMS_GITHUB_TOKEN: string
   SWARMS_GITHUB_WEBHOOK_SECRET: string
   SWARMS: DurableObjectNamespace<import('./src/worker/index').Swarm>
@@ -41,7 +41,7 @@ declare namespace NodeJS {
       | 'SWARMS_URL'
       | 'TELEGRAM_BOT'
       | 'TEMPO_RPC'
-      | 'SWARMS_WALLET_KEY'
+      | 'SWARMS_WALLET_SEED'
       | 'SWARMS_GITHUB_TOKEN'
       | 'SWARMS_GITHUB_WEBHOOK_SECRET'
     >

@@ -370,7 +370,7 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
             open
             prefill={prefill}
             swarm={swarm}
-            target={() => Promise.resolve({ id: swarm.id })}
+            target={() => Promise.resolve({ id: swarm.id, wallet: swarm.wallet })}
           />
         </Overlay>
       )}

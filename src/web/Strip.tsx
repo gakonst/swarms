@@ -110,6 +110,16 @@ export function Head(props: {
                     {fact}
                   </span>
                 ))}
+              {swarm.wallet && (
+                <button
+                  className="head-fact"
+                  onClick={() => void navigator.clipboard?.writeText(swarm.wallet!)}
+                  title={'Swarm wallet: ' + swarm.wallet + ' (click to copy)'}
+                  type="button"
+                >
+                  {swarm.wallet.slice(0, Limits.Wallet.shortPrefix) + '…' + swarm.wallet.slice(-Limits.Wallet.shortSuffix)}
+                </button>
+              )}
             </p>
           </div>
           <div className="head-more" ref={more}>
@@ -258,6 +268,14 @@ export function Explainer(props: { swarm: Detail; spec?: string | undefined }) {
         <dd>
           {dollars(swarm.balance)} from {swarm.contributors} backer{swarm.contributors === 1 ? '' : 's'}
         </dd>
+        {swarm.wallet && (
+          <>
+            <dt>Wallet</dt>
+            <dd>
+              <code>{swarm.wallet}</code>
+            </dd>
+          </>
+        )}
         <dt>Spent</dt>
         <dd>{spent(swarm.spent)}</dd>
         <dt>Left</dt>

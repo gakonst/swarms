@@ -61,7 +61,7 @@ test('a nickname is set, renamed and claimed through the API, and every old addr
   assert.deepEqual([moved.status, moved.location], [301, '/swarms/second-name/results?r=chart'])
   assert.equal((await page('/second-name')).status, 200)
 
-  const operated = await dev.call<{ nickname: string }>('PATCH', `/v1/swarms/${id}`, { nickname: 'pequalsnp' }, dev.env['SWARMS_WALLET_KEY'])
+  const operated = await dev.call<{ nickname: string }>('PATCH', `/v1/swarms/${id}`, { nickname: 'pequalsnp' }, dev.env['SWARMS_WALLET_SEED'])
   assert.deepEqual([operated.status, operated.body.nickname], [200, 'pequalsnp'])
   assert.deepEqual([(await page('/second-name')).location, (await page('/first-name')).location], ['/swarms/pequalsnp', '/swarms/pequalsnp'])
 

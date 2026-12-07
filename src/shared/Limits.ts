@@ -468,6 +468,9 @@ export const Wallet = {
   padTopic: 64,
   addressSlice: 26,
   memoTopicIndex: 3,
+  shortPrefix: 6,
+  shortSuffix: 4,
+  secp256k1Order: 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n,
 } as const
 
 export const Repo = {
