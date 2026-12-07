@@ -81,6 +81,7 @@ import * as Clock from './Clock.ts'
 import * as Edge from './Edge.ts'
 import * as Filled from './Filled.ts'
 import * as Gateway from './Gateway.ts'
+import * as Nanoversion from './Nanoversion.ts'
 import * as Hands from './Hands.ts'
 import * as Lobby from './Lobby.ts'
 import * as Ideas from './Ideas.ts'
@@ -1022,6 +1023,20 @@ export async function stamp(env: Cloudflare.Env, swarm: string): Promise<Stamp |
   return Store.seen(swarm) ? stub(env, swarm).version() : undefined
 }
 
+function coded(env: Cloudflare.Env, row: Store.Row, code: Detail['code']) {
+  if (code) return code
+  if (!row.repo) return null
+  const url = Nanoversion.view(env, row.repo)
+  return {
+    app: Gateway.app(row.id),
+    backend: 'nanoversion' as const,
+    clone: url,
+    name: row.repo,
+    owner: '0x0000000000000000000000000000000000000000',
+    url,
+  }
+}
+
 export async function detail(env: Cloudflare.Env, input: Input<'swarm'>, feed = true): Promise<Problem.Result<Detail>> {
   const shown = await stamped(env, input, feed)
   return shown.ok ? Problem.ok(shown.value.detail) : shown
@@ -1039,7 +1054,7 @@ export async function stamped(env: Cloudflare.Env, input: Input<'swarm'>, feed =
     ...Store.summary(row),
     about: view.about,
     ...boarded(view, row.ai),
-    code: view.code,
+    code: coded(env, row, view.code),
     contributions: ledger.contributions,
     failure: view.failure ?? null,
     feed: view.feed,
@@ -1065,7 +1080,7 @@ export async function get(env: Cloudflare.Env, input: Input<'swarm'>): Promise<P
     ...Store.summary(row),
     about: view.about,
     ...boarded(view, row.ai),
-    code: view.code,
+    code: coded(env, row, view.code),
     contributions: ledger.contributions,
     failure: view.failure ?? null,
     hands: view.hands,
