@@ -26,7 +26,7 @@ const listed = new Set(['/', '/ideas', '/new', '/about', '/docs', '/faq', '/boar
 
 const ridered = /^\/(u\/[^/]+|me|me\/ai|cli\/login)\/?$/
 
-const swarmed = /^\/s\/([^/]+)(\/chat|\/code|\/results|\/board|\/about|\/traces|\/[ntc]\/[0-9a-z]+)?\/?$/
+const swarmed = /^\/s\/([^/]+)(\/chat|\/code|\/results|\/board|\/about|\/traces|\/[ntc]\/[0-9a-z]+|\/[ti]\/[0-9]+\/m\/[0-9]+|\/[mi]\/[0-9]+)?\/?$/
 
 export function rendered(path: string) {
   return listed.has(path) || swarmed.test(path) || ridered.test(path) || Nickname.parse(path) !== undefined

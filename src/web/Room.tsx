@@ -25,7 +25,7 @@ import { ago, day, minute, spent } from './format.ts'
 import { message as reason, useNow, useVisible, useWallet } from './hooks.ts'
 import { Inline, Markdown } from './Markdown.tsx'
 import { Acts, Chips, flip, held, Picker, send } from './Reactions.tsx'
-import { Link } from './router.tsx'
+import { Link, useBase } from './router.tsx'
 import * as Door from './door.ts'
 import { useRoster } from './Steering.tsx'
 import { Mark, word } from './Tree.tsx'
@@ -311,18 +311,18 @@ export function Item(props: { items: Items; node: string }) {
   )
 }
 
-export function ThreadLink(props: { lit: boolean; name: (address: string) => string; now: number; onOpen: () => void; onWarm?: () => void; replies: Replies }) {
+export function ThreadLink(props: {
+  lit: boolean
+  name: (address: string) => string
+  now: number
+  onOpen: () => void
+  onWarm?: () => void
+  replies: Replies
+  to?: string | undefined
+}) {
   const replies = props.replies
-  return (
-    <button
-      aria-pressed={props.lit}
-      className="msg-thread"
-      onClick={props.onOpen}
-      onFocus={props.onWarm}
-      onPointerEnter={props.onWarm}
-      onTouchStart={props.onWarm}
-      type="button"
-    >
+  const body = (
+    <>
       <span className="msg-thread-faces">
         {replies.who.map((address, index) =>
           address === null ? (
@@ -338,6 +338,25 @@ export function ThreadLink(props: { lit: boolean; name: (address: string) => str
         {replies.count} {replies.count === 1 ? 'reply' : 'replies'}
       </b>
       <time dateTime={new Date(replies.at).toISOString()}>{ago(replies.at, props.now)}</time>
+    </>
+  )
+  if (props.to)
+    return (
+      <Link className="msg-thread" keep lit={props.lit} onHover={(on) => on && props.onWarm?.()} to={props.to}>
+        {body}
+      </Link>
+    )
+  return (
+    <button
+      aria-pressed={props.lit}
+      className="msg-thread"
+      onClick={props.onOpen}
+      onFocus={props.onWarm}
+      onPointerEnter={props.onWarm}
+      onTouchStart={props.onWarm}
+      type="button"
+    >
+      {body}
     </button>
   )
 }
@@ -345,6 +364,7 @@ export function ThreadLink(props: { lit: boolean; name: (address: string) => str
 export const Room = memo(function Room(props: {
   agent?: number | undefined
   agents?: readonly Branch[] | undefined
+  focus?: number | undefined
   item?: number | undefined
   config: Config | undefined
   items?: Items | undefined
@@ -371,6 +391,7 @@ export const Room = memo(function Room(props: {
   visible: boolean
 }) {
   const id = props.swarm.id
+  const base = useBase(id)
   const board = props.board === undefined ? props.swarm.board : undefined
   const wallet = useWallet()
   const token = wallet.session?.token
@@ -957,6 +978,7 @@ export const Room = memo(function Room(props: {
           onOpen={() => props.onThread?.(item.id)}
           onWarm={() => Local.warm(`replies:${id}:${item.id}`, () => Api.replies(id, item.id))}
           replies={item.replies}
+          to={`${base}/t/${item.id}`}
         />
       )}
     </>
@@ -973,6 +995,25 @@ export const Room = memo(function Room(props: {
       ownAi: props.config?.ownAi,
     })
   useEffect(() => setDetailOpen(false), [statusNow.detail])
+  useEffect(() => {
+    if (props.focus === undefined || !loaded) return
+    setAll(true)
+    const target = props.focus
+    const frame = requestAnimationFrame(() => {
+      const element = list.current
+      const node = element?.querySelector<HTMLElement>(`[data-msg-id="${target}"]`)
+      if (!element || !node) return
+      intent.current = 'gliding'
+      const top = node.getBoundingClientRect().top - element.getBoundingClientRect().top + element.scrollTop - Limits.WebScroll.scrollTopPadPx
+      const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+      element.scrollTo({ behavior: reduce ? 'auto' : 'smooth', top: Math.max(0, top) })
+      const key = `msg:${target}`
+      setFlashed(key)
+      if (flashTimer.current) clearTimeout(flashTimer.current)
+      flashTimer.current = setTimeout(() => setFlashed((current) => (current === key ? null : current)), Limits.WebScroll.flashMs)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [props.focus, loaded, messages.length])
   const stuck = halt?.why === 'stuck' && !archived ? Drive.plain(Drive.reason(halt)).replace(/^Stuck, here's why:\s*/, '') : undefined
   const todoLabel = (item: Drive.Item) => {
     if (item.source === 'human' && item.state === 'open') {
@@ -990,6 +1031,7 @@ export const Room = memo(function Room(props: {
         className="msg msg-todo-row"
         data-first={row.first}
         data-flash={flashed === row.key || undefined}
+        data-item-id={row.item.id}
         data-last="true"
         data-lit={props.item === row.item.id || undefined}
         id={railElementId(row.key)}
@@ -1026,7 +1068,9 @@ export const Room = memo(function Room(props: {
               )}
               {lead && <span>lead</span>}
               {by && <span className="msg-aimed">to the AI</span>}
-              <time dateTime={new Date(row.at).toISOString()}>{minute(row.at)}</time>
+              <Link className="msg-time" keep title="Link to item" to={`${base}/i/${row.item.id}`}>
+                <time dateTime={new Date(row.at).toISOString()}>{minute(row.at)}</time>
+              </Link>
             </p>
           )}
           <button className="msg-todo" data-state={row.item.state} disabled={!props.onItem} onClick={() => props.onItem?.(row.item)} type="button">
@@ -1308,9 +1352,10 @@ export const Room = memo(function Room(props: {
                 <div
                   className="msg msg-ai"
                   data-first="true"
-                  data-flash={flashed === row.key || undefined}
+                  data-flash={flashed === row.key || flashed === `msg:${row.item.id}` || undefined}
                   data-last="true"
-                  data-lit={props.thread === row.item.id || undefined}
+                  data-lit={props.thread === row.item.id || props.focus === row.item.id || undefined}
+                  data-msg-id={row.item.id}
                   id={railElementId(row.key)}
                   key={row.key}
                   tabIndex={-1}
@@ -1334,7 +1379,9 @@ export const Room = memo(function Room(props: {
                         <b>AI</b>
                       )}
                       <span>lead</span>
-                      <time dateTime={new Date(row.at).toISOString()}>{minute(row.at)}</time>
+                      <Link className="msg-time" keep title="Link to message" to={`${base}/m/${row.item.id}`}>
+                        <time dateTime={new Date(row.at).toISOString()}>{minute(row.at)}</time>
+                      </Link>
                       {row.count > 1 && <small className="msg-count">×{row.count}</small>}
                     </p>
                     {row.artifact ? (
@@ -1368,10 +1415,11 @@ export const Room = memo(function Room(props: {
                 data-directed={aimed || undefined}
                 data-first={row.first}
                 data-last={row.last}
-                data-lit={props.thread === item.id || undefined}
+                data-lit={props.thread === item.id || props.focus === item.id || undefined}
                 data-me={self}
                 data-mentioned={!!me && item.mentions.includes(me.address)}
-                data-flash={flashed === row.key || undefined}
+                data-flash={flashed === row.key || flashed === `msg:${item.id}` || undefined}
+                data-msg-id={item.id}
                 data-sending={item.sending}
                 id={row.first ? railElementId(row.key) : undefined}
                 key={row.key}
@@ -1383,7 +1431,9 @@ export const Room = memo(function Room(props: {
                     <p className="msg-who">
                       <b style={{ color: tint(author) }}>{handle.startsWith('0x') ? Mention.short(author) : handle}</b>
                       {role(author) && <span>{role(author)}</span>}
-                      <time dateTime={new Date(item.at).toISOString()}>{minute(item.at)}</time>
+                      <Link className="msg-time" keep title="Link to message" to={`${base}/m/${item.id}`}>
+                        <time dateTime={new Date(item.at).toISOString()}>{minute(item.at)}</time>
+                      </Link>
                       {aimed && <span className="msg-aimed">{item.node ? 'on the board' : 'to the AI'}</span>}
                     </p>
                   )}

@@ -37,7 +37,14 @@ const detailMs = Limits.WebSwarm.detailMs
 
 const shelfMs = Limits.WebSwarm.shelfMs
 
-export function Swarm(props: { config: Config | undefined; id: string; view: Tab }) {
+export function Swarm(props: {
+  config: Config | undefined
+  focusMsg?: number | undefined
+  id: string
+  itemId?: number | undefined
+  threadId?: number | undefined
+  view: Tab
+}) {
   const id = props.id
   const view = props.view === 'board' ? 'chat' : props.view
   const base = useBase(id)
@@ -78,13 +85,30 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
   const [stir, setStir] = useState(0)
   const [lending, setLending] = useState<Intent>()
   const [agent, setAgent] = useState<number>()
-  const [item, setItem] = useState<Drive.Item>()
+  const [pickedItem, setPickedItem] = useState<Drive.Item>()
   const [peer, setPeer] = useState<number>()
   const [leading, setLeading] = useState(false)
   const [joining, setJoining] = useState(() => here().searchParams.has('connect'))
   const [members, setMembers] = useState<readonly Member[]>(() => seeded<RoomState>(`room:${id}`)?.members ?? [])
   const wallet = useWallet()
-  const [replying, setReplying, unthread] = useThread()
+  const [queryThread] = useThread()
+  const replying = props.threadId ?? queryThread
+  const setReplying = useCallback((next: number) => navigate(`${base}/t/${next}`, { keep: true }), [base])
+  const unthread = useCallback(() => navigate(base, { keep: true }), [base])
+  const setItem = useCallback(
+    (next: Drive.Item | undefined) => {
+      setPickedItem(next)
+      navigate(next ? `${base}/i/${next.id}` : base, { keep: true })
+    },
+    [base],
+  )
+  useEffect(() => {
+    if (queryThread !== undefined && props.threadId === undefined) navigate(`${base}/t/${queryThread}`, { keep: true, replace: true })
+  }, [base, props.threadId, queryThread])
+  const item =
+    props.itemId !== undefined
+      ? (detail.data?.board?.items.find((each) => each.id === props.itemId) ?? (pickedItem?.id === props.itemId ? pickedItem : undefined))
+      : undefined
   const roster = useRoster(id, detail.data?.steering ?? 'open')
   const steers = steerer(roster?.steering ?? detail.data?.steering ?? 'open', roster, wallet.session?.address ?? wallet.address)
   const backable = !!detail.data && !detail.data.archivedAt
@@ -215,7 +239,8 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
             agent={agent}
             agents={tree.data?.branches}
             config={props.config}
-            item={item?.id}
+            focus={replying === undefined && props.itemId === undefined ? props.focusMsg : undefined}
+            item={props.itemId ?? item?.id}
             now={now}
             onAction={runAction}
             onArtifact={(slug) => navigate(`${base}/results?r=${encodeURIComponent(slug)}`)}
@@ -300,7 +325,7 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
       {replying !== undefined && (
         <div className="swarm-thread">
           <button aria-label="Close the thread" className="swarm-scrim" onClick={unthread} type="button" />
-          <ChatThread config={props.config} id={replying} key={replying} onClose={unthread} swarm={id} />
+          <ChatThread config={props.config} focus={props.focusMsg} id={replying} key={replying} link={`${base}/t/${replying}`} onClose={unthread} swarm={id} />
         </div>
       )}
       {agent !== undefined && tree.data && (
@@ -322,9 +347,11 @@ export function Swarm(props: { config: Config | undefined; id: string; view: Tab
           <button aria-label="Close the thread" className="swarm-scrim" onClick={() => setItem(undefined)} type="button" />
           <ItemThread
             config={props.config}
+            focus={props.focusMsg}
             item={board.items.find((each) => each.id === item.id) ?? item}
             items={board.items}
             key={item.id}
+            link={`${base}/i/${item.id}`}
             members={members}
             onClose={() => setItem(undefined)}
             root={board.root}

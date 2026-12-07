@@ -9,6 +9,7 @@ import * as Outbox from './outbox.ts'
 import { Composer } from './Channel.tsx'
 import { day, minute, spent } from './format.ts'
 import { message as reason, useNow, useWallet } from './hooks.ts'
+import { href, Link, useBase } from './router.tsx'
 import { Inline, Markdown } from './Markdown.tsx'
 import { Acts, Chips, flip, held, Picker, send } from './Reactions.tsx'
 import { Avatar, type Items, Item, marked, tint, Unsent } from './Room.tsx'
@@ -43,9 +44,11 @@ export type Voice = { address: string; name: string }
 
 export function ChatThread(props: {
   config: Config | undefined
+  focus?: number | undefined
   head?: ReactNode | ((ctx: { handleOf: (address: string) => string }) => ReactNode)
   id: number
   items?: Items | undefined
+  link?: string | undefined
   members?: readonly Member[] | undefined
   onClose: () => void
   placeholder?: string | undefined
@@ -57,6 +60,10 @@ export function ChatThread(props: {
 }) {
   const id = props.id
   const swarm = props.swarm
+  const base = useBase(swarm)
+  const threadPath = props.link ?? `${base}/t/${id}`
+  const [copied, setCopied] = useState(false)
+  const [flashed, setFlashed] = useState<number>()
   const topic = props.topic
   const wallet = useWallet()
   const now = useNow(Limits.Clock.minuteMs)
@@ -173,8 +180,10 @@ export function ChatThread(props: {
       <li
         className="msg"
         data-first="true"
+        data-flash={flashed === item.id || undefined}
         data-lead={lead || undefined}
-        data-lit={(!lead && item.id === aimed) || undefined}
+        data-lit={(!lead && (item.id === aimed || item.id === props.focus)) || undefined}
+        data-msg-id={item.id}
         data-sending={item.sending}
         key={lead ? 'lead' : Outbox.key(item)}
         tabIndex={-1}
@@ -196,7 +205,9 @@ export function ChatThread(props: {
               {item.peer ? item.peer.name : author ? named(author).replace(/^@/, '') : props.voice && !lead ? props.voice.name : 'AI'}
             </b>
             {item.peer && <span>agent</span>}
-            <time dateTime={new Date(item.at).toISOString()}>{stamped(item.at, now)}</time>
+            <Link className="msg-time" keep title="Link to message" to={lead ? `${base}/m/${item.id}` : `${threadPath}/m/${item.id}`}>
+              <time dateTime={new Date(item.at).toISOString()}>{stamped(item.at, now)}</time>
+            </Link>
           </p>
           <div className="msg-bubble">
             {author ? (
@@ -213,6 +224,20 @@ export function ChatThread(props: {
       </li>
     )
   }
+
+  useEffect(() => {
+    if (props.focus === undefined || !thread) return
+    const target = props.focus
+    const frame = requestAnimationFrame(() => {
+      const node = scroller.current?.querySelector<HTMLElement>(`[data-msg-id="${target}"]`)
+      if (!node) return
+      const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+      node.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' })
+      setFlashed(target)
+      setTimeout(() => setFlashed((current) => (current === target ? undefined : current)), Limits.WebScroll.flashMs)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [props.focus, thread?.replies.length])
 
   const picked = picking && thread ? [thread.parent, ...thread.replies].find((item) => item.id === picking.id) : undefined
 
@@ -240,6 +265,21 @@ export function ChatThread(props: {
           <b>{props.title ?? 'Thread'}</b>
           {(props.sub || count > 0) && <span>{[props.sub, count > 0 ? `${count} ${count === 1 ? 'reply' : 'replies'}` : ''].filter(Boolean).join(' · ')}</span>}
         </p>
+        <button
+          aria-label="Copy link to thread"
+          className="thread-copy"
+          onClick={() => {
+            const url = location.origin + href(threadPath)
+            void navigator.clipboard?.writeText(url).then(() => {
+              setCopied(true)
+              setTimeout(() => setCopied(false), Limits.WebScroll.flashMs)
+            })
+          }}
+          title="Copy link"
+          type="button"
+        >
+          {copied ? 'Copied' : 'Link'}
+        </button>
       </header>
       <div
         className="thread-body chat-thread-body"
@@ -436,8 +476,10 @@ const itemWords: Record<Drive.ItemState, string> = { dead: 'Dead end', done: 'Do
 
 export function ItemThread(props: {
   config: Config | undefined
+  focus?: number | undefined
   item: Drive.Item
   items: readonly Drive.Item[]
+  link?: string | undefined
   members?: readonly Member[] | undefined
   onClose: () => void
   root: number
@@ -451,6 +493,8 @@ export function ItemThread(props: {
   return (
     <ChatThread
       config={props.config}
+      focus={props.focus}
+      link={props.link}
       head={({ handleOf }) => {
         const handle = by ? handleOf(by) : undefined
         return (

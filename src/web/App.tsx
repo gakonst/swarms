@@ -64,7 +64,9 @@ if (typeof window !== 'undefined') {
     if (route === '/about') void import('./About.tsx').then((module) => preload('about', module.About))
     if (route === '/docs') void import('./Docs.tsx').then((module) => preload('docs', module.Docs))
     if (route === '/faq') void import('./Faq.tsx').then((module) => preload('faq', module.Faq))
-    const [, id, tail] = /^\/s\/([^/?#]+)(\/chat|\/code|\/results|\/board|\/traces|\/about|\/[ntc]\/[^/?#]+)?\/?(?:[?#]|$)/.exec(path) ?? []
+    const [, id, tail] =
+      /^\/s\/([^/?#]+)(\/chat|\/code|\/results|\/board|\/traces|\/about|\/[ntc]\/[^/?#]+|\/[ti]\/[0-9]+\/m\/[0-9]+|\/[mi]\/[0-9]+)?\/?(?:[?#]|$)/.exec(path) ??
+      []
     const named = namedRoute(route)
     if (named)
       void warmSwarm()
@@ -139,15 +141,23 @@ function Picked(props: { base: string; config: Config | undefined; id: string; n
       navigate(`${props.base}/t/${props.tail.slice(Limits.WebApp.nodePrefixChars)}${location.search}`, { keep: true, replace: true })
     else if (props.tail.startsWith('/c/')) navigate(`${props.base}${location.search}`, { keep: true, replace: true })
   }, [props.base, props.tail])
+  const threadMsg = /^\/t\/([0-9]+)\/m\/([0-9]+)$/.exec(props.tail)
+  const itemMsg = /^\/i\/([0-9]+)\/m\/([0-9]+)$/.exec(props.tail)
+  const itemOnly = /^\/i\/([0-9]+)$/.exec(props.tail)
+  const msgOnly = /^\/m\/([0-9]+)$/.exec(props.tail)
+  const numericNode = props.nid && /^[0-9]+$/.test(props.nid) ? Number(props.nid) : undefined
+  const threadId = threadMsg ? Number(threadMsg[1]) : numericNode
+  const itemId = itemMsg ? Number(itemMsg[1]) : itemOnly ? Number(itemOnly[1]) : undefined
+  const focusMsg = threadMsg ? Number(threadMsg[2]) : itemMsg ? Number(itemMsg[2]) : msgOnly ? Number(msgOnly[1]) : undefined
   const page =
     data?.form === 'tree' && !data.archivedAt ? (
       <TreePage config={props.config} detail={data} id={props.id} nid={props.nid} view={props.view} />
     ) : !data && !detail.error ? (
       <Busy />
-    ) : (!data && /no swarm/i.test(detail.error ?? '')) || (props.nid && data) ? (
+    ) : (!data && /no swarm/i.test(detail.error ?? '')) || (props.nid && !numericNode && data) ? (
       <Missing />
     ) : (
-      <Swarm config={props.config} id={props.id} view={props.view} />
+      <Swarm config={props.config} focusMsg={focusMsg} id={props.id} itemId={itemId} threadId={threadId} view={props.view} />
     )
   return <Base value={props.base === '/' && data ? Nickname.path({ id: props.id, nickname: data.nickname }) : props.base}>{page}</Base>
 }
@@ -157,7 +167,9 @@ const bare = new Set(['/board', '/oauth/authorize', '/cli/login'])
 export function App() {
   const path = usePath()
   const config = useConfig()
-  const matched = /^\/s\/([^/]+)((?:\/chat|\/code|\/results|\/board|\/traces|\/about)|\/[ntc]\/([^/]+))?\/?$/.exec(path)
+  const matched = /^\/s\/([^/]+)((?:\/chat|\/code|\/results|\/board|\/traces|\/about)|\/[ntc]\/([^/]+)|\/[ti]\/[0-9]+\/m\/[0-9]+|\/[mi]\/[0-9]+)?\/?$/.exec(
+    path,
+  )
   const named = matched ? undefined : namedRoute(path)
   const found = Names.useNamed(named?.name)
   const swarm = matched?.[1] ? decodeURIComponent(matched[1]) : typeof found === 'object' && found ? found.swarm : undefined
