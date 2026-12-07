@@ -11,6 +11,12 @@ export const path = '/feedback'
 export async function feedback(env: Cloudflare.Env) {
   return {
     async fetch(request: Request): Promise<Response> {
+      if (request.method === 'GET' || request.method === 'HEAD') {
+        const rows = await env.DB.prepare('SELECT id, swarm, body, created_at FROM swarm_feedback ORDER BY created_at DESC LIMIT 50')
+          .all<{ body: string; created_at: number; id: string; swarm: string | null }>()
+          .catch(() => ({ results: [] as { body: string; created_at: number; id: string; swarm: string | null }[] }))
+        return Response.json({ items: rows.results ?? [] }, { status: Limits.Http.ok })
+      }
       if (request.method !== 'POST') return new Response('Method not allowed', { status: Limits.Http.notAllowed })
       const body = await request.json().catch(() => null)
       const saved = await Runtime.feedback(env, null, body)

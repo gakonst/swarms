@@ -925,7 +925,8 @@ function summaries(env: Cloudflare.Env, status?: Summary['status']) {
     env,
     `swarms?status=${status ?? 'active'}`,
     listSeconds,
-    async () => (await Store.list(env, status)).map((row) => Store.summary(row)),
+    async () =>
+      Promise.all((await Store.list(env, status)).map(async (row) => ({ ...Store.summary(row), wallet: (await Runtime.swarmWallet(env, row.id)) ?? null }))),
     idleSeconds,
   )
 }
@@ -1195,7 +1196,8 @@ export async function wait(env: Cloudflare.Env, input: Input<'wait'>, signal?: A
   const started = Date.now()
   const deadline = started + parsed.value.timeout * 1000
   if (!(await Store.exists(env, swarm))) return missing()
-  const since = parsed.value.after ?? (await stub(env, swarm).latest(0)).update?.at ?? 0
+  const [latest, wallet] = await Promise.all([stub(env, swarm).latest(0), Runtime.swarmWallet(env, swarm)])
+  const since = parsed.value.after ?? latest.update?.at ?? 0
 
   for (;;) {
     const pulse = await stub(env, swarm).waited(since, signal?.aborted ? 0 : deadline - Date.now())
@@ -1206,7 +1208,7 @@ export async function wait(env: Cloudflare.Env, input: Input<'wait'>, signal?: A
       return Problem.ok({
         changed: pulse.update !== null,
         reason,
-        swarm: Store.summary(row),
+        swarm: { ...Store.summary(row), wallet: wallet ?? null },
         update: pulse.update,
         waited: Date.now() - started,
         working: pulse.working,
