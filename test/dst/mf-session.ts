@@ -86,11 +86,17 @@ function gateway(random: Rng, fails: (index: number) => number): Gateway {
       agents.push({ fails: fails(agents.length), id, sent: 0 })
       return Response.json({ id })
     }
-    if (path.includes('/git/')) {
-      if (path.endsWith('/log')) return Response.json({ commits: [{ message: facts.commit + '\n\nwhy', sha: 'a'.repeat(40) }] })
-      if (path.endsWith('/read'))
-        return url.searchParams.get('path') === 'README.md' ? Response.json({ text: facts.readme }) : Response.json({ text: facts.summary })
-      return Response.json({ files: [] })
+    if (path.startsWith('/api/r/')) {
+      const sha = 'a'.repeat(64)
+      if (path.endsWith('/refs')) return Response.json({ refs: [{ id: sha, name: 'main' }] })
+      if (path.endsWith('/ref/main')) return Response.json({ id: sha, name: 'main' })
+      if (path.includes('/log/'))
+        return Response.json({
+          entries: [{ author: 'swarm', files: 2, id: sha, message: facts.commit + '\n\nwhy', parents: [], time: Date.now() }],
+          next: null,
+        })
+      if (path.includes('/raw/')) return new Response(path.endsWith('/README.md') ? facts.readme : facts.summary, { status: 200 })
+      return new Response('not here', { status: 404 })
     }
     const found = /^\/v1\/agents\/(agt_\d+)(\/.*)?$/.exec(path)
     const agent = found ? agents.find((one) => one.id === found[1]) : undefined

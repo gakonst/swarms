@@ -37,6 +37,7 @@ import * as Drive from './Drive.ts'
 import * as Peers from './Peers.ts'
 import * as Gateway from './Gateway.ts'
 import * as Hands from './Hands.ts'
+import * as Nanoversion from './Nanoversion.ts'
 import * as Archive from './machines/Archive.ts'
 import * as Payment from './machines/Payment.ts'
 import * as Phase from './Phase.ts'
@@ -695,8 +696,15 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
       lenders: Pool.lenders(this.kv).map((one) => one.rider),
       lenderPool: Pool.view(this.kv, Date.now()),
       code:
-        id && repo && owner
-          ? { app: Gateway.app(id), clone: `${this.env.GATEWAY_URL}/p/${owner}/${Gateway.app(id)}/git/${repo}.git`, name: repo, owner }
+        id && repo
+          ? {
+              app: Gateway.app(id),
+              backend: 'nanoversion' as const,
+              clone: Nanoversion.view(this.env, repo),
+              name: repo,
+              owner: owner ?? '0x0000000000000000000000000000000000000000',
+              url: Nanoversion.view(this.env, repo),
+            }
           : null,
       failure: Follow.recalled(this),
       feed,

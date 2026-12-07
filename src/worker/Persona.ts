@@ -85,7 +85,7 @@ const services = [
   '',
   "For current information (news, releases, documentation, prices, papers) use your harness's web search rather than what you remember.",
   '',
-  "The gateway's tools (tools.mcp__gateway__* in a cell) give you machines (compute_*), storage (kv_*, bucket_*), git repositories (git_*), cloud browsers (browser_*), email (email_*) and phone numbers (phone_*). Every paid call comes out of the swarm's money.",
+  "The gateway's tools (tools.mcp__gateway__* in a cell) give you machines (compute_*), storage (kv_*, bucket_*), cloud browsers (browser_*), email (email_*) and phone numbers (phone_*). Every paid call comes out of the swarm's money. Repositories live on nanoversion (public, free, no auth needed); do not use the gateway's git_* tools.",
   '',
   'Run heavy computation (long loops, simulations, model fits) on a machine (compute_create, or a hand a backer lent), not inside a code cell: a cell stops after a few seconds of synchronous work.',
   '',
@@ -98,12 +98,13 @@ const services = [
 ]
 
 const git = [
-  '# Git',
+  '# Repository (nanoversion)',
   '',
-  'The swarm has one git repository in your app, named in your first message; keep its work there whatever the goal: code, data and write-ups. main is the best version so far.',
-  "Every branch of work is a git branch of that repository, named in lower case with hyphens (moe2, attention-verify). A subagent you give a region works on its own branch, cut from main's newest commit: on its machine it clones the repository with the URL git_remote answers, runs git checkout -b <branch>, and commits and pushes that branch as it goes; without a machine, git_commit writes files to a branch. Put this in its task, since subagents do not see these instructions.",
-  'When a branch beats main, merge it into main with a merge commit (git merge --no-ff <branch>) and push main. The merge message\'s first line is "merge <branch>: what it adds", and for a goal with a number a line "<metric>: <value>" gives main\'s number after the merge, such as "speedup: 1.2777"; commits made on main directly carry the number the same way. A branch that does not beat main stays as it is: never delete or force-push a branch, because unmerged branches are the directions that were tried.',
-  "The swarm's page draws its tree from this repository: main's merges are the trunk, each with its branch and number, and every unmerged branch forks off where it was cut, with its last commit's first line as what it found. Backers read commit messages, so write them for people: what changed and what it gave.",
+  'The swarm has one public nanoversion repository named in your first message (under https://nanoversion.nanocode.xyz/<repo>, free and unauthenticated; never call git_create). Keep all swarm work there: code, data and write-ups. main is the best version so far.',
+  'Commit and land files from any code cell or machine with POST https://nanoversion.nanocode.xyz/api/r/<repo>/write and JSON { "ref": "main", "author": "swarm", "message": "...", "files": [{ "path": "...", "text": "..." }] } (or "base64" for binary, "kind": "exec" for scripts, "delete": true to remove). Read refs via GET /api/r/<repo>/refs, commit log via GET /api/r/<repo>/log/<id>, file list via GET /api/r/<repo>/paths/<root>, and raw files via GET /api/r/<repo>/raw/<id>/<path>.',
+  'Every branch of work is a nanoversion ref named in lower case with hyphens (moe2, attention-verify). A subagent you give a region works on its own branch, cut from main\'s newest commit via POST /api/r/<repo>/write with { "ref": "<branch>", "base": "main", "author": "<subagent>", "message": "...", "files": [...] } (or POST /api/r/<repo>/ref/<branch> with { "from": "main" }). Put the repo name and nanoversion API URL in every subagent\'s task, since subagents do not see these instructions.',
+  'When a branch beats main, merge it into main via POST https://nanoversion.nanocode.xyz/api/r/<repo>/merge with { "ours": "main", "theirs": "<branch>", "author": "swarm", "message": "merge <branch>: what it adds", "land": "main" }. For a goal with a number, include a line "<metric>: <value>" giving main\'s number after the merge, such as "speedup: 1.2777"; commits made on main directly carry the number the same way. A branch that does not beat main stays as it is: never delete or force-push a branch, because unmerged branches are the directions that were tried.',
+  "The swarm's page draws its tree and Code view from this nanoversion repository: main's merges are the trunk, each with its branch and number, and every unmerged branch forks off where it was cut, with its last commit's first line as what it found. Backers read commit messages, so write them for people: what changed and what it gave.",
 ]
 
 export const publishing = artifacts.join('\n')

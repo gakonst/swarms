@@ -18,10 +18,8 @@ src/shared/Mention.ts 1 pre-existing hand formatting
 src/shared/Progress.ts 1 pre-existing hand formatting
 src/shared/Prose.ts 1 pre-existing hand formatting
 src/shared/Setup.ts 1 pre-existing hand formatting
-src/shared/Site.ts 1 pre-existing hand formatting
 src/shared/Surface.ts 1 pre-existing hand formatting
 src/shared/Trace.ts 1 pre-existing hand formatting
-src/shared/Trail.ts 1 pre-existing hand formatting
 src/shared/Tree.ts 1 pre-existing hand formatting
 src/shared/Wishlist.ts 1 pre-existing hand formatting
 src/web/Art.tsx 1 pre-existing hand formatting
@@ -32,7 +30,6 @@ src/web/Branches.tsx 1 pre-existing hand formatting
 src/web/Card.tsx 1 pre-existing hand formatting
 src/web/Channel.tsx 1 pre-existing hand formatting
 src/web/Cli.tsx 1 pre-existing hand formatting
-src/web/Code.tsx 1 pre-existing hand formatting
 src/web/Compose.tsx 1 pre-existing hand formatting
 src/web/Cover.tsx 1 pre-existing hand formatting
 src/web/Docs.tsx 1 pre-existing hand formatting
@@ -68,7 +65,6 @@ src/worker/Artifacts.ts 1 pre-existing hand formatting
 src/worker/Branching.ts 1 pre-existing hand formatting
 src/worker/Cards.ts 1 pre-existing hand formatting
 src/worker/Chat.ts 1 pre-existing hand formatting
-src/worker/Code.ts 1 pre-existing hand formatting
 src/worker/Edge.ts 1 pre-existing hand formatting
 src/worker/Feed.ts 1 pre-existing hand formatting
 src/worker/Feedback.ts 1 pre-existing hand formatting
@@ -78,18 +74,15 @@ src/worker/Glyphs.ts 1 pre-existing hand formatting
 src/worker/Hands.ts 1 pre-existing hand formatting
 src/worker/Held.ts 1 pre-existing hand formatting
 src/worker/Machines.ts 1 pre-existing hand formatting
-src/worker/Mcp.ts 1 pre-existing hand formatting
 src/worker/Money.ts 1 pre-existing hand formatting
 src/worker/Mp4.ts 1 pre-existing hand formatting
 src/worker/Nodes.ts 1 pre-existing hand formatting
 src/worker/Og.ts 1 pre-existing hand formatting
-src/worker/OpenApi.ts 1 pre-existing hand formatting
 src/worker/Page.ts 1 pre-existing hand formatting
 src/worker/Paint.ts 1 pre-existing hand formatting
 src/worker/Posters.ts 1 pre-existing hand formatting
 src/worker/Problem.ts 1 pre-existing hand formatting
 src/worker/Replica.ts 1 pre-existing hand formatting
-src/worker/Repo.ts 1 pre-existing hand formatting
 src/worker/Rest.ts 1 pre-existing hand formatting
 src/worker/Riding.ts 1 pre-existing hand formatting
 src/worker/Runner.ts 1 pre-existing hand formatting
@@ -139,5 +132,4 @@ test/mock/chain.ts 1 pre-existing hand formatting
 test/mock/gateway.ts 1 pre-existing hand formatting
 test/mock/github.ts 1 pre-existing hand formatting
 test/mock/model.ts 1 pre-existing hand formatting
-test/run.ts 1 pre-existing hand formatting
 test/workerd-board.test.ts 1 pre-existing hand formatting

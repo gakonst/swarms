@@ -21,7 +21,7 @@ const mutants: { [K in keyof typeof impl]: (typeof impl)[K] } = {
   rows: (entries) => Trace.rows(entries.flatMap((one) => [one, { ...one, event: (one.event ?? 0) + 0.5, seq: one.seq + 0.5 }])),
   redact: (text) => text.replace(/eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}/g, '[redacted]'),
   located: async (located, self, row) => {
-    self.kv.put('repo', 'my-swarm')
+    self.kv.put('repo', 'my-swarm-abc123abc123')
     return located(self as never, row)
   },
 }
@@ -505,12 +505,10 @@ async function repo(seed: string): Promise<Outcome> {
             }),
           }),
         },
-        GATEWAY: {
-          fetch: async (request: Request) =>
-            new URL(request.url).pathname === '/api/keys/me' ? Response.json({ wallet: '0xAB' }) : Response.json({ repos: [{ name: 'my-swarm' }] }),
+        NANOVERSION: {
+          fetch: async () => Response.json({ refs: [{ id: 'a'.repeat(64), name: 'main' }] }),
         },
-        GATEWAY_URL: 'https://gateway.test',
-        SWARMS_GATEWAY_KEY: 'test',
+        NANOVERSION_URL: 'https://nanoversion.test',
       },
       kv: { delete: (key: string) => kv.delete(key), get: (key: string) => kv.get(key), put: (key: string, value: unknown) => void kv.set(key, value) },
       log: (_kind: string, text: string) => void logged.push(text),
@@ -527,14 +525,14 @@ async function repo(seed: string): Promise<Outcome> {
     }
     d1.failing = false
     self.cues.set('git', Date.now() + 1)
-    same('ready', await located(self, row), { name: 'my-swarm', state: 'ready' }, 'located after the database recovered')
-    same('ready', [kv.get('repo'), d1.repo], ['my-swarm', 'my-swarm'], 'held in both')
-    same('told once', logged, ["The swarm's code now lives in its public repository my-swarm, which its page shows."], 'room lines')
+    same('ready', await located(self, row), { name: 'my-swarm-abc123abc123', state: 'ready' }, 'located after the database recovered')
+    same('ready', [kv.get('repo'), d1.repo], ['my-swarm-abc123abc123', 'my-swarm-abc123abc123'], 'held in both')
+    same('told once', logged, ["The swarm's code now lives in its public repository my-swarm-abc123abc123, which its page shows."], 'room lines')
   }
   const { d1, kv, self } = swarm()
-  kv.set('repo', 'my-swarm')
-  same('older object heals', await located(self, row), { name: 'my-swarm', state: 'ready' }, 'an older object held the repo')
-  same('older object heals', d1.repo, 'my-swarm', 'database after the next look')
+  kv.set('repo', 'my-swarm-abc123abc123')
+  same('older object heals', await located(self, row), { name: 'my-swarm-abc123abc123', state: 'ready' }, 'an older object held the repo')
+  same('older object heals', d1.repo, 'my-swarm-abc123abc123', 'database after the next look')
   return { steps: steps(), violations }
 }
 

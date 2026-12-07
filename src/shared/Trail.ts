@@ -33,7 +33,16 @@ export function clip(text: string, length: number) {
 
 export function gist(text: string) {
   const headed = [...text.matchAll(/\*\*([^*\n]+)\*\*/g)].at(-1)?.[1]
-  const lines = text.split('\n').map((line) => line.replace(/^[#>\s]+/, '').replace(/[*`]+/g, '').replace(/\s+/g, ' ').trim()).filter(Boolean)
+  const lines = text
+    .split('\n')
+    .map((line) =>
+      line
+        .replace(/^[#>\s]+/, '')
+        .replace(/[*`]+/g, '')
+        .replace(/\s+/g, ' ')
+        .trim(),
+    )
+    .filter(Boolean)
   return clip((headed ?? lines.at(-1) ?? '').trim(), clipAt.headline)
 }
 
@@ -51,15 +60,16 @@ export function tool(payload: Record<string, unknown>) {
 export function call(payload: Record<string, unknown>): Step | undefined {
   const name = tool(payload)
   const raw = typeof payload['arguments'] === 'string' ? payload['arguments'] : JSON.stringify(payload['arguments'] ?? {})
-  const input =
-    typeof payload['arguments'] === 'object' && payload['arguments'] !== null
-      ? (payload['arguments'] as Record<string, unknown>)
-      : {}
+  const input = typeof payload['arguments'] === 'object' && payload['arguments'] !== null ? (payload['arguments'] as Record<string, unknown>) : {}
   const on = typeof input['hand'] === 'string' ? ` on ${input['hand']}` : ''
 
   if (name === 'exec') return { detail: clip(raw, clipAt.detail), kind: 'tool', text: `Ran a script: ${clip(raw.split('\n')[0] ?? '', clipAt.headline)}` }
   if (name === 'spawn_agent')
-    return { detail: clip(String(input['task'] ?? ''), clipAt.brief), kind: 'tool', text: `Spawned a subagent: ${clip(String(input['role'] ?? 'worker'), clipAt.role)}` }
+    return {
+      detail: clip(String(input['task'] ?? ''), clipAt.brief),
+      kind: 'tool',
+      text: `Spawned a subagent: ${clip(String(input['role'] ?? 'worker'), clipAt.role)}`,
+    }
   if (name === 'wait_agent') return { detail: null, kind: 'tool', text: 'Waiting on subagents' }
   if (name === 'compute_create')
     return {
@@ -72,7 +82,17 @@ export function call(payload: Record<string, unknown>): Step | undefined {
   if (name === 'write_stdin' || name === 'wait') return undefined
   if (name === 'send_feedback' || name === 'stake_feedback')
     return {
-      detail: clip([input['message'], input['tool'] && `Tool: ${String(input['tool'])}`, input['error'] && `Error: ${typeof input['error'] === 'string' ? input['error'] : JSON.stringify(input['error'])}`, input['context'] && `Context: ${typeof input['context'] === 'string' ? input['context'] : JSON.stringify(input['context'])}`].filter(Boolean).join('\n\n'), clipAt.detail),
+      detail: clip(
+        [
+          input['message'],
+          input['tool'] && `Tool: ${String(input['tool'])}`,
+          input['error'] && `Error: ${typeof input['error'] === 'string' ? input['error'] : JSON.stringify(input['error'])}`,
+          input['context'] && `Context: ${typeof input['context'] === 'string' ? input['context'] : JSON.stringify(input['context'])}`,
+        ]
+          .filter(Boolean)
+          .join('\n\n'),
+        clipAt.detail,
+      ),
       kind: 'status',
       text: `Reported a problem to the gateway's team: ${clip(String(input['message'] ?? '').split('\n')[0] ?? '', clipAt.command)}`,
     }
@@ -83,7 +103,9 @@ export function output(value: unknown): string {
   if (typeof value === 'string') return value
   if (Array.isArray(value))
     return value
-      .map((part) => (typeof part === 'object' && part !== null && typeof (part as { text?: unknown }).text === 'string' ? (part as { text: string }).text : ''))
+      .map((part) =>
+        typeof part === 'object' && part !== null && typeof (part as { text?: unknown }).text === 'string' ? (part as { text: string }).text : '',
+      )
       .filter(Boolean)
       .join('\n')
   return value === undefined || value === null ? '' : JSON.stringify(value)
@@ -93,7 +115,11 @@ export function result(name: string, text: string) {
   const exited = /^Process exited with code (-?\d+)$/m.exec(text)?.[1]
   const running = /^Process running with session ID/m.test(text) || /^Script running with cell ID/m.test(text)
   const marker = /^Output:$/m.exec(text)
-  const body = (/^(Chunk ID|Script (completed|running|failed)|Wall time|Process (exited|running)|Original token count)/.test(text) && marker ? text.slice(marker.index + 'Output:'.length) : text).trim()
+  const body = (
+    /^(Chunk ID|Script (completed|running|failed)|Wall time|Process (exited|running)|Original token count)/.test(text) && marker
+      ? text.slice(marker.index + 'Output:'.length)
+      : text
+  ).trim()
   const label = name === 'exec' ? 'Script' : name === 'exec_command' ? 'Command' : name
   const status = exited === undefined ? (running ? ' · still running' : '') : exited === '0' ? '' : ` · exit ${exited}`
   return { body, text: `${label} output${status}` }
@@ -105,7 +131,8 @@ export function step(type: string | undefined, payload: Record<string, unknown>)
     const name = tool(payload)
     const text = output(payload['result']).trim()
     const timed = typeof payload['duration_ns'] === 'number' ? { ms: Math.round(payload['duration_ns'] / clipAt.nsPerMs) } : {}
-    if (payload['status'] !== 'completed') return { detail: clip(text || JSON.stringify(payload['result'] ?? ''), clipAt.brief), kind: 'error', text: `${name} failed`, ...timed }
+    if (payload['status'] !== 'completed')
+      return { detail: clip(text || JSON.stringify(payload['result'] ?? ''), clipAt.brief), kind: 'error', text: `${name} failed`, ...timed }
     if (quiet.has(name) || !text) return undefined
     const shown = result(name, text)
     if (!shown.body) return undefined
@@ -116,7 +143,11 @@ export function step(type: string | undefined, payload: Record<string, unknown>)
   if (type === 'model.call.failed') {
     const said = String(payload['error'] ?? '')
     const reason = /"message":"((?:[^"\\]|\\.)*)"/.exec(said)?.[1]?.replace(/\\"/g, '"') ?? ''
-    return { detail: clip(JSON.stringify(payload), clipAt.brief), kind: 'error', text: reason ? `A model call failed: ${clip(reason, clipAt.reason)}` : 'A model call failed.' }
+    return {
+      detail: clip(JSON.stringify(payload), clipAt.brief),
+      kind: 'error',
+      text: reason ? `A model call failed: ${clip(reason, clipAt.reason)}` : 'A model call failed.',
+    }
   }
   return undefined
 }
@@ -142,7 +173,13 @@ export function crew(): Crew {
   return { ended: {}, names: {} }
 }
 
-type Subagent = { agent?: Record<string, unknown>; event?: { payload?: Record<string, unknown>; type?: string }; id?: unknown; status?: Record<string, unknown>; type?: string }
+type Subagent = {
+  agent?: Record<string, unknown>
+  event?: { payload?: Record<string, unknown>; type?: string }
+  id?: unknown
+  status?: Record<string, unknown>
+  type?: string
+}
 
 function label(value: unknown) {
   return typeof value === 'string' || typeof value === 'number' ? String(value) : undefined
@@ -167,7 +204,8 @@ export function subagent(buffers: Buffers, crew: Crew, scope: string, update: un
   if (row.type === 'event') return { steps: narrate(buffers, who, row.event?.type, row.event?.payload ?? {}), who }
   if (row.type === 'status' || row.type === 'completion') {
     const state = String(row.status?.['state'] ?? '')
-    if (!['completed', 'failed', 'interrupted', 'closed'].includes(state) || crew.ended[key] === state || (row.type === 'status' && state === 'completed')) return { steps: [], who }
+    if (!['completed', 'failed', 'interrupted', 'closed'].includes(state) || crew.ended[key] === state || (row.type === 'status' && state === 'completed'))
+      return { steps: [], who }
     crew.ended[key] = state
     if (state === 'completed') {
       const result = output(row.status?.['output']).trim()
@@ -207,7 +245,11 @@ function base(path: string) {
 }
 
 export function command(line: string) {
-  const hops = line.replace(/\s+on [\w.-]+$/, '').split(/\s*(?:&&|\|\||;)\s*/).map((part) => part.trim()).filter((part) => part && !/^(cd|export|set|source|\.)\s/.test(part))
+  const hops = line
+    .replace(/\s+on [\w.-]+$/, '')
+    .split(/\s*(?:&&|\|\||;)\s*/)
+    .map((part) => part.trim())
+    .filter((part) => part && !/^(cd|export|set|source|\.)\s/.test(part))
   const main = hops.find((part) => !/^(mkdir|echo|true)\b/.test(part)) ?? hops[0] ?? ''
   const piped = main.split(/\s+\|\s+/)[0] ?? main
   const words = piped.split(/\s+/).filter(Boolean)
@@ -270,12 +312,20 @@ export function named(entry: Pick<Entry, 'detail' | 'text'>) {
   if (called === 'fetch') {
     const url = pick('url')
     try {
-      return url ? `Fetched ${new URL(url).host}` : 'Fetched a page'
+      if (url) {
+        const parsed = new URL(url)
+        if (/\/api\/r\/[^/]+\/write$/.test(parsed.pathname) || /\/v1\/write$/.test(parsed.pathname)) return 'Committed to nanoversion'
+        if (/\/api\/r\/[^/]+\/merge$/.test(parsed.pathname) || /\/v1\/merge$/.test(parsed.pathname)) return 'Merged on nanoversion'
+        if (/\/api\/r\/[^/]+\/ref\//.test(parsed.pathname)) return 'Updated branch on nanoversion'
+        return `Fetched ${parsed.host}`
+      }
+      return 'Fetched a page'
     } catch {
       return 'Fetched a page'
     }
   }
-  if (called === 'web__run' || called === 'web_search' || called === 'search') return pick('query', 'q') ? `Searched the web for ${clip(pick('query', 'q') ?? '', clipAt.query)}` : 'Searched the web'
+  if (called === 'web__run' || called === 'web_search' || called === 'search')
+    return pick('query', 'q') ? `Searched the web for ${clip(pick('query', 'q') ?? '', clipAt.query)}` : 'Searched the web'
   if (called === 'compute_exec') return pick('command', 'cmd') ? `${command(pick('command', 'cmd') ?? '')} on a machine` : 'Ran a command on a machine'
   if (called === 'compute_read') return where ? `Read ${base(where)} on a machine` : 'Read a file on a machine'
   if (called === 'compute_write') return where ? `Wrote ${base(where)} on a machine` : 'Wrote a file on a machine'
@@ -294,13 +344,17 @@ export function trouble(entry: Pick<Entry, 'detail' | 'text'>): Trouble {
   const all = `${entry.text}\n${entry.detail ?? ''}`
   const spent = /after spending \$(\d+(?:\.\d+)?)/.exec(entry.text)?.[1]
   const tail = spent ? ` It had spent ${spentCash(Number(spent))}.` : ''
-  if (/\b402\b|limit_reached|refused to pay|spent for now|cannot pay this much/i.test(all)) return { money: true, text: `Ran out of money for this step.${tail}` }
+  if (/\b402\b|limit_reached|refused to pay|spent for now|cannot pay this much/i.test(all))
+    return { money: true, text: `Ran out of money for this step.${tail}` }
   if (/\b429\b|reservations|busy/i.test(all)) return { money: false, text: 'Waited for earlier payments to clear, then carried on.' }
   if (/did not answer within/i.test(all)) return { money: false, text: `The payment service was slow to answer, so the step stopped.${tail}` }
-  if (/never opened on Tempo|Could not open .*channel/i.test(entry.text)) return { money: false, text: 'A payment channel did not open; the next payment tries again.' }
-  if (/HTTP 5\d\d|unavailable|overloaded|timed? ?out/i.test(all) && /model call|run failed|stopped with an error/i.test(entry.text)) return { money: false, text: `The model service was unavailable, so the step stopped.${tail}` }
+  if (/never opened on Tempo|Could not open .*channel/i.test(entry.text))
+    return { money: false, text: 'A payment channel did not open; the next payment tries again.' }
+  if (/HTTP 5\d\d|unavailable|overloaded|timed? ?out/i.test(all) && /model call|run failed|stopped with an error/i.test(entry.text))
+    return { money: false, text: `The model service was unavailable, so the step stopped.${tail}` }
   if (/^A model call failed/.test(entry.text)) return { money: false, text: 'A model call failed.' }
-  if (/^The run failed/.test(entry.text) || /stopped with an error/.test(entry.text)) return { money: false, text: `The agent's turn stopped on an error.${tail}` }
+  if (/^The run failed/.test(entry.text) || /stopped with an error/.test(entry.text))
+    return { money: false, text: `The agent's turn stopped on an error.${tail}` }
   return { money: false, text: entry.text.replace(/\$(\d+\.\d{3,})/g, (_, value: string) => spentCash(Number(value))) }
 }
 

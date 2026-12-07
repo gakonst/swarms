@@ -161,12 +161,13 @@ export type Entry = {
 
 export type Hand = { connected: boolean; name: string }
 
-export type Code = { app: string; clone: string; name: string; owner: string }
+export type Code = { app: string; backend?: 'nanoversion' | 'git'; clone: string; name: string; owner: string; url?: string }
 
 export type Unavailable = { message: string; reason: 'treasury'; state: 'unavailable' }
 
 export type Snapshot = {
   at: number
+  branches?: { name: string; sha: string }[]
   commits: { author?: { email: string | null; name: string | null }; date: string | null; message: string; parents?: string[]; sha: string }[]
   diff: { additions: number; deletions: number; oldPath: string | null; patch: string; path: string; state: string | null }[] | null
   files: string[]

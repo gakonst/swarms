@@ -24,6 +24,7 @@ import * as Relay from './Relay.ts'
 import * as Clock from './Clock.ts'
 import * as Money from './Money.ts'
 import * as Follow from './Follow.ts'
+import * as Nanoversion from './Nanoversion.ts'
 import * as Repo from './Repo.ts'
 import * as Branching from './Branching.ts'
 import * as Chat from './Chat.ts'
@@ -39,10 +40,14 @@ import * as Pool from './Pool.ts'
 
 const repoCost = Limits.Turns.repoCost
 
-export function repoed(repo: { name: string; state: 'none' | 'ready' }, left: bigint) {
-  if (repo.state === 'ready') return `The swarm's git repository is ${repo.name}.`
+export function repoed(repo: { name: string; state: 'none' | 'ready' }, left: bigint, base = Site.nanoversion) {
+  const root = base.replace(/\/+$/, '')
+  const api = `${root}/api/r/${repo.name}`
+  const view = `${root}/${repo.name}`
+  if (repo.state === 'ready')
+    return `The swarm's repository is ${repo.name} on nanoversion (${view}). Commit and land with POST ${api}/write, merge branches with POST ${api}/merge, create or move refs with POST ${api}/ref/<branch>, and read refs/log/raw under ${api}. Do not call git_create.`
   if (left < repoCost) return ''
-  return `Before anything else, create the swarm's git repository: git_create({ name: "${repo.name}", public: true }). Keep the swarm's work in it: main is the best version so far, every branch of work is a git branch of it, and a branch that beats main is merged into main.`
+  return `Before anything else, seed the swarm's public nanoversion repository ${repo.name} (${view}) with a first commit to main via POST ${api}/write (JSON body: { "ref": "main", "author": "swarm", "message": "...", "files": [{ "path": "README.md", "text": "..." }] }; public, free, no auth needed). Do not call git_create. Keep the swarm's work in this repository: main is the best version so far, every branch of work is a branch ref (POST ${api}/write with { "ref": "<branch>", "base": "main", ... }), and a branch that beats main is merged into main (POST ${api}/merge with { "ours": "main", "theirs": "<branch>", "message": "merge <branch>: ...", "land": "main" }).`
 }
 
 function brief(row: Store.Row, notes: Note[], repo: string, room: string) {
@@ -397,7 +402,7 @@ export async function advance(self: Swarm, found: Store.Row) {
   const weights = self.told()
   const waiting = await pending(self)
   const included = agent.briefed ? notes.filter((note) => waiting.has(note.id) || grown(weights.get(note.id), Memo.units(note.weight))) : notes
-  const repoLine = repoed(repo, money.left)
+  const repoLine = repoed(repo, money.left, Nanoversion.origin(self.env))
   const room = roomed(Site.home(self.env), row.id)
   const told = agent.briefed
     ? next(self.tell(included), repo.state === 'ready' ? '' : repoLine, Persona.frozen(self.kv, Store.setup(row)).includes(Persona.roomless) ? room : '')
@@ -747,7 +752,7 @@ async function ending(self: Swarm, row: Store.Row, n: number): Promise<number | 
         run.from,
       )
       .one()
-    const kinds = new Set((['kv', 'bucket', 'git'] as const).filter((kind) => stored[kind] > 0 || !self.kv.get<number>('published')))
+    const kinds = new Set((['kv', 'bucket'] as const).filter((kind) => stored[kind] > 0 || !self.kv.get<number>('published')))
     if (kinds.size) await expose(self, row, kinds).catch((error: unknown) => console.error('Making the swarm data public failed', error))
   })
 

@@ -6,6 +6,8 @@ export const paradigm = 'https://paradigm.xyz'
 
 export const essay = 'https://www.paradigm.xyz/writing/swarms'
 
+export const nanoversion = 'https://nanoversion.nanocode.xyz'
+
 export function prefix(asked: { hostname: string }) {
   return asked.hostname === domain ? '' : base
 }
@@ -40,7 +42,9 @@ export function home(env: { SWARMS_URL: string }) {
 
 export function url(env: { SWARMS_URL: string }, asked: URL | string) {
   const request = typeof asked === 'string' ? new URL(asked) : asked
-  return /^(localhost|127\.0\.0\.1|\[::1\])$/.test(request.hostname) || request.hostname.endsWith('.local') || request.hostname === domain ? request.origin + prefix(request) : home(env)
+  return /^(localhost|127\.0\.0\.1|\[::1\])$/.test(request.hostname) || request.hostname.endsWith('.local') || request.hostname === domain
+    ? request.origin + prefix(request)
+    : home(env)
 }
 
 export function place(asked: URL) {

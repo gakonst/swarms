@@ -3,7 +3,7 @@ import type { Item } from '../shared/Drive.ts'
 import { clip, redact } from '../shared/Trail.ts'
 import * as Limits from '../shared/Limits.ts'
 import * as Drive from './Drive.ts'
-import * as Gateway from './Gateway.ts'
+import * as Nanoversion from './Nanoversion.ts'
 import * as Repo from './Repo.ts'
 import type * as Store from './Store.ts'
 import type { Swarm } from './Swarm.ts'
@@ -34,31 +34,19 @@ function board(self: Swarm) {
 }
 
 async function code(self: Swarm, swarm: string, name: string) {
-  const owner = await Repo.gatewayWallet(self)
-  if (!owner) return ''
   const commits = await Repo.history(self, swarm, name, Limits.Session.handoffCommits)
   const head = commits[0]
-  const read = head
-    ? await Promise.all(
-        files.map((path) =>
-          Gateway.code<{ text?: string }>(
-            self.env,
-            owner,
-            swarm,
-            '/' + encodeURIComponent(name) + '/read?path=' + encodeURIComponent(path) + '&ref=' + head.sha,
-          ),
-        ),
-      )
-    : []
+  const read = head ? await Promise.all(files.map((path) => Nanoversion.read(self.env, name, path, head.sha))) : []
   const quoted = files.flatMap((path, index) => {
     const text = read[index]?.text
     return text === undefined ? [] : [path + ' (its start):\n' + clip(text.trim(), Limits.Session.handoffFileChars)]
   })
+  const base = Nanoversion.origin(self.env) + '/api/r/' + encodeURIComponent(name)
   return [
-    'The repository ' + name + ', newest commits on main:',
+    'The nanoversion repository ' + name + ' (' + Nanoversion.view(self.env, name) + '), newest commits on main:',
     ...commits.map((commit) => '- ' + commit.sha.slice(0, Limits.SharedTree.shortSha) + ' ' + (commit.message.split('\n')[0] ?? '')),
     ...quoted,
-    'Read ' + files.join(', ') + ' and the code in full with the git tools before you change anything.',
+    'Read ' + files.join(', ') + ' and the code in full from ' + base + ' before you change anything.',
   ].join('\n\n')
 }
 

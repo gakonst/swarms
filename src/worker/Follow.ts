@@ -53,7 +53,9 @@ function streamed(who: string | null, type: string | undefined, payload: Record<
 function cues(payload: Record<string, unknown>): Cue[] {
   const said = `${tool(payload)} ${typeof payload['arguments'] === 'string' ? payload['arguments'] : JSON.stringify(payload['arguments'] ?? {})}`
   return [
-    ...(/git_create|git_commit|git_remote|git push/.test(said) ? (['git'] as const) : []),
+    ...(/git_create|git_commit|git_remote|git push|nanoversion|\/api\/r\/|\/v1\/write|\/v1\/land|\bnv\s+(?:write|land|push|commit)/.test(said)
+      ? (['git'] as const)
+      : []),
     ...(/kv_set|bucket_put/.test(said) && said.includes('artifacts/') ? (['artifacts'] as const) : []),
     ...(/compute_create|compute_hand|compute_terminate/.test(said) ? (['hands'] as const) : []),
   ]

@@ -8,7 +8,10 @@ import './host.ts'
 registerHooks({
   resolve: (specifier, context, next) =>
     specifier === 'cloudflare:workers'
-      ? { shortCircuit: true, url: 'data:text/javascript,export const waitUntil = () => {}; export class DurableObject { constructor(ctx, env) { this.ctx = ctx; this.env = env } }; export class WorkerEntrypoint { constructor(ctx, env) { this.ctx = ctx; this.env = env } }' }
+      ? {
+          shortCircuit: true,
+          url: 'data:text/javascript,export const waitUntil = () => {}; export class DurableObject { constructor(ctx, env) { this.ctx = ctx; this.env = env } }; export class WorkerEntrypoint { constructor(ctx, env) { this.ctx = ctx; this.env = env } }',
+        }
       : next(specifier, context),
 })
 
@@ -49,7 +52,11 @@ export function storage() {
       kv: {
         delete: (key: string) => kv.delete(key),
         get: (key: string) => (kv.has(key) ? structuredClone(kv.get(key)) : undefined),
-        list: ({ prefix = '' }: { prefix?: string } = {}) => [...kv].filter(([key]) => key.startsWith(prefix)).map(([key, value]) => [key, structuredClone(value)])[Symbol.iterator](),
+        list: ({ prefix = '' }: { prefix?: string } = {}) =>
+          [...kv]
+            .filter(([key]) => key.startsWith(prefix))
+            .map(([key, value]) => [key, structuredClone(value)])
+            [Symbol.iterator](),
         put: (key: string, value: unknown) => void kv.set(key, structuredClone(value)),
       },
       setAlarm: async (at: number) => void (alarm = at),
@@ -89,6 +96,16 @@ export function world(route: Route) {
     },
     GATEWAY_URL: 'https://gateway.test',
     LOBBY: { getByName: () => ({ changed: async () => undefined }) },
+    NANOVERSION: {
+      fetch: async (request: Request) => {
+        const url = new URL(request.url)
+        const answered = await route(request, url)
+        if (answered) return answered
+        if (url.pathname.endsWith('/refs')) return Response.json({ refs: [] })
+        return new Response('not here', { status: 404 })
+      },
+    },
+    NANOVERSION_URL: 'https://nanoversion.test',
     SWARMS_GATEWAY_KEY: 'test',
     SWARMS_URL: 'https://swarms.test',
   } as unknown as Cloudflare.Env
@@ -105,7 +122,11 @@ export function world(route: Route) {
     alarm: store.alarm,
     calls,
     env,
-    errors: () => store.storage.sql.exec("SELECT text FROM feed WHERE kind = 'error'").toArray().map((row) => String(row['text'])),
+    errors: () =>
+      store.storage.sql
+        .exec("SELECT text FROM feed WHERE kind = 'error'")
+        .toArray()
+        .map((row) => String(row['text'])),
     async give(amount: string, hash = '0x' + 'b'.repeat(64), note: string | null = null) {
       await Store.give(env, { amount, channel: null, contributor: rider, id: hash, note, note_id: note && note.toLowerCase(), swarm: id, token: 'pathusd' })
     },

@@ -11,13 +11,13 @@ import * as Limits from '../shared/Limits.ts'
 
 function instructions(origin: string) {
   return [
-    `Swarms (${origin}) are crowdfunded, long-running AI agents on the Tempo gateway. Anyone starts a swarm with a title and a goal, which can be anything an agent can do with code, machines and the web: research a question, build and ship software, port or audit code, gather data, write. It waits in status funding until someone funds it, and then one nanocode agent works on it in a single continuous thread, spending on models, machines (E2B by default, Modal for GPUs) and any subagents it spawns. Whenever it pauses to reply, it posts an update; the newest update is the swarm's answer, and the swarm then tells it to keep going. It keeps the code it writes in a public git repository that swarm_get names, with a read-only clone URL (code.clone) for git clone. A swarm is never done: it works while its money lasts and waits whenever it runs out (paused, and new money resumes it).`,
+    `Swarms (${origin}) are crowdfunded, long-running AI agents on the Tempo gateway. Anyone starts a swarm with a title and a goal, which can be anything an agent can do with code, machines and the web: research a question, build and ship software, port or audit code, gather data, write. It waits in status funding until someone funds it, and then one nanocode agent works on it in a single continuous thread, spending on models, machines (E2B by default, Modal for GPUs) and any subagents it spawns. Whenever it pauses to reply, it posts an update; the newest update is the swarm's answer, and the swarm then tells it to keep going. It keeps the code it writes in a public nanoversion repository that swarm_get names, with its public view URL (code.url / code.clone). A swarm is never done: it works while its money lasts and waits whenever it runs out (paused, and new money resumes it).`,
     "Money comes one way: anyone sends MACH, OUSD, USDC.e or pathUSD from their own wallet to the Tempo gateway with a memo that names the swarm, and the swarm counts it by its transaction hash. The gateway holds it as the swarm's credit and spends it only on what the swarm's agent does; a swarm holds no wallet, and money sent is not returned. Money may carry a note: money behind the same note backs it together, the agent reads the notes ranked by the money behind them whenever it keeps going, and a note that arrives while it works reaches it at once.",
     "Contributors can also lend a swarm their own machine as a hand: swarm_hand issues one and returns the nanocode command (nc hand '<url>' --token <token>) and a nanocode-ts snippet (Hand.connect) to run on that machine. The swarm's agent then runs commands there, and is told the machine and its data belong to a contributor. A hand can set its own prices, such as a price per file; the swarm pays them through the gateway from its money and caps what each hand may charge. Issue a hand only when the user asks, and make sure they know the swarm's agents will run commands on the machine.",
-    "Swarms publish artifacts as they work, such as a live dashboard of their results, a chart or a write-up; swarm_artifacts lists them with a url to fetch.",
+    'Swarms publish artifacts as they work, such as a live dashboard of their results, a chart or a write-up; swarm_artifacts lists them with a url to fetch.',
     "Every swarm has a room where its backers talk. Anyone can read it with swarm_chat. Backers post on the swarm's page after signing in with Tempo ID, mention each other by username (or, without one, a name made from their address such as @quark-1a2b), and steer with @swarm: such a message puts an amount of its author's backing, not yet behind a note, behind the rest of the message as a note, which weighs like any other note and reaches the agent at once if it is working.",
-    'To answer questions about what the swarms found or did, search first (swarms_search with keywords; set swarm to include that swarm\'s feed of tool calls, commands, machines and messages), then read what matched with swarm_updates, swarm_answer, swarm_get or swarm_feed, and cite the swarm and when. swarms_list shows the funded swarms. Reading is free and needs no account.',
-    "When something in Swarms is broken or confusing, or the user wants to report it, swarm_feedback files it with the team that runs Swarms and answers a link where its status shows.",
+    "To answer questions about what the swarms found or did, search first (swarms_search with keywords; set swarm to include that swarm's feed of tool calls, commands, machines and messages), then read what matched with swarm_updates, swarm_answer, swarm_get or swarm_feed, and cite the swarm and when. swarms_list shows the funded swarms. Reading is free and needs no account.",
+    'When something in Swarms is broken or confusing, or the user wants to report it, swarm_feedback files it with the team that runs Swarms and answers a link where its status shows.',
     `Tools answer once. To follow a swarm in real time, open the same read over HTTP as server-sent events: ${origin}/v1/swarms/<id>/tree, /chat, /feed, /ledger or any other GET under /v1 with Accept: text/event-stream sends a snapshot and then each change, and resumes from Last-Event-ID.`,
     'Reading needs no account. Tools that write sign in with OAuth (the user signs in with Tempo ID and picks scopes: swarms:write, swarms:money, swarms:admin); each tool names its scope, and a call past the granted scopes answers 401 or 403 so the client can sign in again. Tools that move money or cannot be undone (swarm_fund, swarm_contribute with a hash, swarm_hand_remove, swarm_archive, a nickname change) refuse with the exact confirm phrase to send: show the user what will happen, and send the phrase only after they agree.',
     `Fund only when the user asks to. swarm_contribute prepares a transfer (the gateway's address, the memo that names the swarm and its note, call data and a link to the page that sends it) and counts one by its hash. swarm_wait waits up to ${Operations.maxWait} s for the agent's next update, and swarm_watch up to ${watchMost} s, answering the feed since a cursor.`,
@@ -100,14 +100,20 @@ function refuse(site: string, caller: OAuth.Caller, refused: { id: unknown; scop
     : `${refused.tool} needs the ${refused.scope} scope: connect with OAuth (sign in with Tempo ID) first. Reading tools need no account.`
   return Response.json(
     { error: { code: Limits.JsonRpc.unauthorized, data: { scope: refused.scope, tool: refused.tool }, message }, id: refused.id, jsonrpc: '2.0' },
-    { headers: { 'www-authenticate': OAuth.challenge(site, { ...(signed ? { error: { code: 'insufficient_scope', description: message } } : {}), scope: wanted }) }, status: signed ? Limits.Http.forbidden : Limits.Http.unauthorized },
+    {
+      headers: {
+        'www-authenticate': OAuth.challenge(site, { ...(signed ? { error: { code: 'insufficient_scope', description: message } } : {}), scope: wanted }),
+      },
+      status: signed ? Limits.Http.forbidden : Limits.Http.unauthorized,
+    },
   )
 }
 
 async function body(request: Request) {
   const length = Number(request.headers.get('content-length') ?? 0)
   const bytes = length > Rpc.bodyMost ? undefined : await request.arrayBuffer()
-  if (!bytes || bytes.byteLength > Rpc.bodyMost) return Response.json(Rpc.failure(null, Rpc.codes.request, `Request body exceeds ${Rpc.bodyMost} bytes.`), { status: Limits.Mcp.tooLarge })
+  if (!bytes || bytes.byteLength > Rpc.bodyMost)
+    return Response.json(Rpc.failure(null, Rpc.codes.request, `Request body exceeds ${Rpc.bodyMost} bytes.`), { status: Limits.Mcp.tooLarge })
   const parsed = Rpc.parse(new TextDecoder().decode(bytes))
   if (!parsed) return Response.json(Rpc.failure(null, Rpc.codes.parse, 'Parse error: Invalid JSON-RPC message'), { status: Limits.Mcp.malformed })
   return parsed
@@ -121,7 +127,10 @@ export async function handle(request: Request, env: Cloudflare.Env) {
   const caller = await OAuth.caller(env, request)
   if (caller.bearer === 'invalid') {
     const description = 'The access token expired or was revoked: refresh it or sign in again.'
-    return Response.json({ error: { code: Limits.JsonRpc.unauthorized, message: description }, id: null, jsonrpc: '2.0' }, { headers: { 'www-authenticate': OAuth.challenge(site, { error: { code: 'invalid_token', description } }) }, status: Limits.Http.unauthorized })
+    return Response.json(
+      { error: { code: Limits.JsonRpc.unauthorized, message: description }, id: null, jsonrpc: '2.0' },
+      { headers: { 'www-authenticate': OAuth.challenge(site, { error: { code: 'invalid_token', description } }) }, status: Limits.Http.unauthorized },
+    )
   }
   const parsed = await body(request)
   if (parsed instanceof Response) return parsed
@@ -155,7 +164,10 @@ function dispatch(server: Server, method: string, params: Rpc.Params, extra: Ext
   if (method === 'tools/list') return { tools: [...server.tools].map(([name, tool]) => listing(name, tool)) }
   if (method === 'tools/call') return call(server, params, extra)
   if (method === 'resources/list') return resources(server)
-  if (method === 'resources/templates/list') return { resourceTemplates: server.templates.map((template) => ({ name: template.name, uriTemplate: `${scheme}{swarm}${template.suffix}`, ...template.metadata })) }
+  if (method === 'resources/templates/list')
+    return {
+      resourceTemplates: server.templates.map((template) => ({ name: template.name, uriTemplate: `${scheme}{swarm}${template.suffix}`, ...template.metadata })),
+    }
   if (method === 'resources/read') return read(server, params)
   throw new Rpc.Failure(Rpc.codes.method, 'Method not found')
 }
@@ -177,11 +189,16 @@ function issues(error: z.ZodError) {
 
 async function call(server: Server, params: Rpc.Params, extra: Extra): Promise<Result> {
   const name = params['name']
-  if (typeof name !== 'string' || name.length === 0 || name.length > Rpc.nameMost) throw new Rpc.Failure(Rpc.codes.params, `A tool name is a string of 1 to ${Rpc.nameMost} characters.`)
+  if (typeof name !== 'string' || name.length === 0 || name.length > Rpc.nameMost)
+    throw new Rpc.Failure(Rpc.codes.params, `A tool name is a string of 1 to ${Rpc.nameMost} characters.`)
   const tool = server.tools.get(name)
   if (!tool) throw new Rpc.Failure(Rpc.codes.params, `Tool ${name} not found`)
   const parsed = await z.object(tool.shape).safeParseAsync(params['arguments'] ?? {})
-  if (!parsed.success) return { content: [{ text: `MCP error ${Rpc.codes.params}: Input validation error: Invalid arguments for tool ${name}: ${issues(parsed.error)}`, type: 'text' }], isError: true }
+  if (!parsed.success)
+    return {
+      content: [{ text: `MCP error ${Rpc.codes.params}: Input validation error: Invalid arguments for tool ${name}: ${issues(parsed.error)}`, type: 'text' }],
+      isError: true,
+    }
   try {
     return await tool.run(parsed.data, extra)
   } catch (error) {
@@ -223,12 +240,25 @@ function reply<value>(result: Problem.Result<value>, shape: (value: value) => un
 
 const reading = { openWorldHint: false, readOnlyHint: true } as const
 
-const confirming = z.string().trim().max(Limits.Mcp.confirmMost).optional().describe('The exact confirmation phrase this call names when it refuses without one. Ask the user first: this moves money or cannot be undone.')
+const confirming = z
+  .string()
+  .trim()
+  .max(Limits.Mcp.confirmMost)
+  .optional()
+  .describe('The exact confirmation phrase this call names when it refuses without one. Ask the user first: this moves money or cannot be undone.')
 
 function confirmed(given: unknown, phrase: string): Result | undefined {
   const tidy = (value: string) => value.trim().replace(/\s+/g, ' ').toLowerCase()
   if (typeof given === 'string' && tidy(given) === tidy(phrase)) return undefined
-  return { ...text({ code: 'confirm_required', confirm: phrase, detail: `This moves money or cannot be undone. Ask the user, then call again with confirm: "${phrase}".`, status: Limits.Http.preconditionRequired }), isError: true }
+  return {
+    ...text({
+      code: 'confirm_required',
+      confirm: phrase,
+      detail: `This moves money or cannot be undone. Ask the user, then call again with confirm: "${phrase}".`,
+      status: Limits.Http.preconditionRequired,
+    }),
+    isError: true,
+  }
 }
 
 function dollars(amount: string | number) {
@@ -260,10 +290,26 @@ function create(env: Cloudflare.Env, read: Cloudflare.Env, origin: string, calle
     const label = labels[name] ?? scope({})
     const run = async (input: Record<string, unknown>, extra: Extra) => {
       const wanted = scope(input)
-      if (!OAuth.scoped(caller).has(wanted)) return { ...text({ code: 'insufficient_scope', detail: `${name} needs the ${wanted} scope.`, scope: wanted, status: caller.bearer === 'none' ? Limits.Http.unauthorized : Limits.Http.forbidden }), isError: true } as const
+      if (!OAuth.scoped(caller).has(wanted))
+        return {
+          ...text({
+            code: 'insufficient_scope',
+            detail: `${name} needs the ${wanted} scope.`,
+            scope: wanted,
+            status: caller.bearer === 'none' ? Limits.Http.unauthorized : Limits.Http.forbidden,
+          }),
+          isError: true,
+        } as const
       return handler(input as z.output<z.ZodObject<shape>>, extra)
     }
-    tools.set(name, { annotations: config.annotations, description: `${config.description} Scope: ${label}.`, meta: { 'swarms/scope': label }, run, scope, shape: config.inputSchema })
+    tools.set(name, {
+      annotations: config.annotations,
+      description: `${config.description} Scope: ${label}.`,
+      meta: { 'swarms/scope': label },
+      run,
+      scope,
+      shape: config.inputSchema,
+    })
   }
 
   registerTool(
@@ -282,7 +328,7 @@ function create(env: Cloudflare.Env, read: Cloudflare.Env, origin: string, calle
     {
       annotations: reading,
       description:
-        "One swarm: its goal, status and money, its latest answer, every update (time, what it cost and a short excerpt; read them in full with swarm_updates), whether its agent is working and since when, the steering notes ranked by the money behind them and their share of the balance, the transfers that funded it and the machines attached now.",
+        'One swarm: its goal, status and money, its latest answer, every update (time, what it cost and a short excerpt; read them in full with swarm_updates), whether its agent is working and since when, the steering notes ranked by the money behind them and their share of the balance, the transfers that funded it and the machines attached now.',
       inputSchema: Operations.schema.swarm.shape,
     },
     async (input) => reply(await Operations.get(read, input)),
@@ -292,8 +338,7 @@ function create(env: Cloudflare.Env, read: Cloudflare.Env, origin: string, calle
     'swarm_answer',
     {
       annotations: reading,
-      description:
-        "A swarm's latest answer: its agent's newest update in full (markdown), and whether the agent is working now.",
+      description: "A swarm's latest answer: its agent's newest update in full (markdown), and whether the agent is working now.",
       inputSchema: Operations.schema.swarm.shape,
     },
     async (input) => reply(await Operations.answer(read, input)),
@@ -323,66 +368,120 @@ function create(env: Cloudflare.Env, read: Cloudflare.Env, origin: string, calle
 
   registerTool(
     'problems_list',
-    { annotations: reading, description: 'The curated idea bank on the New page: each problem with its id, short label, hint, title and full brief, whether it is open, and the swarm working on it if one is. Pass an open problem id as problem to swarm_create.', inputSchema: {} },
+    {
+      annotations: reading,
+      description:
+        'The curated idea bank on the New page: each problem with its id, short label, hint, title and full brief, whether it is open, and the swarm working on it if one is. Pass an open problem id as problem to swarm_create.',
+      inputSchema: {},
+    },
     async () => reply(await Operations.problems(read)),
   )
 
   registerTool(
     'swarm_machines',
-    { annotations: reading, description: "Every machine a swarm used over its whole life, as its Machines tab shows them: E2B and Modal sandboxes from compute_create (with their image, CPU, memory, GPU, lease and timeout, and their sandbox ids), Browserbase browsers, and contributors' lent nanocode hands (label, price, what their owners were paid, requests), each with whether it is connected, when it started and stopped, and how many commands ran on it (runs.count, runs.failed). List the commands with swarm_machine_commands.", inputSchema: Operations.schema.swarm.shape },
+    {
+      annotations: reading,
+      description:
+        "Every machine a swarm used over its whole life, as its Machines tab shows them: E2B and Modal sandboxes from compute_create (with their image, CPU, memory, GPU, lease and timeout, and their sandbox ids), Browserbase browsers, and contributors' lent nanocode hands (label, price, what their owners were paid, requests), each with whether it is connected, when it started and stopped, and how many commands ran on it (runs.count, runs.failed). List the commands with swarm_machine_commands.",
+      inputSchema: Operations.schema.swarm.shape,
+    },
     async (input) => reply(await Operations.machines(read, input)),
   )
 
   registerTool(
     'swarm_machine_commands',
-    { annotations: reading, description: "Every command that ran on one machine over the swarm's whole life, a page at a time (newest first by default, or oldest first), each with its seq, time (ms), who ran it (null for the swarm's agent, else the subagent's name), the command, its exit code, whether it failed, how long it took (ms, when known) and, for compute_spawn, the job's log path. Outputs are not included: read one with swarm_machine_command. Page on with cursor set to the previous page's next.", inputSchema: Machines.schema.commands.shape },
+    {
+      annotations: reading,
+      description:
+        "Every command that ran on one machine over the swarm's whole life, a page at a time (newest first by default, or oldest first), each with its seq, time (ms), who ran it (null for the swarm's agent, else the subagent's name), the command, its exit code, whether it failed, how long it took (ms, when known) and, for compute_spawn, the job's log path. Outputs are not included: read one with swarm_machine_command. Page on with cursor set to the previous page's next.",
+      inputSchema: Machines.schema.commands.shape,
+    },
     async (input) => reply(await Machines.commands(read, input)),
   )
 
   registerTool(
     'swarm_machine_command',
-    { annotations: reading, description: "One command of a machine with its whole output: the gateway's copy of the tool result when the agent's session still has it (source gateway), else the swarm's feed copy, which keeps the first 2,000 characters (source feed, truncated true when cut). Also its input as the agent sent it.", inputSchema: Machines.schema.command.shape },
+    {
+      annotations: reading,
+      description:
+        "One command of a machine with its whole output: the gateway's copy of the tool result when the agent's session still has it (source gateway), else the swarm's feed copy, which keeps the first 2,000 characters (source feed, truncated true when cut). Also its input as the agent sent it.",
+      inputSchema: Machines.schema.command.shape,
+    },
     async (input) => reply(await Machines.command(read, input)),
   )
 
   registerTool(
     'swarm_machine_logs',
-    { annotations: reading, description: "A sandbox's own log from the gateway (the provider's system, stdout and stderr lines, such as the image build, an out-of-memory kill or why it ended), kept by Swarms once fetched; the gateway keeps it up to 7 days after the sandbox ended. Lines oldest first, the newest page by default; page back with before set to the previous answer's next. complete says Swarms fetched all of it and will not ask the gateway again.", inputSchema: Machines.schema.logs.shape },
+    {
+      annotations: reading,
+      description:
+        "A sandbox's own log from the gateway (the provider's system, stdout and stderr lines, such as the image build, an out-of-memory kill or why it ended), kept by Swarms once fetched; the gateway keeps it up to 7 days after the sandbox ended. Lines oldest first, the newest page by default; page back with before set to the previous answer's next. complete says Swarms fetched all of it and will not ask the gateway again.",
+      inputSchema: Machines.schema.logs.shape,
+    },
     async (input) => reply(await Machines.logs(read, input)),
   )
 
   registerTool(
     'swarm_machine_job',
-    { annotations: reading, description: "The log of a job started with compute_spawn (the command's seq from swarm_machine_commands), read from the sandbox while it runs and kept by Swarms, with its exit code once it finished. After the sandbox ends, the part already fetched stays.", inputSchema: Machines.schema.job.shape },
+    {
+      annotations: reading,
+      description:
+        "The log of a job started with compute_spawn (the command's seq from swarm_machine_commands), read from the sandbox while it runs and kept by Swarms, with its exit code once it finished. After the sandbox ends, the part already fetched stays.",
+      inputSchema: Machines.schema.job.shape,
+    },
     async (input) => reply(await Machines.job(read, input)),
   )
 
   registerTool(
     'swarm_machines_export',
-    { annotations: reading, description: "Where to download everything about a swarm's machines, or one machine, as one NDJSON file: each machine, every command with its whole output, each sandbox's gateway log and each spawned job's log. Answers the URL and a curl command; the file can be large.", inputSchema: Machines.schema.export.shape },
+    {
+      annotations: reading,
+      description:
+        "Where to download everything about a swarm's machines, or one machine, as one NDJSON file: each machine, every command with its whole output, each sandbox's gateway log and each spawned job's log. Answers the URL and a curl command; the file can be large.",
+      inputSchema: Machines.schema.export.shape,
+    },
     async (input) => {
       const parsed = Machines.schema.export.safeParse(input)
       if (!parsed.success) return reply(Problem.invalid(parsed.error))
       const url = `${origin}/v1/swarms/${encodeURIComponent(parsed.data.swarm)}/machines${parsed.data.machine ? `/${encodeURIComponent(parsed.data.machine)}` : ''}/export`
-      return text({ curl: `curl -fsSL '${url}' -o swarm-${parsed.data.swarm}-machines.ndjson`, format: 'NDJSON: one JSON object a line, with type export, machine, command, logs, log, job and end', url })
+      return text({
+        curl: `curl -fsSL '${url}' -o swarm-${parsed.data.swarm}-machines.ndjson`,
+        format: 'NDJSON: one JSON object a line, with type export, machine, command, logs, log, job and end',
+        url,
+      })
     },
   )
 
   registerTool(
     'swarm_backers',
-    { annotations: reading, description: "A swarm's Ideas tab: its ideas (notes) ranked by the money behind them, with backers and share, and every backer with what they sent and whether they lent a machine, most first.", inputSchema: Operations.schema.swarm.shape },
+    {
+      annotations: reading,
+      description:
+        "A swarm's Ideas tab: its ideas (notes) ranked by the money behind them, with backers and share, and every backer with what they sent and whether they lent a machine, most first.",
+      inputSchema: Operations.schema.swarm.shape,
+    },
     async (input) => reply(await Operations.backers(read, input)),
   )
 
   registerTool(
     'swarm_branches',
-    { annotations: reading, description: "A swarm's branches, which its page's transcript filters by: its agent's subagents, each with its role, task, state, budget (the most it and the subagents under it may spend together), what it spent, and what backers put behind it. Backers fund a branch, or move their money between branches, on the swarm's page or with POST /v1/swarms/<id>/branches/<branch>/fund and /move.", inputSchema: Operations.schema.branches.shape },
+    {
+      annotations: reading,
+      description:
+        "A swarm's branches, which its page's transcript filters by: its agent's subagents, each with its role, task, state, budget (the most it and the subagents under it may spend together), what it spent, and what backers put behind it. Backers fund a branch, or move their money between branches, on the swarm's page or with POST /v1/swarms/<id>/branches/<branch>/fund and /move.",
+      inputSchema: Operations.schema.branches.shape,
+    },
     async (input) => reply(await Operations.branches(read, input)),
   )
 
   registerTool(
     'swarm_progress',
-    { annotations: reading, description: "A swarm's progress for a goal that comes down to one number, from its autoresearch artifact: the metric, its direction and goal, main's history (every change to main, each merge naming the branch it took, with the metric after it), and every branch with what it explored, its state, what it found and whether main merged it. progress is null for a swarm that keeps no such record.", inputSchema: Operations.schema.swarm.shape },
+    {
+      annotations: reading,
+      description:
+        "A swarm's progress for a goal that comes down to one number, from its autoresearch artifact: the metric, its direction and goal, main's history (every change to main, each merge naming the branch it took, with the metric after it), and every branch with what it explored, its state, what it found and whether main merged it. progress is null for a swarm that keeps no such record.",
+      inputSchema: Operations.schema.swarm.shape,
+    },
     async (input) => reply(await Operations.progress(read, input)),
   )
 
@@ -441,7 +540,10 @@ function create(env: Cloudflare.Env, read: Cloudflare.Env, origin: string, calle
       if (input.hash) {
         const refused = confirmed(input.confirm, `back ${input.swarm} ${input.hash.slice(0, Limits.Mcp.hashShown)}`)
         if (refused) return refused
-        return reply(await Operations.contribute(env, { hash: input.hash, node: input.node, note: input.note, swarm: input.swarm }), (value) => value.contributed)
+        return reply(
+          await Operations.contribute(env, { hash: input.hash, node: input.node, note: input.note, swarm: input.swarm }),
+          (value) => value.contributed,
+        )
       }
       return reply(await Operations.transfer(env, input, origin), (value) => ({
         ...value,
@@ -450,23 +552,38 @@ function create(env: Cloudflare.Env, read: Cloudflare.Env, origin: string, calle
     },
   )
 
-  const tree = 'A tree swarm is one tree of tasks (nodes: programs, approaches, lemmas, ideas). Riders put dollars on a node, a subtree or the root (the whole swarm) and propose nodes; the swarm\'s own workers run each funded node as a budgeted run, and money flows down from a node to the runnable nodes under it. Lean decides what is proven: a node is proven only when a public verifier built its proof against its frozen statement, and its Check links that run.'
+  const tree =
+    "A tree swarm is one tree of tasks (nodes: programs, approaches, lemmas, ideas). Riders put dollars on a node, a subtree or the root (the whole swarm) and propose nodes; the swarm's own workers run each funded node as a budgeted run, and money flows down from a node to the runnable nodes under it. Lean decides what is proven: a node is proven only when a public verifier built its proof against its frozen statement, and its Check links that run."
 
   registerTool(
     'swarm_tree',
-    { annotations: reading, description: `${tree} Returns the headline (proven, frontier, in flight, dead ends, spent, cost per proof) and the nodes from root down to depth, each with its status, money (pledged, inherited, granted, spent, left, committed, subtree), riders, run in flight and checked proof.`, inputSchema: Operations.schema.tree.shape },
+    {
+      annotations: reading,
+      description: `${tree} Returns the headline (proven, frontier, in flight, dead ends, spent, cost per proof) and the nodes from root down to depth, each with its status, money (pledged, inherited, granted, spent, left, committed, subtree), riders, run in flight and checked proof.`,
+      inputSchema: Operations.schema.tree.shape,
+    },
     async (input) => reply(await Operations.tree(read, input)),
   )
 
   registerTool(
     'swarm_node',
-    { annotations: reading, description: 'One node of a tree swarm in full: its words and Lean statement, status and why, its checked record, every rider, its runs with what each spent and returned, riders\' steers and the suggestions under it.', inputSchema: Operations.schema.node.shape },
+    {
+      annotations: reading,
+      description:
+        "One node of a tree swarm in full: its words and Lean statement, status and why, its checked record, every rider, its runs with what each spent and returned, riders' steers and the suggestions under it.",
+      inputSchema: Operations.schema.node.shape,
+    },
     async (input) => reply(await Operations.node(read, input)),
   )
 
   registerTool(
     'swarm_proofs',
-    { annotations: reading, description: 'Every Lean-checked proof of a tree swarm, newest first, each with its node and its Check: repository, commit, theorem, statement hash, axioms, toolchain and Mathlib pins, checker, command, exit code, duration, content hash and the public verifier run.', inputSchema: Operations.schema.swarm.shape },
+    {
+      annotations: reading,
+      description:
+        'Every Lean-checked proof of a tree swarm, newest first, each with its node and its Check: repository, commit, theorem, statement hash, axioms, toolchain and Mathlib pins, checker, command, exit code, duration, content hash and the public verifier run.',
+      inputSchema: Operations.schema.swarm.shape,
+    },
     async (input) => reply(await Operations.proofs(read, input)),
   )
 
@@ -484,7 +601,8 @@ function create(env: Cloudflare.Env, read: Cloudflare.Env, origin: string, calle
     'swarm_suggest',
     {
       annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: true, readOnlyHint: false },
-      description: 'Suggest an idea under a node of a tree swarm without money (signed in; 5 a day). Triage may adopt it as a node credited to you, and anyone may ride it. Call it only when the user asks.',
+      description:
+        'Suggest an idea under a node of a tree swarm without money (signed in; 5 a day). Triage may adopt it as a node credited to you, and anyone may ride it. Call it only when the user asks.',
       inputSchema: Operations.schema.suggest.shape,
     },
     async (input) => reply(await Operations.suggest(env, input, address)),
@@ -494,7 +612,8 @@ function create(env: Cloudflare.Env, read: Cloudflare.Env, origin: string, calle
     'swarm_steer',
     {
       annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: true, readOnlyHint: false },
-      description: 'Steer a node of a tree swarm with a note (signed in): amount moves that much of your free money in the swarm onto the node first; the note reaches its run in flight at once, with the money behind it, or the next run. Only a rider with money on the node steers it. Call it only when the user asks.',
+      description:
+        'Steer a node of a tree swarm with a note (signed in): amount moves that much of your free money in the swarm onto the node first; the note reaches its run in flight at once, with the money behind it, or the next run. Only a rider with money on the node steers it. Call it only when the user asks.',
       inputSchema: Operations.schema.nodeSteer.shape,
     },
     async (input) => reply(await Operations.nodeSteer(env, input, address)),
@@ -504,7 +623,8 @@ function create(env: Cloudflare.Env, read: Cloudflare.Env, origin: string, calle
     'swarm_move',
     {
       annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: true, readOnlyHint: false },
-      description: 'Move your own uncommitted money in a tree swarm from one node (or "" for your free money) to another node or back to "" (signed in). Money committed to a run in flight stays with it until the run settles. Call it only when the user asks.',
+      description:
+        'Move your own uncommitted money in a tree swarm from one node (or "" for your free money) to another node or back to "" (signed in). Money committed to a run in flight stays with it until the run settles. Call it only when the user asks.',
       inputSchema: Operations.schema.nodeMove.shape,
     },
     async (input) => reply(await Operations.nodeMove(env, input, address)),
@@ -514,7 +634,8 @@ function create(env: Cloudflare.Env, read: Cloudflare.Env, origin: string, calle
     'swarm_edit',
     {
       annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false, readOnlyHint: false },
-      description: "Change a swarm's title, nickname or picture (an emoji on a color, or null for its pattern), signed in as one of its admins or the operator; any of them in one call, all or none applied. Call it only when the user asks.",
+      description:
+        "Change a swarm's title, nickname or picture (an emoji on a color, or null for its pattern), signed in as one of its admins or the operator; any of them in one call, all or none applied. Call it only when the user asks.",
       inputSchema: { ...Operations.edits.shape, confirm: confirming },
     },
     async (input) => {
@@ -527,10 +648,12 @@ function create(env: Cloudflare.Env, read: Cloudflare.Env, origin: string, calle
     'swarm_nickname',
     {
       annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false, readOnlyHint: false },
-      description: "Set a swarm's nickname (signed in as one of its admins or the operator), which makes its page /<nickname>; the old nickname keeps sending visitors to the new page until another swarm takes it, and null drops it. Call it only when the user asks.",
+      description:
+        "Set a swarm's nickname (signed in as one of its admins or the operator), which makes its page /<nickname>; the old nickname keeps sending visitors to the new page until another swarm takes it, and null drops it. Call it only when the user asks.",
       inputSchema: { ...Operations.schema.nickname.shape, confirm: confirming },
     },
-    async (input) => confirmed(input.confirm, `rename ${input.swarm} to ${input.nickname ?? 'none'}`) ?? reply(await Operations.nickname(env, input, address, operated)),
+    async (input) =>
+      confirmed(input.confirm, `rename ${input.swarm} to ${input.nickname ?? 'none'}`) ?? reply(await Operations.nickname(env, input, address, operated)),
   )
 
   registerTool(
@@ -580,7 +703,8 @@ function create(env: Cloudflare.Env, read: Cloudflare.Env, origin: string, calle
     'swarm_agent_release',
     {
       annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: false, readOnlyHint: false },
-      description: "Hand a Board item you hold back with an honest reason, so another worker can take it; it is not offered to you again for an hour. Then take another.",
+      description:
+        'Hand a Board item you hold back with an honest reason, so another worker can take it; it is not offered to you again for an hour. Then take another.',
       inputSchema: Operations.schema.agentRelease.shape,
     },
     async (input) => reply(await Operations.agentRelease(env, input, address)),
@@ -590,7 +714,8 @@ function create(env: Cloudflare.Env, read: Cloudflare.Env, origin: string, calle
     'swarm_agent_propose',
     {
       annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: false, readOnlyHint: false },
-      description: 'Add up to three new Board items the goal needs, one line each, posted in the Board thread under your name; titles the Board already holds are skipped.',
+      description:
+        'Add up to three new Board items the goal needs, one line each, posted in the Board thread under your name; titles the Board already holds are skipped.',
       inputSchema: Operations.schema.agentPropose.shape,
     },
     async (input) => reply(await Operations.agentPropose(env, input, address)),
@@ -641,13 +766,28 @@ function create(env: Cloudflare.Env, read: Cloudflare.Env, origin: string, calle
 
   registerTool(
     'swarm_status',
-    { annotations: reading, description: "A swarm at a glance, as swarms status prints it: its title, goal, status, money (balance, spent, remaining), whether its agent is working and why it waits, its latest update in full, how many updates it posted and its page.", inputSchema: Operations.schema.swarm.shape },
+    {
+      annotations: reading,
+      description:
+        'A swarm at a glance, as swarms status prints it: its title, goal, status, money (balance, spent, remaining), whether its agent is working and why it waits, its latest update in full, how many updates it posted and its page.',
+      inputSchema: Operations.schema.swarm.shape,
+    },
     async (input) => reply(brief(await Operations.get(read, input), origin)),
   )
 
   registerTool(
     'swarm_logs',
-    { annotations: reading, description: "A swarm's newest feed entries, as swarms logs prints them: the last limit entries of its transcript (messages, tool calls, commands, machines, money, status and errors), oldest of them first, with next to follow on with swarm_watch or swarm_feed. kind and who filter as in swarm_feed.", inputSchema: { kind: Operations.schema.feed.shape.kind, limit: z.coerce.number().int().min(1).max(Limits.Mcp.feedMost).default(Limits.Mcp.feedDefault).describe('How many of the newest entries.'), swarm: Operations.schema.swarm.shape.swarm, who: Operations.schema.feed.shape.who } },
+    {
+      annotations: reading,
+      description:
+        "A swarm's newest feed entries, as swarms logs prints them: the last limit entries of its transcript (messages, tool calls, commands, machines, money, status and errors), oldest of them first, with next to follow on with swarm_watch or swarm_feed. kind and who filter as in swarm_feed.",
+      inputSchema: {
+        kind: Operations.schema.feed.shape.kind,
+        limit: z.coerce.number().int().min(1).max(Limits.Mcp.feedMost).default(Limits.Mcp.feedDefault).describe('How many of the newest entries.'),
+        swarm: Operations.schema.swarm.shape.swarm,
+        who: Operations.schema.feed.shape.who,
+      },
+    },
     async (input) => reply(await Operations.feed(read, { ...input, before: Number.MAX_SAFE_INTEGER })),
   )
 
@@ -657,7 +797,14 @@ function create(env: Cloudflare.Env, read: Cloudflare.Env, origin: string, calle
       annotations: reading,
       description: `Watch a swarm until something happens or a deadline passes, as swarms watch does, in one bounded call: it waits up to timeout seconds (at most ${watchMost}) for the agent's next update, returning sooner when the swarm is idle (funding or paused). It answers why it returned (updated, idle or timeout), every feed entry after after (at most 100), next to pass as after to keep watching, and the swarm's status. Call it again with next to keep watching; it never waits past its deadline.`,
       inputSchema: {
-        after: z.coerce.number().int().min(0).optional().describe("Return the feed entries after this seq: the previous watch's next. Defaults to the newest entry, so only what happens from now is returned."),
+        after: z.coerce
+          .number()
+          .int()
+          .min(0)
+          .optional()
+          .describe(
+            "Return the feed entries after this seq: the previous watch's next. Defaults to the newest entry, so only what happens from now is returned.",
+          ),
         swarm: Operations.schema.swarm.shape.swarm,
         timeout: z.coerce.number().int().min(0).max(watchMost).default(Limits.Mcp.watchDefault).describe(`Seconds to wait at most, up to ${watchMost}.`),
       },
@@ -669,14 +816,21 @@ function create(env: Cloudflare.Env, read: Cloudflare.Env, origin: string, calle
       const after = typeof start === 'number' ? start : start.value.last
       let reason: 'idle' | 'timeout' | 'updated' = 'timeout'
       for (let left = deadline - Date.now(); left > 0 && !extra.signal.aborted; left = deadline - Date.now()) {
-        const waited = await Operations.wait(read, { swarm: input.swarm, timeout: Math.min(Operations.maxWait, Math.max(1, Math.floor(left / 1000))) }, extra.signal)
+        const waited = await Operations.wait(
+          read,
+          { swarm: input.swarm, timeout: Math.min(Operations.maxWait, Math.max(1, Math.floor(left / 1000))) },
+          extra.signal,
+        )
         if (!waited.ok) return reply(waited)
         if (waited.value.reason !== 'timeout') {
           reason = waited.value.reason
           break
         }
       }
-      const [page, status] = await Promise.all([Operations.feed(read, { after, limit: Limits.Mcp.watchPage, swarm: input.swarm }), Operations.get(read, { swarm: input.swarm })])
+      const [page, status] = await Promise.all([
+        Operations.feed(read, { after, limit: Limits.Mcp.watchPage, swarm: input.swarm }),
+        Operations.get(read, { swarm: input.swarm }),
+      ])
       if (!page.ok) return reply(page)
       const shown = brief(status, origin)
       return reply(shown, (value) => ({ entries: page.value.entries, next: page.value.next, reason, status: value }))
@@ -685,7 +839,12 @@ function create(env: Cloudflare.Env, read: Cloudflare.Env, origin: string, calle
 
   registerTool(
     'swarm_hands',
-    { annotations: reading, description: "The machines contributors lent a swarm as hands, as swarms hands ls prints them: each hand's name, label, who lent it, whether a machine is attached now, its prices and what it was paid. Issue one with swarm_hand and remove one with swarm_hand_remove.", inputSchema: Operations.schema.swarm.shape },
+    {
+      annotations: reading,
+      description:
+        "The machines contributors lent a swarm as hands, as swarms hands ls prints them: each hand's name, label, who lent it, whether a machine is attached now, its prices and what it was paid. Issue one with swarm_hand and remove one with swarm_hand_remove.",
+      inputSchema: Operations.schema.swarm.shape,
+    },
     async (input) => reply(await Operations.hands(read, input)),
   )
 
@@ -693,17 +852,20 @@ function create(env: Cloudflare.Env, read: Cloudflare.Env, origin: string, calle
     'swarm_fund',
     {
       annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: true, readOnlyHint: false },
-      description: "Put dollars of your backing in a swarm (not yet behind a note) behind one of its branches, the subagents its agent started (swarm_branches lists them), optionally steering the branch with a message, as swarms fund does. It moves money, so it refuses without confirm: it answers the exact phrase, such as fund <swarm>/<branch> $5, to send back once the user agrees. key makes a retry move the money once.",
+      description:
+        'Put dollars of your backing in a swarm (not yet behind a note) behind one of its branches, the subagents its agent started (swarm_branches lists them), optionally steering the branch with a message, as swarms fund does. It moves money, so it refuses without confirm: it answers the exact phrase, such as fund <swarm>/<branch> $5, to send back once the user agrees. key makes a retry move the money once.',
       inputSchema: { ...Operations.schema.fund.shape, confirm: confirming },
     },
-    async (input) => confirmed(input.confirm, `fund ${input.swarm}/${input.branch} ${dollars(input.amount)}`) ?? reply(await Operations.fund(env, input, address)),
+    async (input) =>
+      confirmed(input.confirm, `fund ${input.swarm}/${input.branch} ${dollars(input.amount)}`) ?? reply(await Operations.fund(env, input, address)),
   )
 
   registerTool(
     'swarm_archive',
     {
       annotations: { destructiveHint: true, idempotentHint: true, openWorldHint: false, readOnlyHint: false },
-      description: "Archive a swarm (its admins or the operator), as swarms archive does: its running work stops, open branches settle, it takes no rides and its pages stay read-only; money left stays in its gateway credit. It cannot be undone, so it refuses without confirm: it answers the exact phrase, archive <swarm>, to send back once the user agrees.",
+      description:
+        'Archive a swarm (its admins or the operator), as swarms archive does: its running work stops, open branches settle, it takes no rides and its pages stay read-only; money left stays in its gateway credit. It cannot be undone, so it refuses without confirm: it answers the exact phrase, archive <swarm>, to send back once the user agrees.',
       inputSchema: { ...Operations.schema.swarm.shape, confirm: confirming },
     },
     async (input) => confirmed(input.confirm, `archive ${input.swarm}`) ?? reply(await Operations.archive(env, input, address, operated)),
@@ -713,7 +875,8 @@ function create(env: Cloudflare.Env, read: Cloudflare.Env, origin: string, calle
     'swarm_byok',
     {
       annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: true, readOnlyHint: false },
-      description: "Your own AI, as swarms byok does: status lists your API keys (by hint) and subscriptions (claude, codex, antigravity; one the gateway does not take yet is absent, coming soon); set adds an Anthropic or OpenAI API key (checked with the provider, kept encrypted by the gateway, never shown again); remove drops one; connect starts a subscription sign-in and answers the page to open; for codex (ChatGPT plan) it also answers a code, open the page with ?user_code=<code>, and status shows authenticated once the user approves, with no finish; finish completes claude with the code its page showed and antigravity (Gemini) with the whole address Google lands on or its code; signout forgets it; use runs a swarm's agent on your own AI from now on, and stop hands it back to the swarm's money. A swarm on Claude runs on the Claude plan or an Anthropic key, one on Codex on the ChatGPT plan or an OpenAI key, and one on Antigravity only on its creator's Antigravity plan. Never echo the key back.",
+      description:
+        "Your own AI, as swarms byok does: status lists your API keys (by hint) and subscriptions (claude, codex, antigravity; one the gateway does not take yet is absent, coming soon); set adds an Anthropic or OpenAI API key (checked with the provider, kept encrypted by the gateway, never shown again); remove drops one; connect starts a subscription sign-in and answers the page to open; for codex (ChatGPT plan) it also answers a code, open the page with ?user_code=<code>, and status shows authenticated once the user approves, with no finish; finish completes claude with the code its page showed and antigravity (Gemini) with the whole address Google lands on or its code; signout forgets it; use runs a swarm's agent on your own AI from now on, and stop hands it back to the swarm's money. A swarm on Claude runs on the Claude plan or an Anthropic key, one on Codex on the ChatGPT plan or an OpenAI key, and one on Antigravity only on its creator's Antigravity plan. Never echo the key back.",
       inputSchema: {
         action: z.enum(['status', 'set', 'remove', 'connect', 'finish', 'signout', 'use', 'stop']).describe('What to do.'),
         code: Operations.schema.ownCode.shape.code.optional().describe('finish: the code the sign-in page showed.'),
@@ -729,7 +892,8 @@ function create(env: Cloudflare.Env, read: Cloudflare.Env, origin: string, calle
       if (input.action === 'connect') return reply(await Operations.ownSignIn(env, { plan: input.plan }, address))
       if (input.action === 'finish') return reply(await Operations.ownSignedIn(env, { code: input.code, plan: input.plan }, address))
       if (input.action === 'signout') return reply(await Operations.ownSignOut(env, { plan: input.plan }, address))
-      if (input.action === 'use' || input.action === 'stop') return reply(await Operations.hostAi(env, { on: input.action === 'use', swarm: input.swarm }, address))
+      if (input.action === 'use' || input.action === 'stop')
+        return reply(await Operations.hostAi(env, { on: input.action === 'use', swarm: input.swarm }, address))
       return reply(await Operations.ownAi(env, address))
     },
   )
@@ -746,15 +910,38 @@ function create(env: Cloudflare.Env, read: Cloudflare.Env, origin: string, calle
 
   const templates: Template[] = [
     {
-      list: async () => (await listed()).map((swarm) => ({ description: swarm.goal.slice(0, Limits.Mcp.goalChars), mimeType: 'application/json', name: `${swarm.title} status`, uri: `${scheme}${swarm.id}/status` })),
-      metadata: { description: "A swarm's status as swarm_status answers it: status, money, whether its agent is working, its latest update and its page.", mimeType: 'application/json', title: 'Swarm status' },
+      list: async () =>
+        (await listed()).map((swarm) => ({
+          description: swarm.goal.slice(0, Limits.Mcp.goalChars),
+          mimeType: 'application/json',
+          name: `${swarm.title} status`,
+          uri: `${scheme}${swarm.id}/status`,
+        })),
+      metadata: {
+        description: "A swarm's status as swarm_status answers it: status, money, whether its agent is working, its latest update and its page.",
+        mimeType: 'application/json',
+        title: 'Swarm status',
+      },
       name: 'swarm-status',
       read: async (uri, swarm) => contents(uri, brief(await Operations.get(read, { swarm }), origin)),
       suffix: '/status',
     },
     {
-      list: async () => (await listed()).filter((swarm) => swarm.form === 'tree').map((swarm) => ({ description: swarm.goal.slice(0, Limits.Mcp.goalChars), mimeType: 'application/json', name: `${swarm.title} tree`, uri: `${scheme}${swarm.id}/tree` })),
-      metadata: { description: "A tree swarm's tree as swarm_tree answers it: the headline and its nodes three levels down, each with its status, money and checked proof.", mimeType: 'application/json', title: 'Swarm tree' },
+      list: async () =>
+        (await listed())
+          .filter((swarm) => swarm.form === 'tree')
+          .map((swarm) => ({
+            description: swarm.goal.slice(0, Limits.Mcp.goalChars),
+            mimeType: 'application/json',
+            name: `${swarm.title} tree`,
+            uri: `${scheme}${swarm.id}/tree`,
+          })),
+      metadata: {
+        description:
+          "A tree swarm's tree as swarm_tree answers it: the headline and its nodes three levels down, each with its status, money and checked proof.",
+        mimeType: 'application/json',
+        title: 'Swarm tree',
+      },
       name: 'swarm-tree',
       read: async (uri, swarm) => contents(uri, await Operations.tree(read, { swarm })),
       suffix: '/tree',

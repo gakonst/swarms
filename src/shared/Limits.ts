@@ -428,7 +428,16 @@ export const Storage = {
 
 export const Repo = {
   slugChars: 48,
+  idChars: 12,
+  nameChars: 63,
   historyMost: 50,
+  logDefault: 50,
+  logMost: 200,
+  diffFilesMost: 64,
+  diffBytesMost: 131_072,
+  diffLinesMost: 400,
+  readBytesMost: 2 * 1024 * 1024,
+  rawProbeBytes: 8_192,
   snapshotMs: 60_000,
   snapshotFiles: 2_000,
   snapshotText: 64_000,
@@ -825,7 +834,7 @@ export const Turns = {
   failsToStick: 2,
   retry: { backoffMs: 15_000, maxAttempts: 8 },
   tasksPerTurn: 1024,
-  repoCost: 1_100_000n,
+  repoCost: 0n,
   reweighDivisor: 4n,
   reweighLeast: 100_000n,
   stallDivisor: 3,
@@ -1391,6 +1400,7 @@ export const WebChannel = {
 } as const
 
 export const WebCode = {
+  branchesMost: 40,
   commitsMost: 20,
   rowsShown: 30,
 } as const

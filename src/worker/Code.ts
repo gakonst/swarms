@@ -1,55 +1,114 @@
 import type { Snapshot } from '../shared/Api.ts'
-import * as Gateway from './Gateway.ts'
+import * as Limits from '../shared/Limits.ts'
+import * as Nanoversion from './Nanoversion.ts'
+import * as Problem from './Problem.ts'
 import * as Storage from './Storage.ts'
 import * as Store from './Store.ts'
 import * as Timing from './Timing.ts'
-import * as Limits from '../shared/Limits.ts'
 
-const sha = /^[0-9a-f]{40}$/
+const reads = ['branches', 'diff', 'files', 'log', 'read'] as const
 
-const reads = ['diff', 'files', 'log', 'read'] as const
+const sha = /^[0-9a-f]{40}([0-9a-f]{24})?$/
+
+const fresh = 'public, max-age=5'
+
+const kept = 'public, max-age=31536000, immutable'
 
 export type Read = (typeof reads)[number]
 
-export function readable(value: string): value is Read {
-  return (reads as readonly string[]).includes(value)
+export function readable(name: string): name is Read {
+  return (reads as readonly string[]).includes(name)
 }
 
-export function lasting(read: Read, query: URLSearchParams) {
-  if (read === 'log') return false
-  const ref = query.get('ref') ?? ''
-  const base = query.get('base')
-  return sha.test(ref) && (base === null || sha.test(base))
+function lasting(read: Read, query: URLSearchParams) {
+  if (read === 'log' || read === 'branches') return false
+  const ref = query.get('ref')
+  return !!ref && sha.test(ref)
 }
 
-export async function proxy(env: Cloudflare.Env, context: Pick<ExecutionContext, 'waitUntil'>, request: Request, swarm: string, read: Read) {
-  const url = new URL(request.url)
-  const query = new URLSearchParams([...url.searchParams].filter(([name]) => name !== 'at' && name !== 'v').sort(([a], [b]) => a.localeCompare(b)))
-  const forever = lasting(read, query)
-  const key = new Request(`${url.origin}/api/swarms/${encodeURIComponent(swarm)}/git/${read}?${query}`)
-  const cache = caches.default
-  const hit = await cache.match(key).catch(() => undefined)
-  if (hit) return hit
-
-  const [repo, owner] = await Promise.all([Store.repo(env, swarm), Gateway.wallet(env)])
-  if (!repo || !owner) return Response.json({ code: 'not_found', detail: 'This swarm has no repository yet.', status: Limits.Http.missing }, { status: Limits.Http.missing })
-  const [upstream, body] = await Timing.span(
-    'gw.p.git',
-    Gateway.call(env, `/p/${owner}/${Gateway.app(swarm)}/git/${encodeURIComponent(repo)}/${read}?${query}${forever ? '' : `&at=${Math.floor(Date.now() / Limits.WorkerCode.bucketMs)}`}`, { headers: { accept: 'application/json', ...(request.headers.get('cf-connecting-ip') ? { 'cf-connecting-ip': request.headers.get('cf-connecting-ip') ?? '' } : {}) } }).then(async (response) => [response, await response.arrayBuffer()] as const),
-  )
-  if (upstream.status === Storage.status) {
-    const text = new TextDecoder().decode(body)
-    const snapshot = Storage.unpaid(upstream.status, text) ? ((await Timing.object(env.SWARMS.get(env.SWARMS.idFromName(swarm))).code()) as Snapshot | null) : null
-    const degraded = Storage.degraded(read, query, snapshot, upstream.status, text)
-    if (degraded) return Response.json(degraded.body, { headers: { 'cache-control': 'no-store', [Storage.header]: degraded.snapshot ? 'treasury; snapshot' : 'treasury' } })
-  }
-  const response = new Response(body, {
-    headers: {
-      'cache-control': upstream.ok ? (forever ? 'public, max-age=31536000, immutable' : 'public, max-age=5') : 'no-store',
-      'content-type': upstream.headers.get('content-type') ?? 'application/json',
-    },
-    status: upstream.status,
+function json(body: unknown, cache: string, extra: Record<string, string> = {}) {
+  return new Response(JSON.stringify(body), {
+    headers: { 'cache-control': cache, 'content-type': 'application/json; charset=utf-8', ...extra },
+    status: Limits.Http.ok,
   })
-  if (upstream.ok) context.waitUntil(cache.put(key, response.clone()).catch(() => undefined))
+}
+
+async function fallback(env: Cloudflare.Env, swarm: string, read: Read, query: URLSearchParams) {
+  if (read === 'branches') return undefined
+  const snapshot = (await Timing.object(env.SWARMS.get(env.SWARMS.idFromName(swarm))).code()) as Snapshot | null
+  if (!snapshot) return undefined
+  const served = Storage.degraded(read, query, snapshot, Limits.Storage.unpaid, JSON.stringify({ detail: 'treasury cannot cover Code Storage' }))
+  if (!served?.snapshot) return undefined
+  return json(served.body, fresh, { 'x-swarms-backend': 'snapshot' })
+}
+
+export async function proxy(env: Cloudflare.Env, ctx: Pick<ExecutionContext, 'waitUntil'>, request: Request, swarm: string, read: Read) {
+  const url = new URL(request.url)
+  const immutable = lasting(read, url.searchParams)
+  const edge = caches.default
+  const key = new Request(url.href, { method: 'GET' })
+  if (immutable) {
+    const cached = await Timing.span('cache', edge.match(key))
+    if (cached) return cached
+  }
+  const repo = await Store.repo(env, swarm)
+  if (!repo) return Problem.json({ code: 'not_found', detail: 'No repository for this swarm yet.', status: Limits.Http.missing })
+
+  const ref = url.searchParams.get('ref') || 'main'
+  const cache = immutable ? kept : fresh
+  const extra = { 'x-swarms-backend': 'nanoversion' }
+
+  if (read === 'branches') {
+    const listed = await Nanoversion.refs(env, repo)
+    if (!listed) return Problem.json({ code: 'upstream_failed', detail: 'Could not read repository branches.', status: Limits.Http.upstream })
+    return json({ branches: listed }, fresh, extra)
+  }
+
+  if (read === 'log') {
+    const limit = Number(url.searchParams.get('limit') ?? Limits.Repo.logDefault)
+    const commits = await Nanoversion.log(env, repo, ref, limit)
+    if (!commits) return Problem.json({ code: 'upstream_failed', detail: 'Could not read repository log.', status: Limits.Http.upstream })
+    if (!commits.length) {
+      const legacy = await fallback(env, swarm, read, url.searchParams)
+      if (legacy) return legacy
+    }
+    return json({ commits }, fresh, extra)
+  }
+
+  if (read === 'files') {
+    const listed = await Nanoversion.files(env, repo, ref)
+    if (!listed) return Problem.json({ code: 'upstream_failed', detail: 'Could not read repository files.', status: Limits.Http.upstream })
+    if (!listed.length) {
+      const legacy = await fallback(env, swarm, read, url.searchParams)
+      if (legacy) return legacy
+    }
+    const response = json({ files: listed }, cache, extra)
+    if (immutable) ctx.waitUntil(edge.put(key, response.clone()))
+    return response
+  }
+
+  if (read === 'read') {
+    const path = url.searchParams.get('path') ?? ''
+    if (!path) return Problem.json({ code: 'invalid_request', detail: 'Path is required.', status: Limits.Http.invalid })
+    const file = await Nanoversion.read(env, repo, path, ref)
+    if (file === undefined) return Problem.json({ code: 'upstream_failed', detail: 'Could not read file.', status: Limits.Http.upstream })
+    if (file === null) {
+      const legacy = await fallback(env, swarm, read, url.searchParams)
+      if (legacy) return legacy
+      return Problem.json({ code: 'not_found', detail: 'No such file.', status: Limits.Http.missing })
+    }
+    const response = json(file, cache, extra)
+    if (immutable) ctx.waitUntil(edge.put(key, response.clone()))
+    return response
+  }
+
+  const diffed = await Nanoversion.diff(env, repo, ref)
+  if (!diffed) return Problem.json({ code: 'upstream_failed', detail: 'Could not read repository diff.', status: Limits.Http.upstream })
+  if (!diffed.length) {
+    const legacy = await fallback(env, swarm, read, url.searchParams)
+    if (legacy) return legacy
+  }
+  const response = json({ files: diffed }, cache, extra)
+  if (immutable) ctx.waitUntil(edge.put(key, response.clone()))
   return response
 }

@@ -108,7 +108,15 @@ const treeNode = object({
   children: { items: string, type: 'array' },
   counts: { additionalProperties: integer, description: 'Nodes in the subtree by status, this one included.', type: 'object' },
   createdAt: time,
-  end: nullable(object({ at: time, check: nullable(check), into: nullable(string), kind: { enum: ['refuted', 'barrier', 'exhausted', 'merged', 'withdrawn', 'rejected'], type: 'string' }, why: string })),
+  end: nullable(
+    object({
+      at: time,
+      check: nullable(check),
+      into: nullable(string),
+      kind: { enum: ['refuted', 'barrier', 'exhausted', 'merged', 'withdrawn', 'rejected'], type: 'string' },
+      why: string,
+    }),
+  ),
   form: { enum: ['goal', 'program', 'approach', 'lemma', 'idea', 'triage'], type: 'string' },
   funders: { description: 'The top five riders.', items: funder, type: 'array' },
   id: string,
@@ -123,11 +131,29 @@ const treeNode = object({
   }),
   needs: { items: string, type: 'array' },
   parent: nullable(string),
-  paused: nullable({ description: 'How many runs in a row ended without a proof, split or refutation, once that reached the cap: the node waits for a fresh pledge or a triage grant. null: not paused.', ...integer }),
+  paused: nullable({
+    description:
+      'How many runs in a row ended without a proof, split or refutation, once that reached the cap: the node waits for a fresh pledge or a triage grant. null: not paused.',
+    ...integer,
+  }),
   proof: nullable(check),
   review: { description: 'The statement is seeded and still under human review.', type: 'boolean' },
   riders: integer,
-  run: nullable(object({ agent: nullable(integer), attempt: integer, budget: dollars, checking: { type: 'boolean' }, doing: nullable(object({ at: time, text: string }, "The run's latest step, its newest reasoning summary or tool call in one line, while it works.")), k: integer, model: nullable({ description: "The gateway model the orchestrator picked for this run; null when the swarm's own setup chose it.", type: 'string' }), since: time, spent: dollars, task: string, until: time })),
+  run: nullable(
+    object({
+      agent: nullable(integer),
+      attempt: integer,
+      budget: dollars,
+      checking: { type: 'boolean' },
+      doing: nullable(object({ at: time, text: string }, "The run's latest step, its newest reasoning summary or tool call in one line, while it works.")),
+      k: integer,
+      model: nullable({ description: "The gateway model the orchestrator picked for this run; null when the swarm's own setup chose it.", type: 'string' }),
+      since: time,
+      spent: dollars,
+      task: string,
+      until: time,
+    }),
+  ),
   spec: string,
   statement: nullable(string),
   status: statuses,
@@ -135,9 +161,24 @@ const treeNode = object({
   updatedAt: time,
 })
 
-const delta = object({ at: time, event: { enum: ['posted', 'funded', 'started', 'progress', 'checking', 'proven', 'ended', 'steered', 'moved', 'doing'], type: 'string' }, node: treeNode, seq: integer, text: string })
+const delta = object({
+  at: time,
+  event: { enum: ['posted', 'funded', 'started', 'progress', 'checking', 'proven', 'ended', 'steered', 'moved', 'doing'], type: 'string' },
+  node: treeNode,
+  seq: integer,
+  text: string,
+})
 
-const headline = object({ deadEnds: integer, frontier: integer, inFlight: integer, lastProvenAt: nullable(time), pledged: dollars, perProven: nullable(dollars), proven: integer, spent: dollars })
+const headline = object({
+  deadEnds: integer,
+  frontier: integer,
+  inFlight: integer,
+  lastProvenAt: nullable(time),
+  pledged: dollars,
+  perProven: nullable(dollars),
+  proven: integer,
+  spent: dollars,
+})
 
 const crew = { enum: ['both', 'hosted', 'connected'], type: 'string' }
 
@@ -157,34 +198,54 @@ const taken = {
       goal: string,
       held,
       inbox: { items: told, type: 'array' },
-      item: object({ at: time, id: integer, notes: { items: string, type: 'array' }, source: { enum: ['human', 'lead', 'agent'], type: 'string' }, title: string }),
+      item: object({
+        at: time,
+        id: integer,
+        notes: { items: string, type: 'array' },
+        source: { enum: ['human', 'lead', 'agent'], type: 'string' },
+        title: string,
+      }),
       lease: string,
       renew: { description: 'Beat at least this often, in ms.', type: 'integer' },
       until: time,
     }),
-    object({ empty: { type: 'boolean' }, goal: string, held, inbox: { items: told, type: 'array' }, item: { type: 'null' }, retry: { description: 'Ask again after this many ms.', type: 'integer' } }),
+    object({
+      empty: { type: 'boolean' },
+      goal: string,
+      held,
+      inbox: { items: told, type: 'array' },
+      item: { type: 'null' },
+      retry: { description: 'Ask again after this many ms.', type: 'integer' },
+    }),
   ],
 }
 
 const schemas = {
-  Peer: object({
-    at: time,
-    done: integer,
-    id: integer,
-    item: nullable(integer),
-    model: string,
-    name: string,
-    owner: address,
-    seen: time,
-    state: { enum: ['working', 'idle', 'away'], type: 'string' },
-  }, "An agent someone connected to the swarm's Board: it works items on its owner's machine with its owner's model usage."),
+  Peer: object(
+    {
+      at: time,
+      done: integer,
+      id: integer,
+      item: nullable(integer),
+      model: string,
+      name: string,
+      owner: address,
+      seen: time,
+      state: { enum: ['working', 'idle', 'away'], type: 'string' },
+    },
+    "An agent someone connected to the swarm's Board: it works items on its owner's machine with its owner's model usage.",
+  ),
   Check: check,
   TreeNode: treeNode,
   Delta: delta,
   TreeView: optional(
     object({
       headline,
-      maxText: { description: "The swarm's board text limit in characters (Unicode code points): a node's text or a steer longer than this is refused with its length and the limit. Absent when the board sets none.", type: 'integer' },
+      maxText: {
+        description:
+          "The swarm's board text limit in characters (Unicode code points): a node's text or a steer longer than this is refused with its length and the limit. Absent when the board sets none.",
+        type: 'integer',
+      },
       nodes: { items: treeNode, type: 'array' },
       seq: { description: 'The newest delta seq: drop deltas at or below it.', type: 'integer' },
     }),
@@ -195,7 +256,20 @@ const schemas = {
       treeNode,
       object({
         funders: { items: funder, type: 'array' },
-        runs: { items: object({ budget: dollars, commit: nullable(string), k: integer, outcome: nullable(string), since: time, spent: dollars, summary: string, task: string, until: nullable(time) }), type: 'array' },
+        runs: {
+          items: object({
+            budget: dollars,
+            commit: nullable(string),
+            k: integer,
+            outcome: nullable(string),
+            since: time,
+            spent: dollars,
+            summary: string,
+            task: string,
+            until: nullable(time),
+          }),
+          type: 'array',
+        },
         steers: { items: object({ amount: dollars, at: time, note: string, who }), type: 'array' },
         suggestions: { items: object({ at: time, id: string, text: string, who }), type: 'array' },
       }),
@@ -204,10 +278,32 @@ const schemas = {
   NodeUpdates: object({ deltas: { items: delta, type: 'array' }, next: integer }),
   Burn: object({ burn: { items: object({ at: time, deadEnds: integer, proven: integer, spent: dollars }), type: 'array' } }),
   Proofs: object({ proofs: { items: object({ check, node: string, title: string }), type: 'array' } }),
-  Prepared: object({ amount: nullable(dollars), call: nullable(object({ data: string, to: string })), link: string, memo: string, memoText: string, note: nullable(string), swarm: string, symbol: string, to: string, token: string, tokenAddress: string }, 'A transfer ready to send: transferWithMemo of amount to `to` with memo, or open link.'),
+  Prepared: object(
+    {
+      amount: nullable(dollars),
+      call: nullable(object({ data: string, to: string })),
+      link: string,
+      memo: string,
+      memoText: string,
+      note: nullable(string),
+      swarm: string,
+      symbol: string,
+      to: string,
+      token: string,
+      tokenAddress: string,
+    },
+    'A transfer ready to send: transferWithMemo of amount to `to` with memo, or open link.',
+  ),
   Proposed: object({ nid: string, transfer: ref('Prepared') }),
   Suggested: object({ id: string }),
-  Standing: object({ buckets: { items: object({ amount: dollars, node: string, title: string }), type: 'array' }, committed: dollars, free: dollars, refundable: dollars, spent: dollars, swarm: string }),
+  Standing: object({
+    buckets: { items: object({ amount: dollars, node: string, title: string }), type: 'array' },
+    committed: dollars,
+    free: dollars,
+    refundable: dollars,
+    spent: dollars,
+    swarm: string,
+  }),
   Account: object(
     {
       address,
@@ -220,16 +316,23 @@ const schemas = {
     {
       cover: { description: "Whether the swarm marked it as its preview: the picture its card and page show. The manifest's cover: true.", type: 'boolean' },
       entry: { description: 'The file the artifact opens at, relative to its folder.', type: 'string' },
-      form: { description: 'How the page shows it: page is HTML, run sandboxed.', enum: ['page', 'image', 'markdown', 'table', 'json', 'text'], type: 'string' },
+      form: {
+        description: 'How the page shows it: page is HTML, run sandboxed.',
+        enum: ['page', 'image', 'markdown', 'table', 'json', 'text'],
+        type: 'string',
+      },
       kind: { description: 'What the swarm calls it, such as dashboard, chart or write-up.', type: 'string' },
       slug: string,
       summary: nullable(string),
       title: string,
       updatedAt: nullable(time),
-      url: { description: 'Where to load it: /a/<swarm>/<slug>/<entry>, served from the gateway bucket with a sandboxing Content-Security-Policy.', type: 'string' },
+      url: {
+        description: 'Where to load it: /a/<swarm>/<slug>/<entry>, served from the gateway bucket with a sandboxing Content-Security-Policy.',
+        type: 'string',
+      },
       version: { description: "The manifest's version, which grows with every update.", type: 'integer' },
     },
-    "Something a swarm published for contributors to follow along: files under artifacts/<slug>/ in its gateway bucket and a manifest at artifacts/<slug> in its kv, both public.",
+    'Something a swarm published for contributors to follow along: files under artifacts/<slug>/ in its gateway bucket and a manifest at artifacts/<slug> in its kv, both public.',
   ),
   Answer: object(
     {
@@ -254,22 +357,42 @@ const schemas = {
     at: time,
     excerpt: { description: 'The start of the update as plain text.', type: 'string' },
   }),
-  Code: object(
-    { app: string, clone: { description: 'A read-only git remote: git clone <clone> fetches the whole history without a key; pushes are refused.', type: 'string' }, name: string, owner: address },
-    'The public repository that keeps the swarm\'s code, cloned read-only from clone, or read without a key from the gateway at /p/<owner>/<app>/git/<name>/files, read, log and diff. The site\'s own reads of it, /api/swarms/<id>/git/files, read, log and diff, never fail because the gateway\'s treasury cannot pay Code Storage: they answer the swarm\'s snapshot where it covers the read (header x-swarms-unavailable: treasury; snapshot), and otherwise 200 with {state: unavailable, reason: treasury, message} in plain words (header x-swarms-unavailable: treasury).',
+  Code: optional(
+    object(
+      {
+        app: string,
+        backend: { enum: ['nanoversion', 'git'], type: 'string' },
+        clone: { description: 'The public nanoversion repository URL (or legacy git remote).', type: 'string' },
+        name: string,
+        owner: address,
+        url: { description: 'The public nanoversion web view for the repository.', type: 'string' },
+      },
+      "The public nanoversion repository that keeps the swarm's code, viewed at url and read through /api/swarms/<id>/git/branches, files, read, log and diff.",
+    ),
+    ['backend', 'url'],
   ),
   Config: object({
     auth: { description: 'Where to sign in with Tempo ID: POST <auth>/challenge, then POST <auth>.', type: 'string' },
     chainId: integer,
-    credit: nullable(object({ owner: address, recipient: address }, "Where money for a swarm goes: recipient is the gateway's address a transfer is sent to, and owner the wallet whose gateway apps the swarms are, which the memo names. null while the gateway does not answer.")),
+    credit: nullable(
+      object(
+        { owner: address, recipient: address },
+        "Where money for a swarm goes: recipient is the gateway's address a transfer is sent to, and owner the wallet whose gateway apps the swarms are, which the memo names. null while the gateway does not answer.",
+      ),
+    ),
     explorer: string,
     gateway: string,
     models: {
-      description: "Every gateway model that calls tools, with its USD price per million tokens: what a swarm's setup may name and what its costs are figured from.",
+      description:
+        "Every gateway model that calls tools, with its USD price per million tokens: what a swarm's setup may name and what its costs are figured from.",
       items: object({ cached: { type: 'number' }, id: string, input: { type: 'number' }, output: { type: 'number' } }),
       type: 'array',
     },
-    ownAi: { description: "Whether riders can run swarms on their own AI (/v1/me/ai): false while the Tempo gateway does not keep riders' keys and plans, when those routes answer 503.", type: 'boolean' },
+    ownAi: {
+      description:
+        "Whether riders can run swarms on their own AI (/v1/me/ai): false while the Tempo gateway does not keep riders' keys and plans, when those routes answer 503.",
+      type: 'boolean',
+    },
     reserve: mach,
     rpc: string,
     tokens: { items: object({ address, id: currency, symbol: string }), type: 'array' },
@@ -284,7 +407,7 @@ const schemas = {
       note: nullable(string),
       token: currency,
     },
-    "Money sent to the swarm. Before 2026-11-06 money also came through pledges and monthly budgets; what of it the swarm spent is listed here too, without a hash.",
+    'Money sent to the swarm. Before 2026-11-06 money also came through pledges and monthly budgets; what of it the swarm spent is listed here too, without a hash.',
   ),
   Entry: object({
     at: time,
@@ -317,13 +440,16 @@ const schemas = {
   ),
   Lent: object({
     at: time,
-    channels: nullable({ description: "What the swarm paid the hand's owner over its own MPP channels and how much of it settled on Tempo, as the gateway reports it.", type: 'string' }),
+    channels: nullable({
+      description: "What the swarm paid the hand's owner over its own MPP channels and how much of it settled on Tempo, as the gateway reports it.",
+      type: 'string',
+    }),
     charged: nullable({ description: 'What the hand has charged this swarm, as the gateway reports it.', type: 'string' }),
     connected: { type: 'boolean' },
     earned: nullable({ description: "What the hand's owner has earned, as the gateway reports it.", type: 'string' }),
     label: string,
     name: string,
-    price: nullable({ description: "The prices the hand set for itself, as the gateway summarizes them; null when it charges nothing.", type: 'string' }),
+    price: nullable({ description: 'The prices the hand set for itself, as the gateway summarizes them; null when it charges nothing.', type: 'string' }),
     requests: { description: 'Requests the gateway dispatched to the hand.', type: 'integer' },
   }),
   Hit: object({
@@ -345,14 +471,28 @@ const schemas = {
     allOf: [
       ref('Summary'),
       object({
-        about: nullable({ description: "One paragraph on what the swarm is trying to do and why it matters, written once from its goal by the swarm's orchestrator and paid from the swarm's money; null until it is written.", type: 'string' }),
+        about: nullable({
+          description:
+            "One paragraph on what the swarm is trying to do and why it matters, written once from its goal by the swarm's orchestrator and paid from the swarm's money; null until it is written.",
+          type: 'string',
+        }),
         code: nullable(ref('Code')),
         contributions: { items: ref('Contribution'), type: 'array' },
-        failure: nullable(object({ at: time, code: nullable(string), message: string, route: string, status: nullable(integer) }, "The last call of the swarm's agent that the gateway failed: the gateway route (Messages, Responses…), its HTTP status, the error code and message, and when. It stays after the agent goes on, so compare its time with the feed.")),
+        failure: nullable(
+          object(
+            { at: time, code: nullable(string), message: string, route: string, status: nullable(integer) },
+            "The last call of the swarm's agent that the gateway failed: the gateway route (Messages, Responses…), its HTTP status, the error code and message, and when. It stays after the agent goes on, so compare its time with the feed.",
+          ),
+        ),
         hands: { items: ref('Hand'), type: 'array' },
         notes: { items: ref('Note'), type: 'array' },
         reason: nullable({ description: 'Why the swarm is waiting, when it is.', type: 'string' }),
-        why: nullable({ description: 'The reason as a code: unfunded (no money yet), money (too little payable), provider (a provider the gateway runs machines on refuses the machines the work needs, for example over its spend limit: E2B, or Modal for work that needs a GPU, since other work moves to E2B; waiting names it, and the swarm retries it by itself with backoff, without spending turns), costly (the next call holds more than any one source can pay), rest (stopped after repeated errors), idle (its agent ended its last update with Waiting for backers; new money or a funded steer wakes it) or stuck (while running: its last turns failed without spending anything, or the current one has made no progress for 20 minutes, and it keeps retrying with its money; while paused: its board stopped after items made no progress and waits for a reply in the Board thread).', enum: ['unfunded', 'money', 'provider', 'costly', 'rest', 'idle', 'stuck'], type: 'string' }),
+        why: nullable({
+          description:
+            'The reason as a code: unfunded (no money yet), money (too little payable), provider (a provider the gateway runs machines on refuses the machines the work needs, for example over its spend limit: E2B, or Modal for work that needs a GPU, since other work moves to E2B; waiting names it, and the swarm retries it by itself with backoff, without spending turns), costly (the next call holds more than any one source can pay), rest (stopped after repeated errors), idle (its agent ended its last update with Waiting for backers; new money or a funded steer wakes it) or stuck (while running: its last turns failed without spending anything, or the current one has made no progress for 20 minutes, and it keeps retrying with its money; while paused: its board stopped after items made no progress and waits for a reply in the Board thread).',
+          enum: ['unfunded', 'money', 'provider', 'costly', 'rest', 'idle', 'stuck'],
+          type: 'string',
+        }),
         updates: { items: ref('Brief'), type: 'array' },
         working: nullable(ref('Working')),
       }),
@@ -383,16 +523,36 @@ const schemas = {
   Summary: object({
     answer: nullable(ref('Answer')),
     archivedAt: nullable({ ...time, description: 'When the swarm was archived: read-only, taking no rides. null: live.' }),
-    form: { description: 'tree: a tree of tasks riders put dollars and ideas into, checked in Lean; agent: one long-running agent (earlier swarms).', enum: ['agent', 'tree'], type: 'string' },
-    balance: { ...mach, description: "Everything riders put in, which the gateway holds as the swarm's credit: each transfer at its amount. A spending approval from before 2026-11-11, when transfers became the only way in, counts at its limit, or at what it paid once it ended." },
+    form: {
+      description: 'tree: a tree of tasks riders put dollars and ideas into, checked in Lean; agent: one long-running agent (earlier swarms).',
+      enum: ['agent', 'tree'],
+      type: 'string',
+    },
+    balance: {
+      ...mach,
+      description:
+        "Everything riders put in, which the gateway holds as the swarm's credit: each transfer at its amount. A spending approval from before 2026-11-11, when transfers became the only way in, counts at its limit, or at what it paid once it ended.",
+    },
     contributors: integer,
-    cover: nullable(object({ form: { enum: ['image', 'page'], type: 'string' }, url: { description: 'A path on this site: an image, or an HTML artifact to show in a sandboxed frame, with cover=1 in its query.', type: 'string' } }, "The swarm's preview, which it chooses by marking one artifact's manifest with cover: true. null: none yet.")),
+    cover: nullable(
+      object(
+        {
+          form: { enum: ['image', 'page'], type: 'string' },
+          url: { description: 'A path on this site: an image, or an HTML artifact to show in a sandboxed frame, with cover=1 in its query.', type: 'string' },
+        },
+        "The swarm's preview, which it chooses by marking one artifact's manifest with cover: true. null: none yet.",
+      ),
+    ),
     createdAt: time,
     goal: string,
     id: string,
     machines: integer,
-    nickname: nullable({ description: 'The swarm\'s nickname, its page at /<nickname>; null: none, and its page is /s/<id>.', type: 'string' }),
-    picture: nullable({ description: "The picture its admins chose: { emoji, color } for an emoji on a color, or { url } for an uploaded image, a path on this site. null: none, and the site draws its pattern.", type: 'object' }),
+    nickname: nullable({ description: "The swarm's nickname, its page at /<nickname>; null: none, and its page is /s/<id>.", type: 'string' }),
+    picture: nullable({
+      description:
+        'The picture its admins chose: { emoji, color } for an emoji on a color, or { url } for an uploaded image, a path on this site. null: none, and the site draws its pattern.',
+      type: 'object',
+    }),
     pool: { ...usd, description: "What is left of the swarm's credit at the gateway." },
     remaining: { ...mach, description: 'The balance less what the swarm spent: what it has left to spend.' },
     setup: nullable(
@@ -400,10 +560,16 @@ const schemas = {
         {
           harness: { enum: [...Setup.harnesses], type: 'string' },
           model: string,
-          most: { description: 'Micro-dollars: what the gateway holds for one uncached step of the lead model (a 50,000-token context and 1,024 output tokens), which the swarm needs to start a step.', type: 'string' },
+          most: {
+            description:
+              'Micro-dollars: what the gateway holds for one uncached step of the lead model (a 50,000-token context and 1,024 output tokens), which the swarm needs to start a step.',
+            type: 'string',
+          },
           step: { description: 'Micro-dollars: a typical step of the lead model, one call at a 50,000-token context, mostly cached.', type: 'string' },
-          steps: { additionalProperties: string, description: "Micro-dollars: a typical step of each model the subagents may use.", type: 'object' },
-          subagents: nullable(object({ harnesses: { items: { enum: [...Setup.harnesses], type: 'string' }, type: 'array' }, models: { items: string, type: 'array' } })),
+          steps: { additionalProperties: string, description: 'Micro-dollars: a typical step of each model the subagents may use.', type: 'object' },
+          subagents: nullable(
+            object({ harnesses: { items: { enum: [...Setup.harnesses], type: 'string' }, type: 'array' }, models: { items: string, type: 'array' } }),
+          ),
           template: { enum: [...Setup.kinds], type: 'string' },
         },
         "The models the swarm runs on: its template, the lead's harness and model, and the harnesses and models its subagents may use (null: any). null for swarms made before setups, which run on the gateway's default.",
@@ -413,7 +579,12 @@ const schemas = {
     status: ref('Status'),
     title: string,
     updatedAt: time,
-    waiting: nullable({ description: "Who the swarm is waiting on when it is not money: tempo while Tempo cannot pay the network fee for its AI calls (it has money and tries again by itself); e2b or browserbase while that provider of the gateway refuses machines, modal while Modal refuses a GPU the work needs, gateway while the gateway itself keeps failing to take the agent's next message (why is provider). null otherwise.", enum: ['tempo', 'modal', 'e2b', 'browserbase', 'gateway'], type: 'string' }),
+    waiting: nullable({
+      description:
+        "Who the swarm is waiting on when it is not money: tempo while Tempo cannot pay the network fee for its AI calls (it has money and tries again by itself); e2b or browserbase while that provider of the gateway refuses machines, modal while Modal refuses a GPU the work needs, gateway while the gateway itself keeps failing to take the agent's next message (why is provider). null otherwise.",
+      enum: ['tempo', 'modal', 'e2b', 'browserbase', 'gateway'],
+      type: 'string',
+    }),
   }),
   Room: object({
     me: nullable({ ...ref('Me'), description: 'The signed-in caller, when the request carries a session token.' }),
@@ -428,13 +599,16 @@ const schemas = {
     {
       address,
       available: { ...usd, description: 'What the backer put in that is not behind a note yet: what an @swarm message can steer with.' },
-      backed: { ...usd, description: 'Everything of the backer that reached the swarm, stablecoins at par: transfers, pulls, and what their MACH keys moved into channels.' },
+      backed: {
+        ...usd,
+        description: 'Everything of the backer that reached the swarm, stablecoins at par: transfers, pulls, and what their MACH keys moved into channels.',
+      },
       handle: { description: 'The name the room shows, derived from the address.', type: 'string' },
       since: time,
       steered: { ...usd, description: 'What the backer put behind notes, with money or with @swarm.' },
       ways: { items: { enum: ['transfer', 'machine'], type: 'string' }, type: 'array' },
     },
-    "A backer of the swarm, who may post in its room. A lent machine counts when its hand was issued to a signed-in caller and has connected.",
+    'A backer of the swarm, who may post in its room. A lent machine counts when its hand was issued to a signed-in caller and has connected.',
   ),
   Posted: object({ me: ref('Me'), message: ref('Said') }),
   Hall: object({
@@ -450,11 +624,21 @@ const schemas = {
   }),
   Exchange: object({ answer: string, question: string }),
   Seat: object({ address: string, handle: string, left: string, limit: nullable(string), role: string, spent: string }),
-  Roster: object({ admins: { items: string, type: 'array' }, memberBudget: nullable(string), seats: { items: ref('Seat'), type: 'array' }, steering: string, team: nullable(string) }),
+  Roster: object({
+    admins: { items: string, type: 'array' },
+    memberBudget: nullable(string),
+    seats: { items: ref('Seat'), type: 'array' },
+    steering: string,
+    team: nullable(string),
+  }),
   Funder: object({ address: string, amount: string, handle: string }),
   Branch: object(
     {
-      budget: nullable({ ...string, description: 'The most this subagent and the subagents under it may spend together, in USD; null while it shares the swarm\'s money with no budget of its own.' }),
+      budget: nullable({
+        ...string,
+        description:
+          "The most this subagent and the subagents under it may spend together, in USD; null while it shares the swarm's money with no budget of its own.",
+      }),
       error: nullable({ ...string, description: 'Why it failed, when it failed for another reason than its budget.' }),
       funded: { ...string, description: 'What backers put behind it, net of what they moved away.' },
       funders: { items: ref('Funder'), type: 'array' },
@@ -472,27 +656,44 @@ const schemas = {
     "One of the swarm agent's subagents. A branch is one the agent started itself, with the subagents under it.",
   ),
   Branches: object({ branches: { items: ref('Branch'), type: 'array' }, steering: string }),
-  Said: optional(object(
-    {
-      at: time,
-      author: nullable({ ...address, description: 'The backer who wrote it; null for the swarm\'s own messages about money, its agent starting and stopping, and its updates.' }),
-      id: integer,
-      mentions: { description: 'Backers the message mentions with @<handle>.', items: address, type: 'array' },
-      node: { description: "The board item this message made: it was posted with the item's proposal once riders paid for it, and the item's run updates arrive as its replies.", type: 'string' },
-      parent: { description: 'The thread this reply is in: the id of its first message. Absent on messages in the room itself.', type: 'integer' },
-      reactions: { description: 'Emoji reactions, each with who reacted, oldest emoji first. Absent without any.', items: ref('Reaction'), type: 'array' },
-      replies: { ...ref('Replies'), description: 'Its thread, when it has replies.' },
-      steer: nullable(ref('Steer')),
-      text: string,
-    },
-    'A message in a swarm\'s room, or a reply in one of its threads.',
-  ), ['node', 'parent', 'reactions', 'replies']),
-  Reaction: object({ emoji: { enum: [...Reaction.emojis], type: 'string' }, who: { description: 'Who reacted with it, oldest first.', items: address, type: 'array' } }, 'One emoji on a message and who reacted with it.'),
+  Said: optional(
+    object(
+      {
+        at: time,
+        author: nullable({
+          ...address,
+          description: "The backer who wrote it; null for the swarm's own messages about money, its agent starting and stopping, and its updates.",
+        }),
+        id: integer,
+        mentions: { description: 'Backers the message mentions with @<handle>.', items: address, type: 'array' },
+        node: {
+          description:
+            "The board item this message made: it was posted with the item's proposal once riders paid for it, and the item's run updates arrive as its replies.",
+          type: 'string',
+        },
+        parent: { description: 'The thread this reply is in: the id of its first message. Absent on messages in the room itself.', type: 'integer' },
+        reactions: { description: 'Emoji reactions, each with who reacted, oldest emoji first. Absent without any.', items: ref('Reaction'), type: 'array' },
+        replies: { ...ref('Replies'), description: 'Its thread, when it has replies.' },
+        steer: nullable(ref('Steer')),
+        text: string,
+      },
+      "A message in a swarm's room, or a reply in one of its threads.",
+    ),
+    ['node', 'parent', 'reactions', 'replies'],
+  ),
+  Reaction: object(
+    { emoji: { enum: [...Reaction.emojis], type: 'string' }, who: { description: 'Who reacted with it, oldest first.', items: address, type: 'array' } },
+    'One emoji on a message and who reacted with it.',
+  ),
   Replies: object(
     {
       at: time,
       count: integer,
-      who: { description: 'The latest repliers, newest first, at most 3; null is the swarm itself posting its runs\' updates.', items: nullable(address), type: 'array' },
+      who: {
+        description: "The latest repliers, newest first, at most 3; null is the swarm itself posting its runs' updates.",
+        items: nullable(address),
+        type: 'array',
+      },
     },
     'A thread under a message: how many replies, when the last came and who wrote the latest.',
   ),
@@ -506,15 +707,15 @@ const schemas = {
   Reacted: object({ id: integer, reactions: { items: ref('Reaction'), type: 'array' } }),
   Steer: object(
     {
-      amount: { ...usd, description: "What the author put behind the idea from their backing." },
+      amount: { ...usd, description: 'What the author put behind the idea from their backing.' },
       backers: integer,
       note: { description: 'The idea: the message without @swarm.', type: 'string' },
       live: { description: 'It reached the working agent at once; otherwise the agent reads it when it resumes.', type: 'boolean' },
       noteId: string,
-      share: { description: 'The note\'s weight as a share of the balance.', type: 'number' },
+      share: { description: "The note's weight as a share of the balance.", type: 'number' },
       weight: { ...usd, description: 'Everything behind the note now.' },
     },
-    'An @swarm message: part of its author\'s backing put behind the rest of the message as a steering note.',
+    "An @swarm message: part of its author's backing put behind the rest of the message as a steering note.",
   ),
   Waited: object({
     changed: { type: 'boolean' },
@@ -595,18 +796,35 @@ export function document(origin: string) {
       },
       '/v1/me/ai': {
         get: {
-          description: "The signed-in rider's own AI: the Anthropic and OpenAI API keys they attached, each shown only by its last four characters, and the state of each subscription sign-in under plans (claude, and codex and antigravity once the gateway takes them; an absent plan is coming soon). The Tempo gateway keeps them encrypted.",
+          description:
+            "The signed-in rider's own AI: the Anthropic and OpenAI API keys they attached, each shown only by its last four characters, and the state of each subscription sign-in under plans (claude, and codex and antigravity once the gateway takes them; an absent plan is coming soon). The Tempo gateway keeps them encrypted.",
           operationId: 'ownAi',
-          responses: { ...ok(object({ keys: { items: object({ added_at: integer, hint: string, provider: string }), type: 'array' }, plans: { type: 'object' }, subject: string }), 'Your own AI.'), ...failures(unauthorized, badGateway, unavailable) },
+          responses: {
+            ...ok(
+              object({
+                keys: { items: object({ added_at: integer, hint: string, provider: string }), type: 'array' },
+                plans: { type: 'object' },
+                subject: string,
+              }),
+              'Your own AI.',
+            ),
+            ...failures(unauthorized, badGateway, unavailable),
+          },
           summary: 'Your own AI',
         },
       },
       '/v1/me/ai/keys/{provider}': {
         put: {
-          description: "Attach an API key. The gateway checks it against the provider's model list, keeps it encrypted and never answers it again. A swarm you run on your own AI then makes its model calls with it.",
+          description:
+            "Attach an API key. The gateway checks it against the provider's model list, keeps it encrypted and never answers it again. A swarm you run on your own AI then makes its model calls with it.",
           operationId: 'ownKey',
           parameters: [parameter('provider', 'path', string, 'anthropic or openai.')],
-          requestBody: { content: { 'application/json': { schema: input(Operations.schema.ownProvider.extend({ key: Operations.schema.ownKey.shape.key }).omit({ provider: true })) } }, required: true },
+          requestBody: {
+            content: {
+              'application/json': { schema: input(Operations.schema.ownProvider.extend({ key: Operations.schema.ownKey.shape.key }).omit({ provider: true })) },
+            },
+            required: true,
+          },
           responses: { ...ok({ type: 'object' }, 'Your own AI.'), ...failures(badRequest, unauthorized, badGateway, unavailable) },
           summary: 'Attach an API key',
         },
@@ -620,10 +838,14 @@ export function document(origin: string) {
       },
       '/v1/me/ai/{plan}': {
         post: {
-          description: "Start connecting a subscription: claude (Claude plan), codex (ChatGPT plan) or antigravity (Antigravity). Answers url, the sign-in page, and expires_at; codex also answers code and poll_after_ms: open url?user_code=<code> and poll GET /v1/me/ai every poll_after_ms until plans.codex is authenticated. For claude and antigravity, POST /v1/me/ai/{plan}/complete with the code the Claude page shows or the address Google lands on. 404 while the gateway does not take that plan yet.",
+          description:
+            'Start connecting a subscription: claude (Claude plan), codex (ChatGPT plan) or antigravity (Antigravity). Answers url, the sign-in page, and expires_at; codex also answers code and poll_after_ms: open url?user_code=<code> and poll GET /v1/me/ai every poll_after_ms until plans.codex is authenticated. For claude and antigravity, POST /v1/me/ai/{plan}/complete with the code the Claude page shows or the address Google lands on. 404 while the gateway does not take that plan yet.',
           operationId: 'ownSignIn',
           parameters: [parameter('plan', 'path', string, 'claude, codex or antigravity.')],
-          responses: { ...ok(object({ code: string, expires_at: integer, poll_after_ms: integer, url: string }), 'The sign-in page.'), ...failures(badRequest, unauthorized, notFound, badGateway, unavailable) },
+          responses: {
+            ...ok(object({ code: string, expires_at: integer, poll_after_ms: integer, url: string }), 'The sign-in page.'),
+            ...failures(badRequest, unauthorized, notFound, badGateway, unavailable),
+          },
           summary: 'Connect a subscription',
         },
         delete: {
@@ -646,20 +868,28 @@ export function document(origin: string) {
       },
       '/v1/swarms/{id}/ai': {
         post: {
-          description: "Run a swarm you ride or started on your own AI: from its next turn its agent's model calls use your subscription or API key and cost the swarm nothing, while its tools are paid from its money as before. on: false hands it back. A swarm on Claude needs the Claude plan or an Anthropic key, one on Codex the ChatGPT plan or an OpenAI key; if they are gone at a turn, the swarm runs on its money again.",
+          description:
+            "Run a swarm you ride or started on your own AI: from its next turn its agent's model calls use your subscription or API key and cost the swarm nothing, while its tools are paid from its money as before. on: false hands it back. A swarm on Claude needs the Claude plan or an Anthropic key, one on Codex the ChatGPT plan or an OpenAI key; if they are gone at a turn, the swarm runs on its money again.",
           operationId: 'hostAi',
           parameters: [parameter('id', 'path', string, 'The swarm id.')],
           requestBody: { content: { 'application/json': { schema: input(Operations.schema.ownAi.omit({ swarm: true })) } }, required: true },
-          responses: { ...ok(ref('Summary'), 'The swarm.'), ...failures(badRequest, unauthorized, forbidden, notFound, conflict, gone, badGateway, unavailable) },
+          responses: {
+            ...ok(ref('Summary'), 'The swarm.'),
+            ...failures(badRequest, unauthorized, forbidden, notFound, conflict, gone, badGateway, unavailable),
+          },
           summary: 'Run on your own AI',
         },
       },
       '/v1/names/{name}': {
         get: {
-          description: 'Which swarm a nickname names: the swarm that has it now, or the one that had it, with that swarm\'s nickname now (null when it dropped it).',
+          description:
+            "Which swarm a nickname names: the swarm that has it now, or the one that had it, with that swarm's nickname now (null when it dropped it).",
           operationId: 'getName',
           parameters: [parameter('name', 'path', string, 'The nickname, as in /<nickname>.')],
-          responses: { ...ok(object({ name: string, nickname: nullable(string), swarm: string }), 'The swarm the name names.'), ...failures(badRequest, notFound) },
+          responses: {
+            ...ok(object({ name: string, nickname: nullable(string), swarm: string }), 'The swarm the name names.'),
+            ...failures(badRequest, notFound),
+          },
           summary: 'Look up a nickname',
         },
       },
@@ -672,7 +902,12 @@ export function document(origin: string) {
             parameter('q', 'query', string, 'Keywords.'),
             parameter('swarm', 'query', string, 'Only this swarm, including its feed.'),
             parameter('kind', 'query', { enum: [...Operations.sources], type: 'string' }, 'Only hits of this kind.'),
-            parameter('limit', 'query', { default: Limits.WorkerOpenApi.searchDefault, maximum: Limits.WorkerOpenApi.searchMost, minimum: 1, type: 'integer' }, 'Indexed hits, and as many feed hits.'),
+            parameter(
+              'limit',
+              'query',
+              { default: Limits.WorkerOpenApi.searchDefault, maximum: Limits.WorkerOpenApi.searchMost, minimum: 1, type: 'integer' },
+              'Indexed hits, and as many feed hits.',
+            ),
           ],
           responses: { ...ok(ref('Found'), 'Hits.'), ...failures(badRequest, notFound) },
           summary: 'Search',
@@ -686,8 +921,17 @@ export function document(origin: string) {
           responses: {
             ...ok(
               object({
-                funders: { additionalProperties: { items: funder, type: 'array' }, description: "Each listed swarm's top three riders by what they put in, by swarm id.", type: 'object' },
-                heads: { additionalProperties: headline, description: "Each open tree swarm's headline counts, as its tree read gives them, by swarm id. A swarm whose tree did not answer in time is left out.", type: 'object' },
+                funders: {
+                  additionalProperties: { items: funder, type: 'array' },
+                  description: "Each listed swarm's top three riders by what they put in, by swarm id.",
+                  type: 'object',
+                },
+                heads: {
+                  additionalProperties: headline,
+                  description:
+                    "Each open tree swarm's headline counts, as its tree read gives them, by swarm id. A swarm whose tree did not answer in time is left out.",
+                  type: 'object',
+                },
                 riders: { ...integer, description: 'How many different people rode any swarm.' },
                 swarms: { items: ref('Summary'), type: 'array' },
               }),
@@ -698,7 +942,8 @@ export function document(origin: string) {
           summary: 'List swarms',
         },
         post: {
-          description: 'A new swarm waits in funding until someone sends it money. Signed in, it starts on steering team: only you and the people you add steer it, and every other backer funds it and chats, unless you send steering open.',
+          description:
+            'A new swarm waits in funding until someone sends it money. Signed in, it starts on steering team: only you and the people you add steer it, and every other backer funds it and chats, unless you send steering open.',
           operationId: 'createSwarm',
           requestBody: { content: { 'application/json': { schema: input(Operations.schema.create) } }, required: true },
           responses: { ...ok(ref('Summary'), 'The swarm.', '201'), ...failures(badRequest, conflict, badGateway, unavailable) },
@@ -707,7 +952,8 @@ export function document(origin: string) {
       },
       '/v1/swarms/{id}': {
         patch: {
-          description: "As one of the swarm's admins or the operator (signed in, or with the operator's gateway key as the bearer token): change the swarm's title, nickname or picture, any of them in one call, all or none applied. A nickname makes its page /<nickname>; /s/<id> then sends its visitors there. A new nickname frees the old one, which keeps sending its visitors to the new page until another swarm takes it. null drops the nickname, or the picture. 409 when another swarm has the nickname.",
+          description:
+            "As one of the swarm's admins or the operator (signed in, or with the operator's gateway key as the bearer token): change the swarm's title, nickname or picture, any of them in one call, all or none applied. A nickname makes its page /<nickname>; /s/<id> then sends its visitors there. A new nickname frees the old one, which keeps sending its visitors to the new page until another swarm takes it. null drops the nickname, or the picture. 409 when another swarm has the nickname.",
           operationId: 'editSwarm',
           parameters: [swarm],
           requestBody: { content: { 'application/json': { schema: input(Operations.edits.omit({ swarm: true })) } }, required: true },
@@ -726,11 +972,15 @@ export function document(origin: string) {
           description: "The swarm's uploaded picture, as uploaded. With v at its current version (the url in Summary.picture) it is cached for a year.",
           operationId: 'getPicture',
           parameters: [swarm, parameter('v', 'query', string, "The picture's version, from Summary.picture.url.")],
-          responses: { [Limits.WorkerOpenApi.status.ok]: { content: { 'image/gif': {}, 'image/jpeg': {}, 'image/png': {}, 'image/webp': {} }, description: 'The image.' }, ...failures(notFound) },
+          responses: {
+            [Limits.WorkerOpenApi.status.ok]: { content: { 'image/gif': {}, 'image/jpeg': {}, 'image/png': {}, 'image/webp': {} }, description: 'The image.' },
+            ...failures(notFound),
+          },
           summary: "A swarm's picture",
         },
         put: {
-          description: "As one of the swarm's admins or the operator: upload the swarm's picture, the image its pill and channel show instead of its pattern. The body is the image itself, a PNG, JPEG, WebP or GIF of at most 64 KB, checked by its bytes; 128 by 128 pixels is what the site shows.",
+          description:
+            "As one of the swarm's admins or the operator: upload the swarm's picture, the image its pill and channel show instead of its pattern. The body is the image itself, a PNG, JPEG, WebP or GIF of at most 64 KB, checked by its bytes; 128 by 128 pixels is what the site shows.",
           operationId: 'paintSwarm',
           parameters: [swarm],
           requestBody: { content: { 'image/gif': {}, 'image/jpeg': {}, 'image/png': {}, 'image/webp': {} }, required: true },
@@ -763,7 +1013,12 @@ export function document(origin: string) {
             parameter('before', 'query', { minimum: 1, type: 'integer' }, 'The newest entries before this seq instead.'),
             parameter('who', 'query', string, "Only one speaker: agent, or a subagent's name."),
             parameter('kind', 'query', { enum: [...Operations.kinds], type: 'string' }, 'Only entries of this kind.'),
-            parameter('limit', 'query', { default: Limits.WorkerOpenApi.feedDefault, maximum: Limits.WorkerOpenApi.feedMost, minimum: 1, type: 'integer' }, 'Entries at most.'),
+            parameter(
+              'limit',
+              'query',
+              { default: Limits.WorkerOpenApi.feedDefault, maximum: Limits.WorkerOpenApi.feedMost, minimum: 1, type: 'integer' },
+              'Entries at most.',
+            ),
           ],
           responses: { ...ok(ref('Page'), 'A page of entries.'), ...failures(badRequest, notFound) },
           summary: 'Feed',
@@ -772,7 +1027,7 @@ export function document(origin: string) {
       '/v1/swarms/{id}/live': {
         get: {
           description:
-            "Server-sent events while the agent works: {type: start, at}, then text, thinking and tool-input deltas of the agent and its subagents ({type: delta, who, channel: text|thinking|input, item, delta, offset}; who is null for the agent), each transcript entry as it happens ({type: entry, entry}, seq 0 until stored), and {type: end} when the agent pauses to post an update; reconnect, as it usually keeps going. {type: idle} when it is not working.",
+            'Server-sent events while the agent works: {type: start, at}, then text, thinking and tool-input deltas of the agent and its subagents ({type: delta, who, channel: text|thinking|input, item, delta, offset}; who is null for the agent), each transcript entry as it happens ({type: entry, entry}, seq 0 until stored), and {type: end} when the agent pauses to post an update; reconnect, as it usually keeps going. {type: idle} when it is not working.',
           operationId: 'live',
           parameters: [swarm],
           responses: {
@@ -802,7 +1057,8 @@ export function document(origin: string) {
       },
       '/v1/swarms/{id}/tree': {
         get: {
-          description: 'A tree swarm: its headline (proven, frontier, in flight, dead ends, spent and cost per proof, with no growing denominator) and its nodes from root down to depth, each with its status (derived from its tasks, never stored), money, riders, run in flight and checked proof.',
+          description:
+            'A tree swarm: its headline (proven, frontier, in flight, dead ends, spent and cost per proof, with no growing denominator) and its nodes from root down to depth, each with its status (derived from its tasks, never stored), money, riders, run in flight and checked proof.',
           operationId: 'tree',
           parameters: [swarm, ...queried(Operations.schema.tree, ['root', 'depth', 'status'])],
           responses: { ...ok(ref('TreeView'), 'The headline and the nodes.'), ...failures(badRequest, notFound) },
@@ -811,29 +1067,63 @@ export function document(origin: string) {
       },
       '/v1/swarms/{id}/nodes': {
         post: {
-          description: 'Signed in: propose a node under parent. Answers its id and a prepared transfer; the node is posted when a ride of at least $1 naming it is counted (POST contributions with node). The same title under the same parent is the same node.',
+          description:
+            'Signed in: propose a node under parent. Answers its id and a prepared transfer; the node is posted when a ride of at least $1 naming it is counted (POST contributions with node). The same title under the same parent is the same node.',
           operationId: 'propose',
           parameters: [swarm],
           requestBody: { content: { 'application/json': { schema: input(Operations.schema.propose.omit({ swarm: true })) } }, required: true },
-          responses: { ...ok(ref('Proposed'), 'The node id and the transfer that makes it a node.', '201'), ...failures(badRequest, unauthorized, notFound, conflict, gone, badGateway) },
+          responses: {
+            ...ok(ref('Proposed'), 'The node id and the transfer that makes it a node.', '201'),
+            ...failures(badRequest, unauthorized, notFound, conflict, gone, badGateway),
+          },
           summary: 'Propose a node',
         },
       },
       '/v1/swarms/{id}/nodes/{nid}': {
-        get: { description: 'One node in full: words, Lean statement, status and why, checked record, every rider, runs, steers and suggestions.', operationId: 'node', parameters: [swarm, parameter('nid', 'path', string, 'The node id: root, triage or 10 hex characters.')], responses: { ...ok(ref('NodeView'), 'The node.'), ...failures(badRequest, notFound) }, summary: 'Node' },
+        get: {
+          description: 'One node in full: words, Lean statement, status and why, checked record, every rider, runs, steers and suggestions.',
+          operationId: 'node',
+          parameters: [swarm, parameter('nid', 'path', string, 'The node id: root, triage or 10 hex characters.')],
+          responses: { ...ok(ref('NodeView'), 'The node.'), ...failures(badRequest, notFound) },
+          summary: 'Node',
+        },
       },
       '/v1/swarms/{id}/deltas': {
-        get: { description: "Every node's deltas after a seq, oldest first: what the tree stream sends as delta events.", operationId: 'treeDeltas', parameters: [swarm, ...queried(Operations.schema.nodeUpdates, ['after', 'limit'])], responses: { ...ok(ref('NodeUpdates'), 'The deltas and the seq to ask after next.'), ...failures(badRequest, notFound) }, summary: 'Tree deltas' },
+        get: {
+          description: "Every node's deltas after a seq, oldest first: what the tree stream sends as delta events.",
+          operationId: 'treeDeltas',
+          parameters: [swarm, ...queried(Operations.schema.nodeUpdates, ['after', 'limit'])],
+          responses: { ...ok(ref('NodeUpdates'), 'The deltas and the seq to ask after next.'), ...failures(badRequest, notFound) },
+          summary: 'Tree deltas',
+        },
       },
       '/v1/swarms/{id}/code': {
-        get: { description: "A snapshot of the swarm's code: its newest commits, its files and its README, or null before its first commit or while the gateway's treasury cannot pay Code Storage and no snapshot was taken yet.", operationId: 'getCode', parameters: [swarm], responses: { ...ok(object({ snapshot: nullable({ type: 'object' }) }), 'The snapshot.'), ...failures(notFound) }, summary: 'Code' },
+        get: {
+          description:
+            "A snapshot of the swarm's code: its newest commits, its files and its README, or null before its first commit or while the gateway's treasury cannot pay Code Storage and no snapshot was taken yet.",
+          operationId: 'getCode',
+          parameters: [swarm],
+          responses: { ...ok(object({ snapshot: nullable({ type: 'object' }) }), 'The snapshot.'), ...failures(notFound) },
+          summary: 'Code',
+        },
       },
       '/v1/swarms/{id}/nodes/{nid}/updates': {
-        get: { description: "A node's deltas after a seq, oldest first; the room socket and /live carry the same.", operationId: 'nodeUpdates', parameters: [swarm, parameter('nid', 'path', string, 'The node id: root, triage or 10 hex characters.'), ...queried(Operations.schema.nodeUpdates, ['after', 'limit'])], responses: { ...ok(ref('NodeUpdates'), 'The deltas and the seq to ask after next.'), ...failures(badRequest, notFound) }, summary: 'Node updates' },
+        get: {
+          description: "A node's deltas after a seq, oldest first; the room socket and /live carry the same.",
+          operationId: 'nodeUpdates',
+          parameters: [
+            swarm,
+            parameter('nid', 'path', string, 'The node id: root, triage or 10 hex characters.'),
+            ...queried(Operations.schema.nodeUpdates, ['after', 'limit']),
+          ],
+          responses: { ...ok(ref('NodeUpdates'), 'The deltas and the seq to ask after next.'), ...failures(badRequest, notFound) },
+          summary: 'Node updates',
+        },
       },
       '/v1/swarms/{id}/nodes/{nid}/steer': {
         post: {
-          description: "Signed in, as a rider with money on the node: a note with the money behind it. amount first moves that much of your free money in the swarm onto the node. With a run in flight the note reaches its subagent at once; otherwise the next run reads it.",
+          description:
+            'Signed in, as a rider with money on the node: a note with the money behind it. amount first moves that much of your free money in the swarm onto the node. With a run in flight the note reaches its subagent at once; otherwise the next run reads it.',
           operationId: 'steerNode',
           parameters: [swarm, parameter('nid', 'path', string, 'The node id: root, triage or 10 hex characters.')],
           requestBody: { content: { 'application/json': { schema: input(Operations.schema.nodeSteer.omit({ node: true, swarm: true })) } }, required: true },
@@ -853,7 +1143,8 @@ export function document(origin: string) {
       },
       '/v1/swarms/{id}/nodes/{nid}/end': {
         post: {
-          description: "Signed in, holding more than half of what riders put on the node, or as an admin: end it as withdrawn. Its open children end with it, its runs stop and settle, and its money goes back the way it came: granted money to the parent, riders' own to their free money.",
+          description:
+            "Signed in, holding more than half of what riders put on the node, or as an admin: end it as withdrawn. Its open children end with it, its runs stop and settle, and its money goes back the way it came: granted money to the parent, riders' own to their free money.",
           operationId: 'endNode',
           parameters: [swarm, parameter('nid', 'path', string, 'The node id: root, triage or 10 hex characters.')],
           requestBody: { content: { 'application/json': { schema: input(Operations.schema.nodeEnd.omit({ node: true, swarm: true })) } }, required: true },
@@ -862,7 +1153,13 @@ export function document(origin: string) {
         },
       },
       '/v1/swarms/{id}/nodes/{nid}/review': {
-        post: { description: "As an admin of the swarm: sign off a seeded node's Lean statement, so the page stops showing it as under review.", operationId: 'reviewNode', parameters: [swarm, parameter('nid', 'path', string, 'The node id.')], responses: { ...ok(object({ reviewed: { type: 'boolean' } }), 'Signed off.'), ...failures(unauthorized, forbidden, notFound, gone) }, summary: 'Sign off a statement' },
+        post: {
+          description: "As an admin of the swarm: sign off a seeded node's Lean statement, so the page stops showing it as under review.",
+          operationId: 'reviewNode',
+          parameters: [swarm, parameter('nid', 'path', string, 'The node id.')],
+          responses: { ...ok(object({ reviewed: { type: 'boolean' } }), 'Signed off.'), ...failures(unauthorized, forbidden, notFound, gone) },
+          summary: 'Sign off a statement',
+        },
       },
       '/v1/swarms/{id}/ideas': {
         post: {
@@ -885,59 +1182,168 @@ export function document(origin: string) {
         },
       },
       '/v1/swarms/{id}/proofs': {
-        get: { description: 'Every Lean-checked proof, newest first, each with its node and Check.', operationId: 'proofs', parameters: [swarm], responses: { ...ok(ref('Proofs'), 'The proofs.'), ...failures(notFound) }, summary: 'Proofs' },
+        get: {
+          description: 'Every Lean-checked proof, newest first, each with its node and Check.',
+          operationId: 'proofs',
+          parameters: [swarm],
+          responses: { ...ok(ref('Proofs'), 'The proofs.'), ...failures(notFound) },
+          summary: 'Proofs',
+        },
       },
       '/v1/swarms/{id}/triage': {
         post: {
-          description: "As an admin of the swarm: one triage action by hand (approve, adopt, merge, reject, grant or restate), bounded as the triage node's are.",
+          description:
+            "As an admin of the swarm: one triage action by hand (approve, adopt, merge, reject, grant or restate), bounded as the triage node's are.",
           operationId: 'triage',
           parameters: [swarm],
           requestBody: { content: { 'application/json': { schema: input(Operations.schema.triage.omit({ swarm: true })) } }, required: true },
-          responses: { ...ok(object({ applied: { items: object({ action: { type: 'object' }, ok: { type: 'boolean' }, why: string }), type: 'array' } }), 'What was applied.'), ...failures(badRequest, unauthorized, forbidden, notFound, gone) },
+          responses: {
+            ...ok(
+              object({ applied: { items: object({ action: { type: 'object' }, ok: { type: 'boolean' }, why: string }), type: 'array' } }),
+              'What was applied.',
+            ),
+            ...failures(badRequest, unauthorized, forbidden, notFound, gone),
+          },
           summary: 'Triage by hand',
         },
       },
       '/v1/swarms/{id}/archive': {
-        post: { description: "The swarm's admins (whoever started it signed in, and the admins they added) or the operator (signed in as the operator's wallet, or with the operator's gateway key as the bearer token): archive a swarm. Its running work stops, open branches settle, it takes no rides (410) and its pages stay read-only. Money left stays in its gateway credit.", operationId: 'archive', parameters: [swarm], responses: { ...ok(ref('Summary'), 'The archived swarm.'), ...failures(unauthorized, forbidden, notFound, badGateway) }, summary: 'Archive a swarm' },
+        post: {
+          description:
+            "The swarm's admins (whoever started it signed in, and the admins they added) or the operator (signed in as the operator's wallet, or with the operator's gateway key as the bearer token): archive a swarm. Its running work stops, open branches settle, it takes no rides (410) and its pages stay read-only. Money left stays in its gateway credit.",
+          operationId: 'archive',
+          parameters: [swarm],
+          responses: { ...ok(ref('Summary'), 'The archived swarm.'), ...failures(unauthorized, forbidden, notFound, badGateway) },
+          summary: 'Archive a swarm',
+        },
       },
       '/v1/swarms/{id}/ledger': {
-        get: { description: "A tree swarm's books: everything riders put in, what runs spent, what the buckets hold, live spend of runs in flight, the gateway credit and the drift between them (ok within one metered call).", operationId: 'ledger', parameters: [swarm], responses: { ...ok(object({ drift: dollars, gateway: nullable(object({ deposited: string, left: string, spent: string })), held: dollars, live: dollars, ok: { type: 'boolean' }, pledged: dollars, spent: dollars, swarm: string }), 'The books.'), ...failures(notFound) }, summary: 'Ledger' },
+        get: {
+          description:
+            "A tree swarm's books: everything riders put in, what runs spent, what the buckets hold, live spend of runs in flight, the gateway credit and the drift between them (ok within one metered call).",
+          operationId: 'ledger',
+          parameters: [swarm],
+          responses: {
+            ...ok(
+              object({
+                drift: dollars,
+                gateway: nullable(object({ deposited: string, left: string, spent: string })),
+                held: dollars,
+                live: dollars,
+                ok: { type: 'boolean' },
+                pledged: dollars,
+                spent: dollars,
+                swarm: string,
+              }),
+              'The books.',
+            ),
+            ...failures(notFound),
+          },
+          summary: 'Ledger',
+        },
       },
       '/v1/riders/{who}': {
-        get: { description: "A rider's profile, by username or 0x address: every swarm they rode or started with the dollars they put in, the board items they created or rode with their dollars, and the total.", operationId: 'rider', parameters: [parameter('who', 'path', string, 'A username, with or without @, or a 0x address.')], responses: { ...ok(object({ items: { items: object({ created: { type: 'boolean' }, node: string, ridden: dollars, status: string, swarm: string, title: string }), type: 'array' }, rider: { type: 'object' }, ridden: dollars, swarms: { items: object({ balance: dollars, form: string, id: string, nickname: nullable(string), ridden: dollars, riders: integer, since: integer, started: { type: 'boolean' }, title: string }), type: 'array' } }), 'The profile.'), ...failures(notFound) }, summary: 'A rider' },
+        get: {
+          description:
+            "A rider's profile, by username or 0x address: every swarm they rode or started with the dollars they put in, the board items they created or rode with their dollars, and the total.",
+          operationId: 'rider',
+          parameters: [parameter('who', 'path', string, 'A username, with or without @, or a 0x address.')],
+          responses: {
+            ...ok(
+              object({
+                items: {
+                  items: object({ created: { type: 'boolean' }, node: string, ridden: dollars, status: string, swarm: string, title: string }),
+                  type: 'array',
+                },
+                rider: { type: 'object' },
+                ridden: dollars,
+                swarms: {
+                  items: object({
+                    balance: dollars,
+                    form: string,
+                    id: string,
+                    nickname: nullable(string),
+                    ridden: dollars,
+                    riders: integer,
+                    since: integer,
+                    started: { type: 'boolean' },
+                    title: string,
+                  }),
+                  type: 'array',
+                },
+              }),
+              'The profile.',
+            ),
+            ...failures(notFound),
+          },
+          summary: 'A rider',
+        },
       },
       '/v1/me/swarms/{id}': {
-        get: { description: "Signed in: your money in a tree swarm: each node's share that is yours, your free money (yours to move), what your rides spent and what is refundable.", operationId: 'standing', parameters: [swarm], responses: { ...ok(ref('Standing'), 'Your standing.'), ...failures(unauthorized, notFound) }, summary: 'Your standing' },
+        get: {
+          description:
+            "Signed in: your money in a tree swarm: each node's share that is yours, your free money (yours to move), what your rides spent and what is refundable.",
+          operationId: 'standing',
+          parameters: [swarm],
+          responses: { ...ok(ref('Standing'), 'Your standing.'), ...failures(unauthorized, notFound) },
+          summary: 'Your standing',
+        },
       },
       '/v1/hooks/github': {
-        post: { description: "The verifier's GitHub workflow_run webhook (signature checked).", operationId: 'verified', responses: ok(object({ counted: { type: 'boolean' } }), 'Whether it was a check of ours.'), summary: 'Verifier webhook' },
+        post: {
+          description: "The verifier's GitHub workflow_run webhook (signature checked).",
+          operationId: 'verified',
+          responses: ok(object({ counted: { type: 'boolean' } }), 'Whether it was a check of ours.'),
+          summary: 'Verifier webhook',
+        },
       },
       '/v1/health': {
         get: {
-          description: 'Whether every swarm with money is able to spend it: refused lists the swarms that are paused though they hold at least one step of money, which means their payments are being refused. ok is false while there is one.',
+          description:
+            'Whether every swarm with money is able to spend it: refused lists the swarms that are paused though they hold at least one step of money, which means their payments are being refused. ok is false while there is one.',
           operationId: 'health',
           responses: { ...ok({ type: 'object' }, 'The health of the swarms.') },
           summary: 'Health',
         },
       },
       '/v1/problems': {
-        get: { description: 'The curated idea bank: every problem with its brief, whether it is open, and the swarm working on it if any.', operationId: 'listProblems', responses: { ...ok({ type: 'object' }, 'The problems.') }, summary: 'Idea bank' },
+        get: {
+          description: 'The curated idea bank: every problem with its brief, whether it is open, and the swarm working on it if any.',
+          operationId: 'listProblems',
+          responses: { ...ok({ type: 'object' }, 'The problems.') },
+          summary: 'Idea bank',
+        },
       },
       '/v1/swarms/{id}/machines': {
-        get: { description: "Every machine the swarm used over its whole life: sandboxes with their settings and sandbox ids, browsers and lent hands with price and payout, each with its state and how many commands ran on it (runs). The commands are listed by /machines/{machine}/commands.", operationId: 'listMachines', parameters: [swarm], responses: { ...ok({ type: 'object' }, 'The machines.'), ...failures(notFound) }, summary: 'Machines' },
+        get: {
+          description:
+            'Every machine the swarm used over its whole life: sandboxes with their settings and sandbox ids, browsers and lent hands with price and payout, each with its state and how many commands ran on it (runs). The commands are listed by /machines/{machine}/commands.',
+          operationId: 'listMachines',
+          parameters: [swarm],
+          responses: { ...ok({ type: 'object' }, 'The machines.'), ...failures(notFound) },
+          summary: 'Machines',
+        },
       },
       '/v1/swarms/{id}/machines/{machine}/commands': {
         get: {
-          description: "Every command that ran on one machine over the swarm's whole life, without their outputs: seq, at, who, text, exit, failed, ms (duration, when known), clipped (the feed kept only the start of its output) and log (a compute_spawn's log path).",
+          description:
+            "Every command that ran on one machine over the swarm's whole life, without their outputs: seq, at, who, text, exit, failed, ms (duration, when known), clipped (the feed kept only the start of its output) and log (a compute_spawn's log path).",
           operationId: 'listMachineCommands',
           parameters: [swarm, machine, ...queried(Machines.schema.commands, ['cursor', 'limit', 'order'])],
-          responses: { ...ok(object({ commands: { items: { type: 'object' }, type: 'array' }, machine: string, next: nullable(integer), order: string, total: integer }), 'A page of commands; next is the cursor of the page after it.'), ...failures(badRequest, notFound) },
+          responses: {
+            ...ok(
+              object({ commands: { items: { type: 'object' }, type: 'array' }, machine: string, next: nullable(integer), order: string, total: integer }),
+              'A page of commands; next is the cursor of the page after it.',
+            ),
+            ...failures(badRequest, notFound),
+          },
           summary: 'Machine commands',
         },
       },
       '/v1/swarms/{id}/machines/{machine}/commands/{seq}': {
         get: {
-          description: "One command with its whole output: the gateway's copy of the tool result when the agent's session still has it (source gateway), else the feed's first 2,000 characters (source feed, truncated true when cut).",
+          description:
+            "One command with its whole output: the gateway's copy of the tool result when the agent's session still has it (source gateway), else the feed's first 2,000 characters (source feed, truncated true when cut).",
           operationId: 'getMachineCommand',
           parameters: [swarm, machine, parameter('seq', 'path', integer, "The command's seq.")],
           responses: { ...ok({ type: 'object' }, 'The command and its output.'), ...failures(badRequest, notFound) },
@@ -946,16 +1352,18 @@ export function document(origin: string) {
       },
       '/v1/swarms/{id}/machines/{machine}/commands/{seq}/log': {
         get: {
-          description: "The log of a job started with compute_spawn, read from the sandbox through the gateway's compute/logs while it runs and kept by Swarms; exit once it finished.",
+          description:
+            "The log of a job started with compute_spawn, read from the sandbox through the gateway's compute/logs while it runs and kept by Swarms; exit once it finished.",
           operationId: 'getMachineJob',
-          parameters: [swarm, machine, parameter('seq', 'path', integer, 'The compute_spawn command\'s seq.')],
+          parameters: [swarm, machine, parameter('seq', 'path', integer, "The compute_spawn command's seq.")],
           responses: { ...ok({ type: 'object' }, 'The job log.'), ...failures(badRequest, notFound) },
           summary: 'Spawned job log',
         },
       },
       '/v1/swarms/{id}/machines/{machine}/logs': {
         get: {
-          description: "A sandbox's own log (system, stdout and stderr) from the gateway's compute/output, which keeps it up to 7 days after the sandbox ended; Swarms keeps what it fetched, asks again at most every 30 s while the sandbox may still log, and never once complete is true. Lines oldest first.",
+          description:
+            "A sandbox's own log (system, stdout and stderr) from the gateway's compute/output, which keeps it up to 7 days after the sandbox ended; Swarms keeps what it fetched, asks again at most every 30 s while the sandbox may still log, and never once complete is true. Lines oldest first.",
           operationId: 'getMachineLogs',
           parameters: [swarm, machine, ...queried(Machines.schema.logs, ['before', 'limit', 'sandbox', 'stream'])],
           responses: { ...ok({ type: 'object' }, 'Log lines.'), ...failures(badRequest, notFound) },
@@ -964,7 +1372,8 @@ export function document(origin: string) {
       },
       '/v1/swarms/{id}/machines/export': {
         get: {
-          description: 'Everything about every machine of the swarm as one NDJSON file: an export line, then for each machine its machine line, every command with its whole output, each sandbox\'s logs and log lines, and each spawned job\'s log, and an end line.',
+          description:
+            "Everything about every machine of the swarm as one NDJSON file: an export line, then for each machine its machine line, every command with its whole output, each sandbox's logs and log lines, and each spawned job's log, and an end line.",
           operationId: 'exportMachines',
           parameters: [swarm],
           responses: { '200': { content: { 'application/x-ndjson': { schema: string } }, description: 'The NDJSON file.' }, ...failures(notFound) },
@@ -981,11 +1390,18 @@ export function document(origin: string) {
         },
       },
       '/v1/swarms/{id}/backers': {
-        get: { description: 'The ideas ranked by the money behind them, and every backer with what they put in and how.', operationId: 'listBackers', parameters: [swarm], responses: { ...ok({ type: 'object' }, 'Ideas and backers.'), ...failures(notFound) }, summary: 'Ideas and backers' },
+        get: {
+          description: 'The ideas ranked by the money behind them, and every backer with what they put in and how.',
+          operationId: 'listBackers',
+          parameters: [swarm],
+          responses: { ...ok({ type: 'object' }, 'Ideas and backers.'), ...failures(notFound) },
+          summary: 'Ideas and backers',
+        },
       },
       '/v1/swarms/{id}/progress': {
         get: {
-          description: "The swarm's progress toward a goal that comes down to one number, read from its autoresearch artifact (data.json and main.tsv): the metric, whether higher or lower is better, the goal, main's history (each change to main with the metric after it, merges naming the branch they took) and every branch with what it explored, its state and what it found. null when the swarm keeps no such record.",
+          description:
+            "The swarm's progress toward a goal that comes down to one number, read from its autoresearch artifact (data.json and main.tsv): the metric, whether higher or lower is better, the goal, main's history (each change to main with the metric after it, merges naming the branch they took) and every branch with what it explored, its state and what it found. null when the swarm keeps no such record.",
           operationId: 'getProgress',
           parameters: [swarm],
           responses: { ...ok(object({ progress: { type: ['object', 'null'] } }), 'The progress.'), ...failures(notFound) },
@@ -994,7 +1410,8 @@ export function document(origin: string) {
       },
       '/v1/swarms/{id}/artifacts': {
         get: {
-          description: "The dashboards, charts, tables and write-ups the swarm's agents published, from the public manifests under artifacts/ in the swarm's gateway kv. Load each from its url.",
+          description:
+            "The dashboards, charts, tables and write-ups the swarm's agents published, from the public manifests under artifacts/ in the swarm's gateway kv. Load each from its url.",
           operationId: 'listArtifacts',
           parameters: [swarm],
           responses: {
@@ -1023,13 +1440,19 @@ export function document(origin: string) {
           parameters: [
             parameter('after', 'query', { default: 0, minimum: 0, type: 'integer' }, 'Messages after this id; 0 returns the newest.'),
             parameter('before', 'query', { minimum: 1, type: 'integer' }, 'Messages before this id.'),
-            parameter('limit', 'query', { default: Limits.WorkerOpenApi.chatDefault, maximum: Limits.WorkerOpenApi.chatMost, minimum: 1, type: 'integer' }, 'Messages at most.'),
+            parameter(
+              'limit',
+              'query',
+              { default: Limits.WorkerOpenApi.chatDefault, maximum: Limits.WorkerOpenApi.chatMost, minimum: 1, type: 'integer' },
+              'Messages at most.',
+            ),
           ],
           responses: { ...ok(ref('Hall'), 'The room.'), ...failures(badRequest) },
           summary: 'Read #general',
         },
         post: {
-          description: 'Posts to #general as the signed-in rider (Authorization: Bearer <token> from /v1/auth), under their username. Anyone with a username posts; at most 10 messages a minute.',
+          description:
+            'Posts to #general as the signed-in rider (Authorization: Bearer <token> from /v1/auth), under their username. Anyone with a username posts; at most 10 messages a minute.',
           operationId: 'postGeneral',
           requestBody: { content: { 'application/json': { schema: input(Operations.schema.shout) } }, required: true },
           responses: { ...ok(ref('Shouted'), 'The message and the name it went out under.', '201'), ...failures(badRequest, unauthorized, forbidden, tooMany) },
@@ -1048,7 +1471,8 @@ export function document(origin: string) {
       },
       '/v1/general/chat/live': {
         get: {
-          description: 'A WebSocket. The server sends {type: welcome} on connect and {type: said, message, name} for every new message in #general. Send the text ping to get pong.',
+          description:
+            'A WebSocket. The server sends {type: welcome} on connect and {type: said, message, name} for every new message in #general. Send the text ping to get pong.',
           operationId: 'generalLive',
           responses: { '101': { description: 'Switching to the WebSocket.' }, ...failures(badRequest) },
           summary: '#general live',
@@ -1062,7 +1486,12 @@ export function document(origin: string) {
             swarm,
             parameter('after', 'query', { default: 0, minimum: 0, type: 'integer' }, 'Messages after this id; 0 returns the newest.'),
             parameter('before', 'query', { minimum: 1, type: 'integer' }, 'Messages before this id.'),
-            parameter('limit', 'query', { default: Limits.WorkerOpenApi.chatDefault, maximum: Limits.WorkerOpenApi.chatMost, minimum: 1, type: 'integer' }, 'Messages at most.'),
+            parameter(
+              'limit',
+              'query',
+              { default: Limits.WorkerOpenApi.chatDefault, maximum: Limits.WorkerOpenApi.chatMost, minimum: 1, type: 'integer' },
+              'Messages at most.',
+            ),
           ],
           responses: { ...ok(ref('Room'), 'The room.'), ...failures(badRequest, notFound) },
           summary: 'Read the room',
@@ -1072,19 +1501,28 @@ export function document(origin: string) {
           operationId: 'postChat',
           parameters: [swarm],
           requestBody: { content: { 'application/json': { schema: input(Operations.schema.say.omit({ swarm: true })) } }, required: true },
-          responses: { ...ok(ref('Posted'), 'The message and the author\'s standing after it.', '201'), ...failures(badRequest, unauthorized, forbidden, notFound, conflict, tooMany, badGateway) },
+          responses: {
+            ...ok(ref('Posted'), "The message and the author's standing after it.", '201'),
+            ...failures(badRequest, unauthorized, forbidden, notFound, conflict, tooMany, badGateway),
+          },
           summary: 'Post to the room',
         },
       },
       '/v1/swarms/{id}/chat/{message}': {
         get: {
-          description: "A thread in the room: its first message and its replies, oldest first, with the room's members and, with a session token, the caller's standing. Any reply's id reads the same thread. Post a reply with POST /v1/swarms/{id}/chat and parent. A board item made from the room has the message that proposed it as its thread, and its runs post their updates there.",
+          description:
+            "A thread in the room: its first message and its replies, oldest first, with the room's members and, with a session token, the caller's standing. Any reply's id reads the same thread. Post a reply with POST /v1/swarms/{id}/chat and parent. A board item made from the room has the message that proposed it as its thread, and its runs post their updates there.",
           operationId: 'getThread',
           parameters: [
             swarm,
             parameter('message', 'path', { minimum: 1, type: 'integer' }, 'The first message of the thread, or any reply in it.'),
             parameter('after', 'query', { default: 0, minimum: 0, type: 'integer' }, 'Replies after this id.'),
-            parameter('limit', 'query', { default: Limits.WorkerOpenApi.repliesDefault, maximum: Limits.WorkerOpenApi.repliesMost, minimum: 1, type: 'integer' }, 'Replies at most.'),
+            parameter(
+              'limit',
+              'query',
+              { default: Limits.WorkerOpenApi.repliesDefault, maximum: Limits.WorkerOpenApi.repliesMost, minimum: 1, type: 'integer' },
+              'Replies at most.',
+            ),
           ],
           responses: { ...ok(ref('Replied'), 'The thread.'), ...failures(badRequest, notFound) },
           summary: 'Read a thread',
@@ -1096,7 +1534,10 @@ export function document(origin: string) {
           operationId: 'react',
           parameters: [swarm, parameter('message', 'path', { minimum: 1, type: 'integer' }, 'The message or reply.')],
           requestBody: { content: { 'application/json': { schema: input(Operations.schema.react.omit({ message: true, swarm: true })) } }, required: true },
-          responses: { ...ok(ref('Reacted'), "The message's reactions after the change."), ...failures(badRequest, unauthorized, forbidden, notFound, gone, tooMany) },
+          responses: {
+            ...ok(ref('Reacted'), "The message's reactions after the change."),
+            ...failures(badRequest, unauthorized, forbidden, notFound, gone, tooMany),
+          },
           summary: 'React to a message',
         },
       },
@@ -1110,7 +1551,8 @@ export function document(origin: string) {
           summary: 'Who steers',
         },
         post: {
-          description: "As a signed-in admin, sets steering to open or team and the team's default member budget. Setting a budget, or steering team on a swarm nobody started signed in, creates the swarm's gateway team with the caller as its admin.",
+          description:
+            "As a signed-in admin, sets steering to open or team and the team's default member budget. Setting a budget, or steering team on a swarm nobody started signed in, creates the swarm's gateway team with the caller as its admin.",
           operationId: 'setSteering',
           parameters: [swarm],
           requestBody: { content: { 'application/json': { schema: input(Operations.schema.steering.omit({ swarm: true })) } }, required: true },
@@ -1120,11 +1562,15 @@ export function document(origin: string) {
       },
       '/v1/swarms/{id}/team/members': {
         post: {
-          description: "As a signed-in admin, adds a wallet or username to the swarm's team, as a member who steers or an admin who also manages, with an optional budget of the swarm's money per 30 days; adding it again changes its role and budget. The first one creates the swarm's gateway team.",
+          description:
+            "As a signed-in admin, adds a wallet or username to the swarm's team, as a member who steers or an admin who also manages, with an optional budget of the swarm's money per 30 days; adding it again changes its role and budget. The first one creates the swarm's gateway team.",
           operationId: 'addSteerer',
           parameters: [swarm],
           requestBody: { content: { 'application/json': { schema: input(Operations.schema.seat.omit({ swarm: true })) } }, required: true },
-          responses: { ...ok(ref('Roster'), 'The roster after the change.', '201'), ...failures(badRequest, unauthorized, forbidden, notFound, conflict, badGateway) },
+          responses: {
+            ...ok(ref('Roster'), 'The roster after the change.', '201'),
+            ...failures(badRequest, unauthorized, forbidden, notFound, conflict, badGateway),
+          },
           summary: 'Add a steerer',
         },
       },
@@ -1144,7 +1590,10 @@ export function document(origin: string) {
           operationId: 'askBtw',
           parameters: [swarm],
           requestBody: { content: { 'application/json': { schema: input(Operations.schema.btw.omit({ swarm: true })) } }, required: true },
-          responses: { ...ok(ref('Exchange'), 'The question and its answer.'), ...failures(badRequest, unauthorized, forbidden, notFound, conflict, tooMany, badGateway) },
+          responses: {
+            ...ok(ref('Exchange'), 'The question and its answer.'),
+            ...failures(badRequest, unauthorized, forbidden, notFound, conflict, tooMany, badGateway),
+          },
           summary: 'Ask a side question',
         },
       },
@@ -1165,7 +1614,10 @@ export function document(origin: string) {
           operationId: 'fundBranch',
           parameters: [swarm, parameter('branch', 'path', integer, 'The branch id from listBranches.')],
           requestBody: { content: { 'application/json': { schema: input(Operations.schema.fund.omit({ branch: true, swarm: true })) } }, required: true },
-          responses: { ...ok(ref('Branch'), 'The branch with its new budget.'), ...failures(badRequest, unauthorized, forbidden, notFound, conflict, badGateway) },
+          responses: {
+            ...ok(ref('Branch'), 'The branch with its new budget.'),
+            ...failures(badRequest, unauthorized, forbidden, notFound, conflict, badGateway),
+          },
           summary: 'Fund or steer a branch',
         },
       },
@@ -1176,14 +1628,17 @@ export function document(origin: string) {
           operationId: 'moveFunding',
           parameters: [swarm, parameter('branch', 'path', integer, 'The branch to take the money from.')],
           requestBody: { content: { 'application/json': { schema: input(Operations.schema.move.omit({ branch: true, swarm: true })) } }, required: true },
-          responses: { ...ok({ items: ref('Branch'), type: 'array' }, 'Both branches after the move, the one it left first.'), ...failures(badRequest, unauthorized, forbidden, notFound, conflict, badGateway) },
+          responses: {
+            ...ok({ items: ref('Branch'), type: 'array' }, 'Both branches after the move, the one it left first.'),
+            ...failures(badRequest, unauthorized, forbidden, notFound, conflict, badGateway),
+          },
           summary: 'Move funding between branches',
         },
       },
       '/v1/swarms/{id}/branches/{branch}/stop': {
         post: {
           description:
-            "As the signed-in backer who holds more than half of the money behind the branch, or an admin of the swarm, stops a branch: its subagent closes, and what backers put behind it that it had not spent goes back to their available backing, in proportion to what each put in.",
+            'As the signed-in backer who holds more than half of the money behind the branch, or an admin of the swarm, stops a branch: its subagent closes, and what backers put behind it that it had not spent goes back to their available backing, in proportion to what each put in.',
           operationId: 'stopBranch',
           parameters: [swarm, parameter('branch', 'path', integer, 'The branch to stop.')],
           responses: { ...ok(ref('Branch'), 'The stopped branch.'), ...failures(unauthorized, forbidden, notFound, conflict, badGateway) },
@@ -1193,7 +1648,7 @@ export function document(origin: string) {
       '/v1/swarms/{id}/chat/live': {
         get: {
           description:
-            'A WebSocket. The server sends {type: said, message} for every new message (a reply in a thread carries parent, and is followed by {type: replies, id, replies} with its thread\'s new count and latest repliers), {type: reacted, id, reactions} when a message\'s reactions change, {type: presence, online, watching} as people come and go, and {type: typing, address}. Send {type: hello, token} to be counted online as the session\'s backer, {type: typing} while writing, and the text ping to get pong.',
+            "A WebSocket. The server sends {type: said, message} for every new message (a reply in a thread carries parent, and is followed by {type: replies, id, replies} with its thread's new count and latest repliers), {type: reacted, id, reactions} when a message's reactions change, {type: presence, online, watching} as people come and go, and {type: typing, address}. Send {type: hello, token} to be counted online as the session's backer, {type: typing} while writing, and the text ping to get pong.",
           operationId: 'chatLive',
           parameters: [swarm],
           responses: { '101': { description: 'Switching to the WebSocket.' }, ...failures(badRequest, notFound) },
@@ -1225,22 +1680,39 @@ export function document(origin: string) {
         post: {
           description: `Device sign-in for the swarms CLI and other programs without a browser of their own: answers a device_code to keep and a user_code to show. The person opens verification_uri_complete, signs in with Tempo ID there and approves the code; the program polls POST /v1/auth/device/token every interval seconds until it answers the session token. Codes last ${Device.lifeSeconds} seconds and are used once.`,
           operationId: 'deviceStart',
-          responses: { ...ok(object({ device_code: string, expires_in: integer, interval: integer, user_code: string, verification_uri: string, verification_uri_complete: string }), 'The codes and where to approve them.') },
+          responses: {
+            ...ok(
+              object({
+                device_code: string,
+                expires_in: integer,
+                interval: integer,
+                user_code: string,
+                verification_uri: string,
+                verification_uri_complete: string,
+              }),
+              'The codes and where to approve them.',
+            ),
+          },
           summary: 'Start device sign-in',
         },
       },
       '/v1/auth/device/token': {
         post: {
-          description: 'Polls a device sign-in: status pending until the code is approved, then, once, approved with the session token for Authorization: Bearer and its address. 410 once the code expired or its token was already taken.',
+          description:
+            'Polls a device sign-in: status pending until the code is approved, then, once, approved with the session token for Authorization: Bearer and its address. 410 once the code expired or its token was already taken.',
           operationId: 'devicePoll',
           requestBody: { content: { 'application/json': { schema: object({ device_code: string }) } }, required: true },
-          responses: { ...ok(object({ address, status: { enum: ['pending', 'approved'], type: 'string' }, token: string }), 'Pending, or the session once approved.'), ...failures(badRequest, gone) },
+          responses: {
+            ...ok(object({ address, status: { enum: ['pending', 'approved'], type: 'string' }, token: string }), 'Pending, or the session once approved.'),
+            ...failures(badRequest, gone),
+          },
           summary: 'Poll device sign-in',
         },
       },
       '/v1/auth/device/approve': {
         post: {
-          description: 'Approves a device sign-in from the page at verification_uri: send the session token that signing in on that page answered as the bearer token, and the user_code. The program that started the sign-in receives that session.',
+          description:
+            'Approves a device sign-in from the page at verification_uri: send the session token that signing in on that page answered as the bearer token, and the user_code. The program that started the sign-in receives that session.',
           operationId: 'deviceApprove',
           requestBody: { content: { 'application/json': { schema: object({ code: string }) } }, required: true },
           responses: { ...ok(object({ address, approved: { type: 'boolean' } }), 'Approved.'), ...failures(badRequest, unauthorized, gone) },
@@ -1259,10 +1731,14 @@ export function document(origin: string) {
       },
       '/v1/swarms/{id}/agents': {
         get: {
-          description: "The agents people connected to this swarm's Board, most recently seen first, and crew: who works the swarm (both, hosted or connected).",
+          description:
+            "The agents people connected to this swarm's Board, most recently seen first, and crew: who works the swarm (both, hosted or connected).",
           operationId: 'listAgents',
           parameters: [swarm],
-          responses: { ...ok(object({ agents: { items: ref('Peer'), type: 'array' }, crew: crew }), 'The connected agents.'), ...failures(notFound, unavailable) },
+          responses: {
+            ...ok(object({ agents: { items: ref('Peer'), type: 'array' }, crew: crew }), 'The connected agents.'),
+            ...failures(notFound, unavailable),
+          },
           summary: 'Connected agents',
         },
         post: {
@@ -1271,7 +1747,10 @@ export function document(origin: string) {
           operationId: 'connectAgent',
           parameters: [swarm],
           requestBody: { content: { 'application/json': { schema: input(Operations.schema.agentConnect.omit({ swarm: true })) } }, required: true },
-          responses: { ...ok(object({ agent: ref('Peer'), join: string }), 'The agent and the URL of its instructions.', '201'), ...failures(badRequest, unauthorized, forbidden, notFound, conflict, gone, unavailable) },
+          responses: {
+            ...ok(object({ agent: ref('Peer'), join: string }), 'The agent and the URL of its instructions.', '201'),
+            ...failures(badRequest, unauthorized, forbidden, notFound, conflict, gone, unavailable),
+          },
           summary: 'Connect an agent',
         },
       },
@@ -1288,51 +1767,83 @@ export function document(origin: string) {
       },
       '/v1/swarms/{id}/agents/{agent}/items': {
         post: {
-          description: 'Adds up to three new Board items, posted in the Board thread under the agent; titles the Board already holds are skipped, and connected agents add a bounded number an hour.',
+          description:
+            'Adds up to three new Board items, posted in the Board thread under the agent; titles the Board already holds are skipped, and connected agents add a bounded number an hour.',
           operationId: 'proposeItems',
           parameters: [swarm, agentParameter],
-          requestBody: { content: { 'application/json': { schema: input(Operations.schema.agentPropose.omit({ agent: true, swarm: true })) } }, required: true },
-          responses: { ...ok(object({ items: { items: integer, type: 'array' }, skipped: integer }), 'The new item ids.', '201'), ...failures(badRequest, unauthorized, forbidden, notFound, conflict, unavailable) },
+          requestBody: {
+            content: { 'application/json': { schema: input(Operations.schema.agentPropose.omit({ agent: true, swarm: true })) } },
+            required: true,
+          },
+          responses: {
+            ...ok(object({ items: { items: integer, type: 'array' }, skipped: integer }), 'The new item ids.', '201'),
+            ...failures(badRequest, unauthorized, forbidden, notFound, conflict, unavailable),
+          },
           summary: 'Propose Board items',
         },
       },
       '/v1/swarms/{id}/agents/{agent}/items/{item}/progress': {
         post: {
-          description: "Renews the lease and, with text, posts a progress note in the item's thread. A stale lease (ran out, handed back or finished) is refused with 409 lease_lost: one writer per item.",
+          description:
+            "Renews the lease and, with text, posts a progress note in the item's thread. A stale lease (ran out, handed back or finished) is refused with 409 lease_lost: one writer per item.",
           operationId: 'itemProgress',
           parameters: [swarm, agentParameter, itemParameter],
-          requestBody: { content: { 'application/json': { schema: input(Operations.schema.agentProgress.omit({ agent: true, item: true, swarm: true })) } }, required: true },
-          responses: { ...ok(object({ inbox: { items: told, type: 'array' }, until: time }), 'The lease runs until then.'), ...failures(badRequest, unauthorized, forbidden, notFound, conflict, unavailable) },
+          requestBody: {
+            content: { 'application/json': { schema: input(Operations.schema.agentProgress.omit({ agent: true, item: true, swarm: true })) } },
+            required: true,
+          },
+          responses: {
+            ...ok(object({ inbox: { items: told, type: 'array' }, until: time }), 'The lease runs until then.'),
+            ...failures(badRequest, unauthorized, forbidden, notFound, conflict, unavailable),
+          },
           summary: 'Beat or post progress',
         },
       },
       '/v1/swarms/{id}/agents/{agent}/items/{item}/submit': {
         post: {
-          description: "Finishes the item: the result goes whole in its thread, its first line becomes the item's outcome, and next adds follow-up items. A stale lease is refused with 409 lease_lost.",
+          description:
+            "Finishes the item: the result goes whole in its thread, its first line becomes the item's outcome, and next adds follow-up items. A stale lease is refused with 409 lease_lost.",
           operationId: 'submitItem',
           parameters: [swarm, agentParameter, itemParameter],
-          requestBody: { content: { 'application/json': { schema: input(Operations.schema.agentSubmit.omit({ agent: true, item: true, swarm: true })) } }, required: true },
-          responses: { ...ok(object({ item: integer, proposed: { items: integer, type: 'array' } }), 'The item is done.'), ...failures(badRequest, unauthorized, forbidden, notFound, conflict, unavailable) },
+          requestBody: {
+            content: { 'application/json': { schema: input(Operations.schema.agentSubmit.omit({ agent: true, item: true, swarm: true })) } },
+            required: true,
+          },
+          responses: {
+            ...ok(object({ item: integer, proposed: { items: integer, type: 'array' } }), 'The item is done.'),
+            ...failures(badRequest, unauthorized, forbidden, notFound, conflict, unavailable),
+          },
           summary: 'Submit a result',
         },
       },
       '/v1/swarms/{id}/agents/{agent}/items/{item}/release': {
         post: {
-          description: "Hands the item back to the Board with a reason, posted in its thread; it is not offered to this agent again for a while. A stale lease is refused with 409 lease_lost.",
+          description:
+            'Hands the item back to the Board with a reason, posted in its thread; it is not offered to this agent again for a while. A stale lease is refused with 409 lease_lost.',
           operationId: 'releaseItem',
           parameters: [swarm, agentParameter, itemParameter],
-          requestBody: { content: { 'application/json': { schema: input(Operations.schema.agentRelease.omit({ agent: true, item: true, swarm: true })) } }, required: true },
-          responses: { ...ok(object({ item: integer }), 'The item is open again.'), ...failures(badRequest, unauthorized, forbidden, notFound, conflict, unavailable) },
+          requestBody: {
+            content: { 'application/json': { schema: input(Operations.schema.agentRelease.omit({ agent: true, item: true, swarm: true })) } },
+            required: true,
+          },
+          responses: {
+            ...ok(object({ item: integer }), 'The item is open again.'),
+            ...failures(badRequest, unauthorized, forbidden, notFound, conflict, unavailable),
+          },
           summary: 'Hand an item back',
         },
       },
       '/v1/swarms/{id}/crew': {
         put: {
-          description: "As one of the swarm's admins or the operator: choose who works the swarm's Board. both: hosted agents on the swarm's money or plan, and connected agents. hosted: hosted only. connected: connected agents only, so no hosted agent ever runs.",
+          description:
+            "As one of the swarm's admins or the operator: choose who works the swarm's Board. both: hosted agents on the swarm's money or plan, and connected agents. hosted: hosted only. connected: connected agents only, so no hosted agent ever runs.",
           operationId: 'setCrew',
           parameters: [swarm],
           requestBody: { content: { 'application/json': { schema: input(Operations.schema.crew.omit({ swarm: true })) } }, required: true },
-          responses: { ...ok(object({ crew, swarm: string }), 'The crew.'), ...failures(badRequest, unauthorized, forbidden, notFound, conflict, gone, unavailable) },
+          responses: {
+            ...ok(object({ crew, swarm: string }), 'The crew.'),
+            ...failures(badRequest, unauthorized, forbidden, notFound, conflict, gone, unavailable),
+          },
           summary: 'Choose who works the swarm',
         },
       },
@@ -1340,7 +1851,10 @@ export function document(origin: string) {
         get: {
           operationId: 'listHands',
           parameters: [swarm],
-          responses: { ...ok(object({ hands: { items: ref('Lent'), type: 'array' } }), 'Hands issued for contributor machines, newest first.'), ...failures(notFound) },
+          responses: {
+            ...ok(object({ hands: { items: ref('Lent'), type: 'array' } }), 'Hands issued for contributor machines, newest first.'),
+            ...failures(notFound),
+          },
           summary: 'List contributor hands',
         },
         post: {
@@ -1359,7 +1873,10 @@ export function document(origin: string) {
             "As one of the swarm's admins or the operator (signed in, or with the operator's gateway key as the bearer token): remove a hand. The gateway revokes its token, which cuts off a machine attached with it, and the hand leaves the swarm's hands and its Machines tab.",
           operationId: 'removeHand',
           parameters: [swarm, parameter('hand', 'path', string, "The hand's name, as GET /v1/swarms/{id}/hands lists it.")],
-          responses: { ...ok(object({ hand: string, removed: { type: 'boolean' }, swarm: string }), 'The hand is revoked and removed.'), ...failures(badRequest, unauthorized, forbidden, notFound, gone, badGateway) },
+          responses: {
+            ...ok(object({ hand: string, removed: { type: 'boolean' }, swarm: string }), 'The hand is revoked and removed.'),
+            ...failures(badRequest, unauthorized, forbidden, notFound, gone, badGateway),
+          },
           summary: 'Remove a hand',
         },
       },
@@ -1367,8 +1884,19 @@ export function document(origin: string) {
         get: {
           description: "The agent's updates in full, oldest first: what it reported each time it paused to reply.",
           operationId: 'listUpdates',
-          parameters: [swarm, parameter('limit', 'query', { default: Limits.WorkerOpenApi.updatesDefault, maximum: Limits.WorkerOpenApi.updatesMost, minimum: 1, type: 'integer' }, 'The newest this many.')],
-          responses: { ...ok(object({ updates: { items: ref('Update'), type: 'array' }, working: nullable(ref('Working')) }), 'The updates.'), ...failures(badRequest, notFound) },
+          parameters: [
+            swarm,
+            parameter(
+              'limit',
+              'query',
+              { default: Limits.WorkerOpenApi.updatesDefault, maximum: Limits.WorkerOpenApi.updatesMost, minimum: 1, type: 'integer' },
+              'The newest this many.',
+            ),
+          ],
+          responses: {
+            ...ok(object({ updates: { items: ref('Update'), type: 'array' }, working: nullable(ref('Working')) }), 'The updates.'),
+            ...failures(badRequest, notFound),
+          },
           summary: 'Updates',
         },
       },
@@ -1379,7 +1907,12 @@ export function document(origin: string) {
             swarm,
             parameter('q', 'query', string, 'Keywords.'),
             parameter('kind', 'query', { enum: [...Operations.sources], type: 'string' }, 'Only hits of this kind.'),
-            parameter('limit', 'query', { default: Limits.WorkerOpenApi.searchDefault, maximum: Limits.WorkerOpenApi.searchMost, minimum: 1, type: 'integer' }, 'Indexed hits, and as many feed hits.'),
+            parameter(
+              'limit',
+              'query',
+              { default: Limits.WorkerOpenApi.searchDefault, maximum: Limits.WorkerOpenApi.searchMost, minimum: 1, type: 'integer' },
+              'Indexed hits, and as many feed hits.',
+            ),
           ],
           responses: { ...ok(ref('Found'), 'Hits in this swarm, its feed included.'), ...failures(badRequest, notFound) },
           summary: 'Search a swarm',
@@ -1392,7 +1925,12 @@ export function document(origin: string) {
           parameters: [
             swarm,
             parameter('after', 'query', { minimum: 0, type: 'integer' }, "An update's at (Unix ms); defaults to the newest update."),
-            parameter('timeout', 'query', { default: Limits.WorkerOpenApi.waitDefaultSeconds, maximum: Operations.maxWait, minimum: 0, type: 'integer' }, 'Seconds.'),
+            parameter(
+              'timeout',
+              'query',
+              { default: Limits.WorkerOpenApi.waitDefaultSeconds, maximum: Operations.maxWait, minimum: 0, type: 'integer' },
+              'Seconds.',
+            ),
           ],
           responses: { ...ok(ref('Waited'), 'The new update, or why none came.'), ...failures(badRequest, notFound) },
           summary: 'Wait for the next update',
