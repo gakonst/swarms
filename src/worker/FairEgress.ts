@@ -259,7 +259,7 @@ export function binding(env: Cloudflare.Env, deps: Deps = {}) {
               headers: forwardHeaders,
               provider: resource.plan,
               rider: resource.rider,
-              signal: request.signal,
+              signal: AbortSignal.any([request.signal, AbortSignal.timeout(Limits.Boundless.callTimeoutMs)]),
             })
           } catch (error) {
             const message = error instanceof Error ? error.message : String(error)

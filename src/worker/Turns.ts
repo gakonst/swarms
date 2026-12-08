@@ -139,7 +139,7 @@ export const retry: Work.Retry = { ...Limits.Turns.retry }
 
 export const paying: Work.Retry = { backoffMs: Phase.rereadMs, maxAttempts: Limits.Turns.retry.maxAttempts }
 
-export const guards = { autoResume: true, classify: true, fresh: true, gone: true, known: true, ordered: true, since: true, switch: true }
+export const guards = { autoResume: true, classify: true, fresh: true, gone: true, known: true, ordered: true, rotateStalled: true, since: true, switch: true }
 
 export const sponsorWaitMs = Limits.Turns.sponsorWaitMs
 
@@ -274,8 +274,13 @@ export function stuck(self: Swarm) {
     if (progress(self, run).stalled) return true
     if ((self.kv.get<number>('advanced') ?? 0) >= run.started) return false
   }
+  const since = self.kv.get<number>('renewedAt') ?? 0
   const ended = self.ctx.storage.sql
-    .exec<{ spent: string; status: string }>('SELECT status, spent FROM turns WHERE ended_at IS NOT NULL ORDER BY n DESC LIMIT ?', failsToStick)
+    .exec<{ spent: string; status: string }>(
+      'SELECT status, spent FROM turns WHERE started_at >= ? AND ended_at IS NOT NULL ORDER BY n DESC LIMIT ?',
+      since,
+      failsToStick,
+    )
     .toArray()
   return ended.length === failsToStick && ended.every((turn) => turn.status !== 'completed' && BigInt(turn.spent) === 0n)
 }
@@ -865,10 +870,17 @@ async function ending(self: Swarm, row: Store.Row, n: number): Promise<number | 
     await hold(self, fresh, owed(facts(), Date.now()), Run.rev(closing))
     return null
   }
+  const stalled = status !== 'completed' && guards.rotateStalled && stalledStreak(self) >= Limits.Session.stallsToRotate
   const renewed =
     status !== 'completed' &&
-    unusables(self) >= Limits.Session.failsToRotate &&
-    rotate(self, `The agent's session failed ${Limits.Session.failsToRotate} turns in a row with restarts or host crashes and could not recover.`, message)
+    (unusables(self) >= Limits.Session.failsToRotate || stalled) &&
+    rotate(
+      self,
+      stalled
+        ? `The agent's session stalled ${Limits.Session.stallsToRotate} turns in a row with no model or tool calls and could not recover.`
+        : `The agent's session failed ${Limits.Session.failsToRotate} turns in a row with restarts or host crashes and could not recover.`,
+      message,
+    )
   const until = status === 'completed' ? Math.max(Date.now(), run.started + quickMs) : renewed ? Date.now() : (due ?? Date.now())
   await self.move(fresh, { since: run.since, state: 'waiting', until }, Run.rev(closing))
   return until
@@ -988,6 +1000,22 @@ export function unusables(self: Swarm) {
   return crash ? count : 0
 }
 
+export function stalledStreak(self: Swarm) {
+  const since = guards.since ? Math.max(self.kv.get<number>('renewedAt') ?? 0, Session.since(Session.read(Session.kv(self.kv))), born(self)) : 0
+  let count = 0
+  for (const row of self.ctx.storage.sql
+    .exec<{ message: string | null; status: string }>(
+      'SELECT status, message FROM turns WHERE started_at >= ? AND ended_at IS NOT NULL ORDER BY n DESC LIMIT ?',
+      since,
+      Limits.Session.stallsToRotate,
+    )
+    .toArray()) {
+    if (row.status === 'completed' || !row.message || !stalls.test(row.message)) break
+    count += 1
+  }
+  return count
+}
+
 export function rotate(self: Swarm, why: string, detail: string | null) {
   const agent = self.agent()
   if (!agent) return false
@@ -998,6 +1026,7 @@ export function rotate(self: Swarm, why: string, detail: string | null) {
   Session.write(sessions, next, Session.rev(now))
   if (next.kind !== 'Rotating') return false
   if (guards.switch) Leader.retire(self.kv, agent.id)
+  self.kv.put('renewedAt', Date.now())
   self.log(
     'error',
     why +

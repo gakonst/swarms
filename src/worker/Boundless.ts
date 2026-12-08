@@ -787,7 +787,7 @@ export function egress(env: Cloudflare.Env) {
           body: JSON.stringify(chatPayload),
           headers: { 'content-type': 'application/json' },
           method: 'POST',
-          signal: request.signal,
+          signal: AbortSignal.any([request.signal, AbortSignal.timeout(Limits.Boundless.callTimeoutMs)]),
         },
         downshift,
       )

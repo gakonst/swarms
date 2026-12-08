@@ -30,6 +30,7 @@ const inv = {
   monotonicChannel: 'concurrent channel writes never regress cumulativeAmount or deposit',
   parallelSpread: 'concurrent model calls spread across all ready contributors in parallel',
   peerProgress: 'a swarm with connected agents actively makes progress and projects running status',
+  rotateStalled: 'consecutive stalled turns trigger session rotation and clear stuck state',
   routeLentPlans: 'lent plans receive native translated model ids',
 }
 
@@ -90,6 +91,7 @@ const flips = {
   monotonicChannel: false,
   parallelSpread: false,
   peerProgress: false,
+  rotateStalled: false,
   routeLentPlans: false,
 }
 
@@ -126,6 +128,7 @@ async function scenario(seed: string): Promise<Outcome> {
       failover: FairEgress.guards.failoverOnLimit,
       monotonic: Channels.guards.monotonicChannel,
       peerProgress: SwarmModule.guards.peerProgress,
+      rotateStalled: Turns.guards.rotateStalled,
       routePlans: FairEgress.guards.routeLentPlans,
       spread: Pool.guards.parallelSpread,
     }
@@ -137,6 +140,7 @@ async function scenario(seed: string): Promise<Outcome> {
     if (flips.adaptiveMaxTokens) Boundless.guards.adaptiveMaxTokens = false
     if (flips.monotonicChannel) Channels.guards.monotonicChannel = false
     if (flips.peerProgress) SwarmModule.guards.peerProgress = false
+    if (flips.rotateStalled) Turns.guards.rotateStalled = false
 
     try {
       const kv = makeKv()
@@ -439,12 +443,38 @@ async function scenario(seed: string): Promise<Outcome> {
       } finally {
         w.restore()
       }
+
+      const stallKv = makeKv()
+      const stalledMsg = 'The agent made no model call or tool call for 30 minutes, so the swarm stopped the turn to start another.'
+      const stallRows = [
+        { message: stalledMsg, started_at: now - 10, status: 'failed' },
+        { message: stalledMsg, started_at: now - 20, status: 'failed' },
+      ]
+      const fakeSelf = {
+        agent: () => ({ at: now - 100, briefed: true, cursor: 0, id: 'agt_stalled', instructed: true, url: '' }),
+        ctx: {
+          storage: {
+            sql: {
+              exec: (_query: string, since: number, limit: number) => ({
+                toArray: () => stallRows.filter((row) => row.started_at >= since).slice(0, limit),
+              }),
+            },
+          },
+        },
+        kv: stallKv,
+      } as never
+      const streak = Turns.guards.rotateStalled ? Turns.stalledStreak(fakeSelf) : 0
+      steps += 1
+      if (streak < Limits.Session.stallsToRotate) {
+        fail(inv.rotateStalled, 'expected stalledStreak >= ' + Limits.Session.stallsToRotate + ', got ' + streak)
+      }
     } finally {
       Boundless.guards.adaptiveMaxTokens = prevGuards.adaptive
       Pool.guards.fairBalance = prevGuards.balance
       FairEgress.guards.failoverOnLimit = prevGuards.failover
       Channels.guards.monotonicChannel = prevGuards.monotonic
       SwarmModule.guards.peerProgress = prevGuards.peerProgress
+      Turns.guards.rotateStalled = prevGuards.rotateStalled
       FairEgress.guards.routeLentPlans = prevGuards.routePlans
       Pool.guards.parallelSpread = prevGuards.spread
     }
@@ -467,4 +497,5 @@ export const canaries: Canary[] = [
   { flip: flip('adaptiveMaxTokens'), invariant: inv.adaptiveMaxTokens, name: 'fair.adaptiveMaxTokens', scenario: 'parallel-fair-progress', seeds: ['1', '2'] },
   { flip: flip('monotonicChannel'), invariant: inv.monotonicChannel, name: 'fair.monotonicChannel', scenario: 'parallel-fair-progress', seeds: ['1', '2'] },
   { flip: flip('peerProgress'), invariant: inv.peerProgress, name: 'fair.peerProgress', scenario: 'parallel-fair-progress', seeds: ['1', '2'] },
+  { flip: flip('rotateStalled'), invariant: inv.rotateStalled, name: 'fair.rotateStalled', scenario: 'parallel-fair-progress', seeds: ['1', '2'] },
 ]

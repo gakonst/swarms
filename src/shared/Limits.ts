@@ -450,6 +450,7 @@ export const Boundless = {
   maxRetries: 2,
   retryMs: 1_500,
   voucherRetryMs: 150,
+  callTimeoutMs: 180_000,
 } as const
 
 export const E2b = {
@@ -904,6 +905,7 @@ export const Turns = {
 
 export const Session = {
   failsToRotate: 2,
+  stallsToRotate: 2,
   rotationsPerDay: 12,
   dayMs: 24 * 60 * 60_000,
   handoffItems: 12,
@@ -915,6 +917,8 @@ export const Session = {
 export const SessionWhy: Record<keyof typeof Session, string> = {
   failsToRotate:
     "After this many failed turns in a row, each a restart, host crash, memory reset or stall with at least one crash among them, the agent's session counts as unusable and the swarm starts a fresh one.",
+  stallsToRotate:
+    "After this many consecutive turns stall with no model or tool calls, the agent's session is treated as wedged and rotated to a fresh one automatically.",
   rotationsPerDay: 'The swarm starts at most this many fresh agent sessions in a day; past it, it pauses and says why.',
   dayMs: 'The window the rotation limit counts over.',
   handoffItems: "A fresh session's first turn lists at most this many Board items of each kind.",
