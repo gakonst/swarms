@@ -157,7 +157,7 @@ async function world(seed: string): Promise<Outcome> {
       if (capped) {
         const until = Math.ceil((now + random.int(10, 120) * 60_000) / 1000) * 1000
         if ((limited.get(rider) ?? 0) <= now) limited.set(rider, until)
-        sent.push({ at: now, credentials, ok: false, until: limited.get(rider) ?? until })
+        sent.push({ at: now, credentials, ok: false, until: Math.min(limited.get(rider) ?? until, now + Limits.Drive.limitMostMs) })
         return Response.json(
           { detail: 'Claude plan rate limit reached; resets_at: ' + Math.floor((limited.get(rider) ?? until) / 1000), status: 429 },
           { status: 429 },
