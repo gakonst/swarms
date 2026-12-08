@@ -346,7 +346,7 @@ export function dispatched(items: readonly Pick<Item, 'id' | 'source' | 'title'>
       '#' + item.id + (item.source === 'human' ? ' (from a rider)' : '') + ' ' + item.title,
       ...(notes.get(item.id) ?? []).map((note) => '  In its thread, ' + note),
     ]),
-    'Work on them in order. End your update with one line per item: "Done: #id" when it is finished, or "Dead end: #id why" when it cannot work. Write "Goal met" on its own line only when the goal is reached and nothing is left.',
+    'Always drive the top-line goal forward end-to-end: consolidate redundant short nudges (like "go on", "continue", "explore") immediately and spend your compute solving concrete tasks toward the goal in parallel via spawn_agent. End your update with one line per item: "Done: #id" when it is finished, or "Dead end: #id why" when it cannot work, plus a "Next items:" block of concrete parallel follow-ups whenever goal work remains. Write "Goal met" on its own line only when the goal is reached and nothing is left.',
   ].join('\n')
 }
 

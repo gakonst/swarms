@@ -1405,6 +1405,18 @@ export async function ownSignIn(env: Cloudflare.Env, input: Input<'ownPlan'>, ad
   return unrouted(parsed.value.plan, relayed(await Runtime.signIn(env, gate.rider, parsed.value.plan)))
 }
 
+async function wakeRiderSwarms(env: Cloudflare.Env, rider: Address) {
+  const rows = await env.DB.prepare("SELECT id FROM swarms WHERE archived_at IS NULL AND form != 'tree'").all<{ id: string }>()
+  const ids = (rows.results ?? []).map((row) => row.id)
+  await Promise.allSettled(
+    ids.map((id) =>
+      stub(env, id)
+        .riderSignedIn(id, rider)
+        .catch(() => false),
+    ),
+  )
+}
+
 export async function ownSignedIn(env: Cloudflare.Env, input: Input<'ownCode'>, address?: Address): Promise<Problem.Result<OwnAi>> {
   const parsed = parse(schema.ownCode, input)
   if (!parsed.ok) return parsed
@@ -1417,12 +1429,15 @@ export async function ownSignedIn(env: Cloudflare.Env, input: Input<'ownCode'>, 
     const read = await ownAi(env, address)
     if (!read.ok) return read
     if (!read.value.plans.codex) return soon(parsed.value.plan)
-    return Key.access(read.value).plans.get('codex')?.at === 'signed-in'
-      ? read
-      : Problem.fail(Limits.Http.conflict, 'conflict', 'Not connected yet: enter the code on the ChatGPT page, then Finish again.')
+    if (Key.access(read.value).plans.get('codex')?.at === 'signed-in') {
+      await wakeRiderSwarms(env, gate.rider)
+      return read
+    }
+    return Problem.fail(Limits.Http.conflict, 'conflict', 'Not connected yet: enter the code on the ChatGPT page, then Finish again.')
   }
   const done = unrouted(parsed.value.plan, relayed(await Runtime.signedIn(env, gate.rider, parsed.value.plan, parsed.value.code)))
   if (!done.ok) return done
+  await wakeRiderSwarms(env, gate.rider)
   return ownAi(env, address)
 }
 

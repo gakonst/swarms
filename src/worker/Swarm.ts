@@ -373,6 +373,18 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     return { changed, lenders: Pool.lenders(this.kv).map((one) => one.rider) }
   }
 
+  async riderSignedIn(swarm: string, rider: Address): Promise<boolean> {
+    this.kv.put('id', swarm)
+    const row = await this.found(swarm)
+    if (!row || row.archived_at) return false
+    const who = rider.toLowerCase() as Address
+    const listed = Pool.riders(this.kv, row).some((one) => one.toLowerCase() === who)
+    if (!listed) return false
+    Pool.forgetRead(this.kv, who)
+    await this.wake('money')
+    return true
+  }
+
   async acquireResource(swarm: string, input: { exclude?: string[] | undefined; harness: Setup.Harness }): Promise<Pool.Acquired | null> {
     this.kv.put('id', swarm)
     const now = Date.now()
@@ -622,6 +634,7 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
   }
 
   reason(): string | null {
+    if (guards.peerProgress && Drive.activePeers(this, Date.now()) > 0) return null
     const paused = Phase.paused(this.run())
     if (paused) return Phase.reason(paused)
     if (!Turns.stuck(this)) return null

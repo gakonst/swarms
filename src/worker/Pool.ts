@@ -121,6 +121,13 @@ export function rest(kv: Kv, rider: string, until: number) {
   kv.put('pool:rest:' + lower(rider), until)
 }
 
+export function forgetRead(kv: Kv, rider: Address) {
+  const who = lower(rider)
+  kv.delete('pool:read:' + who)
+  kv.delete('pool:rest:' + who)
+  kv.delete(creditRestKey)
+}
+
 export function unrest(kv: Kv) {
   for (const one of lenders(kv)) kv.delete('pool:rest:' + lower(one.rider))
   kv.delete(creditRestKey)

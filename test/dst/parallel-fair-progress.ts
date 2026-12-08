@@ -119,6 +119,7 @@ async function scenario(seed: string): Promise<Outcome> {
     const Turns = await load<typeof TurnsModule>('src/worker/Turns.ts')
     const { id: swarmId, world } = await import('../run.ts')
     const Store = await import('../../src/worker/Store.ts')
+    const Status = await import('../../src/shared/Status.ts')
     const SwarmModule = await import('../../src/worker/Swarm.ts')
     applied()
 
@@ -406,6 +407,8 @@ async function scenario(seed: string): Promise<Outcome> {
           } else {
             await w.swarm.syncPeerState(swarmId)
             const liveRow = await Store.find(w.env, swarmId)
+            const liveWhy = w.swarm.why()
+            if (liveRow) Status.standing({ ...Store.summary(liveRow), why: liveWhy })
             steps += 1
             if (!liveRow || liveRow.status !== 'running' || liveRow.why !== null) {
               fail(
@@ -442,6 +445,14 @@ async function scenario(seed: string): Promise<Outcome> {
         }
       } finally {
         w.restore()
+      }
+
+      const wakeKv = makeKv()
+      wakeKv.put('pool:read:' + riders[0]!, { at: now, runs: [] })
+      Pool.rest(wakeKv, riders[0]!, now + Limits.Drive.limitFirstMs)
+      Pool.forgetRead(wakeKv, riders[0]!)
+      if (wakeKv.get('pool:read:' + riders[0]!) !== undefined || Pool.resting(wakeKv, riders[0]!, now) !== null) {
+        fail(inv.failoverOnLimit, 'Pool.forgetRead did not clear cached read and rest state')
       }
 
       const stallKv = makeKv()
