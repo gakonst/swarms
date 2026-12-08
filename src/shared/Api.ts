@@ -257,10 +257,13 @@ export type Config = {
   reserve: string
   rpc: string
   credit: Credit | null
+  machChannel?: MachChannel | undefined
   tokens: { address: `0x${string}`; id: Currency; symbol: string }[]
 }
 
 export type Credit = { owner: `0x${string}`; recipient: `0x${string}` }
+
+export type MachChannel = { escrow: `0x${string}`; feeToken: `0x${string}`; operator: `0x${string}`; payee: `0x${string}`; token: `0x${string}` }
 
 export type Brief = Omit<Update, 'text'> & { excerpt: string }
 

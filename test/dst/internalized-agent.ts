@@ -4,6 +4,9 @@ import { registerHooks } from 'node:module'
 import { join } from 'node:path'
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
+import { Credential } from 'mppx'
+import { createJsonChannelStore, Mppx, tempo } from 'mppx/client'
+import { encodeAbiParameters, keccak256, pad, parseAbiParameters, toBytes } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import * as Limits from '../../src/shared/Limits.ts'
 import * as Setup from '../../src/shared/Setup.ts'
@@ -908,6 +911,225 @@ async function internalizedAgent(seed: string): Promise<Outcome> {
     })
     if (!parsedModal || parsedModal.state !== 'paused' || parsedModal.pause.why !== 'money' || parsedModal.pause.provider?.name !== 'e2b')
       fail('legacy modal phase', JSON.stringify(parsedModal))
+
+    const Chain = (await import('../../src/worker/Chain.ts')) as typeof import('../../src/worker/Chain.ts')
+    const machSwarm = 'mach-' + random.int(1000, 9999)
+    const machSwarmAddr = await Wallet.address(currentEnv, machSwarm)
+    if (!machSwarmAddr) fail('mach channel', 'failed to derive swarm address')
+    else {
+      const backerA = '0x2222222222222222222222222222222222222222' as `0x${string}`
+      const backerB = '0x3333333333333333333333333333333333333333' as `0x${string}`
+      const channelIdA = ('0x' + 'aa'.repeat(32)) as `0x${string}`
+      const channelIdB = ('0x' + 'bb'.repeat(32)) as `0x${string}`
+      const topicOpened = keccak256(toBytes('ChannelOpened(bytes32,address,address,address,address,address,bytes32,bytes32,uint96)'))
+      const abiParams = parseAbiParameters('address operator, address token, address authorizedSigner, bytes32 salt, bytes32 expiringNonceHash, uint96 deposit')
+      const makeLog = (
+        channelId: `0x${string}`,
+        payer: `0x${string}`,
+        payee: `0x${string}`,
+        operator: `0x${string}`,
+        token: `0x${string}`,
+        authorizedSigner: `0x${string}`,
+        deposit: bigint,
+      ) => ({
+        address: Chain.escrow,
+        data: encodeAbiParameters(abiParams, [
+          operator,
+          token,
+          authorizedSigner,
+          ('0x' + '11'.repeat(32)) as `0x${string}`,
+          ('0x' + '00'.repeat(32)) as `0x${string}`,
+          deposit,
+        ]),
+        logIndex: '0x0',
+        topics: [topicOpened, channelId, pad(payer, { size: 32 }), pad(payee, { size: 32 })],
+      })
+      const receipts = new Map<string, { logs: ReturnType<typeof makeLog>[]; status: string }>([
+        [
+          '0x' + 'a1'.repeat(32),
+          { logs: [makeLog(channelIdA, backerA, Chain.boundlessPayee, Chain.boundlessOperator, Chain.mach.address, machSwarmAddr, 1_000_000n)], status: '0x1' },
+        ],
+        [
+          '0x' + 'a2'.repeat(32),
+          { logs: [makeLog(channelIdB, backerB, Chain.boundlessPayee, Chain.boundlessOperator, Chain.mach.address, machSwarmAddr, 2_000_000n)], status: '0x1' },
+        ],
+        [
+          '0x' + 'b1'.repeat(32),
+          { logs: [makeLog(channelIdA, backerA, Chain.boundlessPayee, Chain.boundlessOperator, Chain.mach.address, backerB, 1_000_000n)], status: '0x1' },
+        ],
+        [
+          '0x' + 'b2'.repeat(32),
+          { logs: [makeLog(channelIdA, backerA, backerB, Chain.boundlessOperator, Chain.mach.address, machSwarmAddr, 1_000_000n)], status: '0x1' },
+        ],
+        [
+          '0x' + 'b3'.repeat(32),
+          { logs: [makeLog(channelIdA, backerA, Chain.boundlessPayee, backerB, Chain.mach.address, machSwarmAddr, 1_000_000n)], status: '0x1' },
+        ],
+      ])
+      const depositRows: { amount_micro: string; hash: string; log_idx: number; swarm: string }[] = []
+      const fakeDb = {
+        async batch(stmts: { run: () => Promise<void> }[]) {
+          await Promise.all(stmts.map((st) => st.run()))
+          return []
+        },
+        prepare(sql: string) {
+          return {
+            bind(...args: unknown[]) {
+              return {
+                async all() {
+                  if (sql.includes('SELECT log_idx FROM swarm_deposits')) {
+                    const h = String(args[0])
+                    return { results: depositRows.filter((r) => r.hash === h).map((r) => ({ log_idx: r.log_idx })) }
+                  }
+                  if (sql.includes('SELECT amount_micro FROM swarm_deposits')) {
+                    const sw = String(args[0])
+                    return { results: depositRows.filter((r) => r.swarm === sw).map((r) => ({ amount_micro: r.amount_micro })) }
+                  }
+                  return { results: [] }
+                },
+                async first() {
+                  if (sql.includes('SUM(CAST(amount_micro')) {
+                    const sw = String(args[0])
+                    const total = depositRows.filter((r) => r.swarm === sw).reduce((acc, r) => acc + BigInt(r.amount_micro), 0n)
+                    return { total: String(total) }
+                  }
+                  return null
+                },
+                async run() {
+                  if (sql.includes('INSERT OR IGNORE INTO swarm_deposits')) {
+                    const hash = String(args[0])
+                    const logIdx = Number(args[1])
+                    if (!depositRows.some((r) => r.hash === hash && r.log_idx === logIdx)) {
+                      depositRows.push({ amount_micro: String(args[5]), hash, log_idx: logIdx, swarm: String(args[2]) })
+                    }
+                  }
+                },
+              }
+            },
+          }
+        },
+      }
+      const prevFetch = globalThis.fetch
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+        if (url === 'https://rpc.tempo.test') {
+          const body = JSON.parse(String(init?.body ?? '{}')) as
+            { id?: number; method?: string; params?: string[] } | { id?: number; method?: string; params?: string[] }[]
+          if (Array.isArray(body)) return Response.json(body.map((item) => ({ id: item.id ?? 1, jsonrpc: '2.0', result: '0x0' })))
+          if (body.method === 'eth_call') return Response.json({ id: body.id ?? 1, jsonrpc: '2.0', result: '0x0' })
+          if (body.method === 'eth_getTransactionReceipt') {
+            const hash = String(body.params?.[0] ?? '')
+            return Response.json({ id: body.id ?? 1, jsonrpc: '2.0', result: receipts.get(hash) ?? null })
+          }
+        }
+        return prevFetch(input, init)
+      }) as typeof globalThis.fetch
+      try {
+        const machEnv = { ...currentEnv, DB: fakeDb, TEMPO_RPC: 'https://rpc.tempo.test' } as unknown as Cloudflare.Env
+        const badSwarm = machSwarm + '-auth'
+        const badSigner = await Wallet.credited(machEnv, badSwarm, '0x' + 'b1'.repeat(32))
+        if (badSigner.ok) fail('mach channel auth', 'accepted ChannelOpened with wrong authorizedSigner')
+        const badPayee = await Wallet.credited(machEnv, badSwarm, '0x' + 'b2'.repeat(32))
+        if (badPayee.ok) fail('mach channel auth', 'accepted ChannelOpened with wrong payee')
+        const badOp = await Wallet.credited(machEnv, badSwarm, '0x' + 'b3'.repeat(32))
+        if (badOp.ok) fail('mach channel auth', 'accepted ChannelOpened with wrong operator')
+
+        const credited1 = await Wallet.credited(machEnv, machSwarm, '0x' + 'a1'.repeat(32))
+        if (!credited1.ok || !credited1.value.created || credited1.value.credit.left !== '1.000000') {
+          fail('mach channel credit', 'expected 1.000000 MACH channel credit, got ' + JSON.stringify(credited1))
+        }
+        const plan = await Boundless.selectPayment(machEnv, machSwarm)
+        if (!plan || !plan.mach || plan.currencies[0]?.toLowerCase() !== Chain.mach.address.toLowerCase()) {
+          fail(
+            'mach channel spend',
+            'Boundless.selectPayment did not select MACH channel: ' + JSON.stringify(plan ? { currencies: plan.currencies, mach: plan.mach } : null),
+          )
+        } else {
+          const planAddr = typeof plan.account === 'string' ? plan.account : plan.account?.address
+          if (planAddr?.toLowerCase() !== backerA.toLowerCase()) {
+            fail('mach channel spend', 'delegated payer mismatch: ' + planAddr)
+          }
+          const scope = machSwarm + ':boundless'
+          const stub = (
+            machEnv as unknown as {
+              CHANNELS: {
+                get(id: unknown): { del(k: string): Promise<void>; get(k: string): Promise<string | null>; put(k: string, v: string): Promise<void> }
+                idFromName(n: string): unknown
+              }
+            }
+          ).CHANNELS.get((machEnv as unknown as { CHANNELS: { idFromName(n: string): unknown } }).CHANNELS.idFromName(scope))
+          const channelStore = createJsonChannelStore({
+            delete: async (k) => stub.del(k),
+            get: async (k) => (await stub.get(k)) ?? undefined,
+            set: async (k, v) => stub.put(k, v),
+          })
+          const reqObj = {
+            amount: '7921',
+            currency: Chain.mach.address,
+            methodDetails: {
+              chainId: Chain.chain.id,
+              escrowContract: Chain.escrow,
+              feeToken: Chain.tokens.usdce.address,
+              operator: Chain.boundlessOperator,
+              sessionProtocol: 'v2',
+            },
+            recipient: Chain.boundlessPayee,
+            suggestedDeposit: '1000000',
+            unitType: 'request',
+          }
+          const b64 = (x: unknown) => Buffer.from(JSON.stringify(x)).toString('base64url')
+          let gotAuth = ''
+          const mock402: typeof fetch = async (input, init) => {
+            const auth = (input instanceof Request ? input.headers : new Headers(init?.headers)).get('authorization')
+            if (!auth) {
+              return new Response('payment required', {
+                headers: {
+                  'www-authenticate':
+                    'Payment id="chal-mach", realm="boundless.test", method="tempo", intent="session", request="' +
+                    b64(reqObj) +
+                    '", expires="2099-01-01T00:00:00.000Z"',
+                },
+                status: 402,
+              })
+            }
+            gotAuth = auth
+            return Response.json({ ok: true })
+          }
+          const mppxClient = Mppx.create({
+            fetch: mock402,
+            methods: [tempo({ account: plan.account, channelStore, currencies: plan.currencies, ...(plan.maxDeposit ? { maxDeposit: plan.maxDeposit } : {}) })],
+            polyfill: false,
+          })
+          const paidRes = await mppxClient.fetch('https://boundless.test/mpp/v1/chat/completions', {
+            body: '{}',
+            headers: { 'content-type': 'application/json' },
+            method: 'POST',
+          })
+          if (paidRes.status !== 200 || !gotAuth) fail('mach channel spend', 'mppx voucher payment failed: status=' + paidRes.status)
+          const cred = Credential.deserialize(gotAuth) as {
+            payload?: { action?: string; cumulativeAmount?: string; descriptor?: { authorizedSigner?: string } }
+          }
+          if (
+            cred.payload?.action !== 'voucher' ||
+            cred.payload?.cumulativeAmount !== '7921' ||
+            cred.payload?.descriptor?.authorizedSigner?.toLowerCase() !== machSwarmAddr.toLowerCase()
+          ) {
+            fail('mach channel spend', 'unexpected voucher payload: ' + JSON.stringify(cred.payload))
+          }
+          const replayed = await Wallet.credited(machEnv, machSwarm, '0x' + 'a1'.repeat(32))
+          if (!replayed.ok || replayed.value.created || replayed.value.credit.spent !== '0.007921') {
+            fail('mach channel credit', 'replay clobbered channel cumulative spend: ' + JSON.stringify(replayed))
+          }
+          const credited2 = await Wallet.credited(machEnv, machSwarm, '0x' + 'a2'.repeat(32))
+          if (!credited2.ok || !credited2.value.created || credited2.value.credit.left !== '2.992079') {
+            fail('mach channel credit', 'second MACH channel not stacked cleanly: ' + JSON.stringify(credited2))
+          }
+        }
+        steps += 6
+      } finally {
+        globalThis.fetch = prevFetch
+      }
+    }
     return { steps, violations }
   } finally {
     restoreGuard()
@@ -949,4 +1171,6 @@ export const canaries: Canary[] = [
   guardCanary('internalized.durable-subagents', 'NanocodeApp', 'durableSubagents', 'durable subagents config'),
   guardCanary('internalized.wallet-isolation', 'Wallet', 'swarmIsolation', 'wallet swarm isolation'),
   guardCanary('internalized.channels-delete', 'Channels', 'deleteClears', 'channels sqlite durability'),
+  guardCanary('internalized.mach-channel-auth', 'Wallet', 'machChannelAuth', 'mach channel auth'),
+  guardCanary('internalized.mach-channel-spend', 'Boundless', 'machChannel', 'mach channel spend'),
 ]

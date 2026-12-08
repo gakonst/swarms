@@ -77,7 +77,9 @@ export function step(wallet: Wallet, event: Event): Wallet {
     case 'undone':
       return wallet.at === 'verifying' && wallet.face.address === lower(event.address) ? anonymous : wallet
     case 'restored':
-      return wallet.at === 'recalled' ? { address: wallet.face.address, at: 'guest', email: wallet.face.email, held: remembered(wallet, wallet.face.address) } : wallet
+      return wallet.at === 'recalled'
+        ? { address: wallet.face.address, at: 'guest', email: wallet.face.email, held: remembered(wallet, wallet.face.address) }
+        : wallet
     case 'signedIn': {
       const session = { ...event.session, address: lower(event.session.address) }
       const held: Held = event.balances ? { at: 'read', balances: event.balances } : remembered(wallet, session.address)
@@ -95,7 +97,9 @@ export function step(wallet: Wallet, event: Event): Wallet {
     case 'disconnected':
       return anonymous
     case 'held':
-      return (wallet.at === 'guest' || wallet.at === 'signed') && owner(wallet) === lower(event.address) ? { ...wallet, held: { at: 'read', balances: event.balances } } : wallet
+      return (wallet.at === 'guest' || wallet.at === 'signed') && owner(wallet) === lower(event.address)
+        ? { ...wallet, held: { at: 'read', balances: event.balances } }
+        : wallet
   }
 }
 
@@ -111,11 +115,32 @@ export function shown(wallet: Wallet): State {
       return empty
     case 'recalled':
     case 'verifying':
-      return { ...empty, account: wallet.face.account, address: wallet.face.address, balance: wallet.face.balance === undefined ? undefined : BigInt(wallet.face.balance), email: wallet.face.email, pending: true }
+      return {
+        ...empty,
+        account: wallet.face.account,
+        address: wallet.face.address,
+        balance: wallet.face.balance === undefined ? undefined : BigInt(wallet.face.balance),
+        email: wallet.face.email,
+        pending: true,
+      }
     case 'guest':
-      return { ...empty, address: wallet.address, balance: sum(wallet.held), balances: wallet.held.at === 'read' ? wallet.held.balances : {}, email: wallet.email }
+      return {
+        ...empty,
+        address: wallet.address,
+        balance: sum(wallet.held),
+        balances: wallet.held.at === 'read' ? wallet.held.balances : {},
+        email: wallet.email,
+      }
     case 'signed':
-      return { account: wallet.account, address: wallet.session.address, balance: sum(wallet.held), balances: wallet.held.at === 'read' ? wallet.held.balances : {}, email: wallet.email, pending: false, session: wallet.session }
+      return {
+        account: wallet.account,
+        address: wallet.session.address,
+        balance: sum(wallet.held),
+        balances: wallet.held.at === 'read' ? wallet.held.balances : {},
+        email: wallet.email,
+        pending: false,
+        session: wallet.session,
+      }
   }
 }
 
@@ -158,7 +183,11 @@ let ready: Awaited<ReturnType<typeof load>> | undefined
 
 async function load(config: Config) {
   verifyUrl = new URL(Site.at(config.auth), location.href).href
-  const [{ Accounts }, { dialog, siwe }, internal] = await Promise.all([import('accounts'), import('accounts/plugins'), import.meta.env.SSR ? undefined : import('accounts/internal')])
+  const [{ Accounts }, { dialog, siwe }, internal] = await Promise.all([
+    import('accounts'),
+    import('accounts/plugins'),
+    import.meta.env.SSR ? undefined : import('accounts/internal'),
+  ])
   const accounts = Accounts.create({ chain: config.chainId, fetch: primed, guest: true, plugins: [dialog(), siwe({ auth: Site.at(config.auth) })] })
   internal?.Actions.dialog.preload(accounts.config)
   return accounts
@@ -188,7 +217,13 @@ export function prime(config: Config) {
   if (fixture || server || state.session) return
   if (primer && Date.now() - primer.at < Limits.WebWallet.primerMs) return
   const url = challengeUrl(config)
-  const response = fetch(url, { body: JSON.stringify({ chainId: config.chainId }), credentials: 'same-origin', headers: { 'content-type': 'application/json' }, method: 'POST', redirect: 'manual' })
+  const response = fetch(url, {
+    body: JSON.stringify({ chainId: config.chainId }),
+    credentials: 'same-origin',
+    headers: { 'content-type': 'application/json' },
+    method: 'POST',
+    redirect: 'manual',
+  })
   response.catch(() => {})
   primer = { at: Date.now(), response, url }
 }
@@ -253,7 +288,13 @@ function first(session: Session | undefined): Wallet {
   if (!session) return seen ? { at: 'recalled', face: { ...seen, address: lower(seen.address) } } : anonymous
   const recalled: Wallet = seen ? { at: 'recalled', face: { ...seen, address: lower(seen.address) } } : anonymous
   const address = lower(session.address)
-  return { account: owner(recalled) === address && recalled.at === 'recalled' ? recalled.face.account : undefined, at: 'signed', email: email(recalled, address), held: remembered(recalled, address), session: { ...session, address } }
+  return {
+    account: owner(recalled) === address && recalled.at === 'recalled' ? recalled.face.account : undefined,
+    at: 'signed',
+    email: email(recalled, address),
+    held: remembered(recalled, address),
+    session: { ...session, address },
+  }
 }
 
 let now: Wallet = first(stored())
@@ -301,7 +342,11 @@ function apply(event: Event) {
   if (next === now) return
   now = next
   state = shown(now)
-  assert(state.address === lower(state.address) && (!state.session || state.session.address === state.address), 'the wallet shows one lowercase address, the session one when signed in', { address: state.address, session: state.session?.address })
+  assert(
+    state.address === lower(state.address) && (!state.session || state.session.address === state.address),
+    'the wallet shows one lowercase address, the session one when signed in',
+    { address: state.address, session: state.session?.address },
+  )
   if (state.session?.token !== before.session?.token) {
     Api.authorize(state.session?.token)
     if (!fixture) {
@@ -331,7 +376,8 @@ export function snapshot() {
 
 function asked() {
   if (scene.has('hang')) return new Promise<never>(() => {})
-  if (scene.has('deny')) return new Promise<never>((_, reject) => setTimeout(() => reject(new Error('You declined the request in Tempo ID.')), Limits.Client.walletDenyMs * pace))
+  if (scene.has('deny'))
+    return new Promise<never>((_, reject) => setTimeout(() => reject(new Error('You declined the request in Tempo ID.')), Limits.Client.walletDenyMs * pace))
   return new Promise((resolve) => setTimeout(resolve, Limits.Client.walletApproveMs * pace))
 }
 
@@ -435,7 +481,8 @@ async function read(token: string, at: number) {
 
 export async function named() {
   const account = state.account ?? (await identify())
-  if (state.session && !account?.name) throw Object.assign(new Error('Pick a username first: people see it beside what you steer.'), { code: 'username_required' })
+  if (state.session && !account?.name)
+    throw Object.assign(new Error('Pick a username first: people see it beside what you steer.'), { code: 'username_required' })
 }
 
 export async function rename(name: string | null) {
@@ -465,13 +512,20 @@ type Primed = { account: Address; payment: Payment; pay: () => Promise<{ transac
 let prepared: Primed | undefined
 
 export async function primePay(config: Config, payment: Payment) {
+  if (payment.token === 'mach' && config.machChannel) return
   const session = state.session
   const token = config.tokens.find((item) => item.id === payment.token)
   if (fixture || server || !session || !token || (prepared && same(prepared, session.address, payment))) return
   try {
     const accounts = await wallet(config)
     if (lower(await accounts.guest.get()) === session.address) return
-    const preloaded = await accounts.pay.preload({ account: session.address, amount: decimal(payment.amount), memo: payment.memo, to: payment.to, token: token.address })
+    const preloaded = await accounts.pay.preload({
+      account: session.address,
+      amount: decimal(payment.amount),
+      memo: payment.memo,
+      to: payment.to,
+      token: token.address,
+    })
     if (state.session?.address === session.address) prepared = { account: session.address, pay: () => preloaded.pay(), payment }
   } catch {
     return
@@ -479,12 +533,17 @@ export async function primePay(config: Config, payment: Payment) {
 }
 
 const same = (held: Primed, account: Address, payment: Payment) =>
-  held.account === account && held.payment.amount === payment.amount && held.payment.memo === payment.memo && held.payment.to === payment.to && held.payment.token === payment.token
+  held.account === account &&
+  held.payment.amount === payment.amount &&
+  held.payment.memo === payment.memo &&
+  held.payment.to === payment.to &&
+  held.payment.token === payment.token
 
 export async function send(config: Config, input: Payment) {
   if (fixture) {
     const [fixtures] = await Promise.all([import('./fixtures.ts'), asked()])
-    if (Object.values(fixtures.balances).reduce((sum, value) => sum + value, 0n) < input.amount) throw Object.assign(new Error(`Your wallet holds less than this.`), { code: 'insufficient_balance' })
+    if (Object.values(fixtures.balances).reduce((sum, value) => sum + value, 0n) < input.amount)
+      throw Object.assign(new Error(`Your wallet holds less than this.`), { code: 'insufficient_balance' })
     const hash = `0x${Date.now().toString(Limits.Hex.radix).padStart(Limits.WebWallet.fixtureHashChars, '5')}` as Hex
     fixtures.sent.set(hash, { amount: input.amount, token: input.token })
     let owed = input.amount
@@ -499,6 +558,7 @@ export async function send(config: Config, input: Payment) {
   }
   const token = config.tokens.find((item) => item.id === input.token)
   if (!token) throw new Error('That token is not offered.')
+  if (input.token === 'mach' && config.machChannel) return sendMachChannel(config, input, config.machChannel)
   const payment = { amount: decimal(input.amount), memo: input.memo, to: input.to, token: token.address }
   const accounts = await wallet(config)
   if (state.session && lower(await accounts.guest.get()) !== state.session.address) {
@@ -520,7 +580,9 @@ const hint = (config: Config) => (config.chainId === Limits.SharedCredit.chainId
 export function primeFunds(config: Config) {
   const address = state.session?.address ?? state.address
   if (fixture || server || !address) return
-  void wallet(config).then((accounts) => accounts.funding.preload({ address, ...hint(config) })).catch(() => {})
+  void wallet(config)
+    .then((accounts) => accounts.funding.preload({ address, ...hint(config) }))
+    .catch(() => {})
 }
 
 export async function fund(config: Config) {
@@ -554,7 +616,74 @@ async function holdings(config: Config, address: Address) {
       ? Promise.resolve(fixtures?.balances[token.id])
       : loaded[1].Actions.token.getBalance(client, { account: address, token: token.address }).then((balance) => balance.amount)
   const entries = await Promise.all(config.tokens.map(async (token) => [token.id, await read(token).catch(() => undefined)] as const))
-  const balances = Object.fromEntries(entries.filter((entry): entry is readonly [Currency, bigint] => entry[1] !== undefined)) as Partial<Record<Currency, bigint>>
+  const balances = Object.fromEntries(entries.filter((entry): entry is readonly [Currency, bigint] => entry[1] !== undefined)) as Partial<
+    Record<Currency, bigint>
+  >
   const balance = Object.values(balances).reduce((sum, value) => sum + value, 0n)
   return { balance, balances }
+}
+
+const feeCurrencies: readonly Currency[] = ['usdce', 'ousd', 'pathusd']
+
+function feeTokenOf(config: Config, fallback: Address) {
+  for (const id of feeCurrencies) {
+    if ((state.balances[id] ?? 0n) > 0n) {
+      const found = config.tokens.find((item) => item.id === id)
+      if (found) return found.address
+    }
+  }
+  return fallback
+}
+
+async function sendMachChannel(config: Config, input: Payment, channel: NonNullable<Config['machChannel']>) {
+  const [{ Accounts, Store }, { dialog, viem }, { encodeFunctionData, http, toHex }, { Abis }] = await Promise.all([
+    import('accounts'),
+    import('accounts/plugins'),
+    import('viem'),
+    import('viem/tempo'),
+  ])
+  const feeToken = feeTokenOf(config, channel.feeToken)
+  const salt = toHex(crypto.getRandomValues(new Uint8Array(Limits.OAuth.secretBytes)))
+  const accounts = Accounts.create({
+    chain: config.chainId,
+    plugins: [dialog(), viem({ transport: http(config.rpc) })],
+    store: Store.memory(),
+  })
+  try {
+    await accounts.dialog
+      .signIn({
+        accessKey: {
+          expiry: '10m',
+          limits: [
+            { limit: input.amount, spenders: [channel.escrow], token: channel.token },
+            { limit: '0.1', token: feeToken },
+          ],
+        },
+      })
+      .catch(declined)
+    const approveData = encodeFunctionData({
+      abi: Abis.tip20,
+      args: [channel.escrow, input.amount],
+      functionName: 'approve',
+    })
+    const openData = encodeFunctionData({
+      abi: Abis.tip20ChannelReserve,
+      args: [channel.payee, channel.operator, channel.token, input.amount, salt, input.to],
+      functionName: 'open',
+    })
+    const receipt = await accounts
+      .sendTransactionSync({
+        calls: [
+          { data: approveData, to: channel.token },
+          { data: openData, to: channel.escrow },
+        ],
+        feeToken,
+      })
+      .catch(declined)
+    if (!state.session && receipt.from) apply({ address: receipt.from, type: 'paid' })
+    void refresh(config).catch(() => {})
+    return receipt.transactionHash
+  } finally {
+    void accounts.signOut().catch(() => {})
+  }
 }

@@ -19,3 +19,9 @@ export const mach = { address: '0x20c000000000000000000000f37de3740ADec032', sym
 export function symbol(currency: Currency) {
   return currency === 'mach' ? mach.symbol : tokens[currency].symbol
 }
+
+export const escrow: Address = '0x4d50500000000000000000000000000000000000'
+
+export const boundlessPayee: Address = '0x323075C60574080466691d9FE155e1bB80622f65'
+
+export const boundlessOperator: Address = '0x515D66247528710Bd536FD46082e74C2C416E647'

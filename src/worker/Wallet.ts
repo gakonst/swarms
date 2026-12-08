@@ -1,5 +1,5 @@
 import { privateKeyToAccount } from 'viem/accounts'
-import { keccak256, toBytes } from 'viem'
+import { decodeAbiParameters, keccak256, parseAbiParameters, toBytes } from 'viem'
 import * as Chain from './Chain.ts'
 import * as Credit from '../shared/Credit.ts'
 import * as Filled from './Filled.ts'
@@ -29,6 +29,10 @@ export type Backing = {
 
 const transferTopic = keccak256(toBytes('Transfer(address,address,uint256)'))
 const transferWithMemoTopic = keccak256(toBytes('TransferWithMemo(address,address,uint256,bytes32)'))
+const channelOpenedTopic = keccak256(toBytes('ChannelOpened(bytes32,address,address,address,address,address,bytes32,bytes32,uint96)'))
+const channelOpenedParams = parseAbiParameters(
+  'address operator, address token, address authorizedSigner, bytes32 salt, bytes32 expiringNonceHash, uint96 deposit',
+)
 const balanceOfSelector = '0x70a08231'
 const secp256k1Order = Limits.Wallet.secp256k1Order
 const stablecoins: readonly `0x${string}`[] = [Chain.tokens.usdce.address, Chain.tokens.ousd.address, Chain.tokens.pathusd.address, Chain.mach.address]
@@ -50,7 +54,7 @@ function toHex(bytes: Uint8Array): `0x${string}` {
   return ('0x' + [...bytes].map((byte) => byte.toString(Limits.Wallet.hexRadix).padStart(2, '0')).join('')) as `0x${string}`
 }
 
-export const guards = { swarmIsolation: true }
+export const guards = { machChannelAuth: true, swarmIsolation: true }
 
 export async function deriveKey(seed: string, scope: string): Promise<`0x${string}`> {
   const isolated = guards.swarmIsolation ? scope : 'shared'
@@ -134,7 +138,7 @@ function parseMicro(raw: string | undefined) {
   }
 }
 
-export async function channelSummary(env: Cloudflare.Env, scope: string): Promise<{ deposit: bigint; headroom: bigint }> {
+export async function channelSummary(env: Cloudflare.Env, scope: string, token?: `0x${string}`): Promise<{ deposit: bigint; headroom: bigint }> {
   const ns = (
     env as unknown as {
       CHANNELS?: {
@@ -149,10 +153,12 @@ export async function channelSummary(env: Cloudflare.Env, scope: string): Promis
   const rawEntries = await Promise.resolve(stub.list()).catch(() => [] as string[])
   let deposit = 0n
   let headroom = 0n
+  const wantToken = token?.toLowerCase()
   for (const raw of rawEntries) {
     try {
-      const parsed = JSON.parse(raw) as ChannelRecord
+      const parsed = JSON.parse(raw) as ChannelRecord & { descriptor?: { token?: string } }
       if (parsed.opened === false) continue
+      if (wantToken && parsed.descriptor?.token && parsed.descriptor.token.toLowerCase() !== wantToken) continue
       const dep = parseMicro(parsed.deposit)
       const cum = parseMicro(parsed.cumulativeAmount)
       deposit += dep
@@ -184,11 +190,118 @@ export async function tokenBalance(env: Cloudflare.Env, walletAddress: `0x${stri
 }
 
 export async function maxDepositFor(env: Cloudflare.Env, scope: string, walletAddress: `0x${string}`, token: `0x${string}`): Promise<string | undefined> {
-  const [live, channel] = await Promise.all([tokenBalance(env, walletAddress, token), channelSummary(env, scope)])
+  const [live, channel] = await Promise.all([tokenBalance(env, walletAddress, token), channelSummary(env, scope, token)])
   if (!live.ok) return undefined
   const spendable = live.value > Limits.Wallet.feeReserveMicro ? live.value - Limits.Wallet.feeReserveMicro : 0n
   const cap = channel.deposit + spendable
   return cap > 0n ? toDollars(String(cap)) : undefined
+}
+
+export type MachChannelDescriptor = {
+  authorizedSigner: `0x${string}`
+  expiringNonceHash: `0x${string}`
+  operator: `0x${string}`
+  payee: `0x${string}`
+  payer: `0x${string}`
+  salt: `0x${string}`
+  token: `0x${string}`
+}
+
+export type StoredChannel = {
+  chainId: number
+  channelId: `0x${string}`
+  cumulativeAmount: string
+  deposit: string
+  descriptor: MachChannelDescriptor
+  escrow: `0x${string}`
+  opened: boolean
+  origin: string
+}
+
+function boundlessOrigin(env: Cloudflare.Env) {
+  const base = (env as unknown as { BOUNDLESS_URL?: string }).BOUNDLESS_URL ?? Limits.Boundless.baseUrl
+  return new URL(base).origin
+}
+
+export function machChannelKey() {
+  return 'chan:' + Chain.boundlessPayee.toLowerCase() + ':' + Chain.mach.address.toLowerCase() + ':' + Chain.escrow.toLowerCase() + ':' + Chain.chain.id
+}
+
+type ChannelsNamespace = {
+  get(id: unknown): {
+    del?(key: string): Promise<void>
+    get?(key: string): Promise<string | null>
+    list?(): Promise<string[]>
+    put?(key: string, value: string): Promise<void>
+  }
+  idFromName(name: string): unknown
+}
+
+function channelsStub(env: Cloudflare.Env, scope: string) {
+  const ns = (env as unknown as { CHANNELS?: ChannelsNamespace }).CHANNELS
+  return ns ? ns.get(ns.idFromName(scope)) : undefined
+}
+
+async function storeMachChannel(env: Cloudflare.Env, swarm: string, entry: StoredChannel) {
+  const stub = channelsStub(env, swarm + ':boundless')
+  if (!stub || typeof stub.put !== 'function') return
+  const key = machChannelKey()
+  const extraKey = 'chan-extra:' + entry.channelId.toLowerCase()
+  const [existing, existingExtra] =
+    typeof stub.get === 'function'
+      ? await Promise.all([Promise.resolve(stub.get(key)).catch(() => null), Promise.resolve(stub.get(extraKey)).catch(() => null)])
+      : [null, null]
+  if (existingExtra) return
+  let hasHeadroom = false
+  if (existing) {
+    try {
+      const parsed = JSON.parse(existing) as StoredChannel
+      if (parsed.channelId?.toLowerCase() === entry.channelId.toLowerCase()) return
+      hasHeadroom = parsed.opened !== false && parseMicro(parsed.deposit) > parseMicro(parsed.cumulativeAmount)
+    } catch {
+      hasHeadroom = false
+    }
+  }
+  await stub.put(hasHeadroom ? extraKey : key, JSON.stringify(entry))
+}
+
+export async function activeMachChannel(env: Cloudflare.Env, swarm: string): Promise<(StoredChannel & { headroom: bigint }) | undefined> {
+  const stub = channelsStub(env, swarm + ':boundless')
+  if (!stub || typeof stub.get !== 'function') return undefined
+  const key = machChannelKey()
+  const raw = await Promise.resolve(stub.get(key)).catch(() => null)
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw) as StoredChannel
+      const dep = parseMicro(parsed.deposit)
+      const cum = parseMicro(parsed.cumulativeAmount)
+      if (parsed.opened !== false && dep > cum && parsed.descriptor?.payer) return { ...parsed, headroom: dep - cum }
+    } catch {
+      undefined
+    }
+  }
+  if (typeof stub.list !== 'function' || typeof stub.put !== 'function') return undefined
+  const all = await Promise.resolve(stub.list()).catch(() => [] as string[])
+  const found = all
+    .map((item) => {
+      try {
+        return JSON.parse(item) as StoredChannel
+      } catch {
+        return undefined
+      }
+    })
+    .find(
+      (parsed) =>
+        !!parsed &&
+        parsed.opened !== false &&
+        !!parsed.descriptor?.payer &&
+        parsed.descriptor.token?.toLowerCase() === Chain.mach.address.toLowerCase() &&
+        parseMicro(parsed.deposit) > parseMicro(parsed.cumulativeAmount),
+    )
+  if (!found) return undefined
+  await stub.put(key, JSON.stringify(found))
+  if (typeof stub.del === 'function') await Promise.resolve(stub.del('chan-extra:' + found.channelId.toLowerCase())).catch(() => undefined)
+  return { ...found, headroom: parseMicro(found.deposit) - parseMicro(found.cumulativeAmount) }
 }
 
 export async function credit(env: Cloudflare.Env, swarm: string): Promise<Result<Standing>> {
@@ -214,7 +327,7 @@ export async function credited(env: Cloudflare.Env, swarm: string, hash: string)
   const [swarmAddr, op] = await Promise.all([address(env, swarm), address(env, 'operator')])
   if (!swarmAddr) return { detail: 'Swarms wallet seed is not configured.', ok: false, status: Limits.Http.unavailable }
   const recipients = new Set([swarmAddr.toLowerCase(), Chain.recipient.toLowerCase()])
-  const expectedTag = op ? Credit.memo(op, swarm).toLowerCase() : Credit.memo(swarmAddr, swarm).toLowerCase()
+  const expectedTag = (op ? Credit.memo(op, swarm) : Credit.memo(swarmAddr, swarm)).toLowerCase() as `0x${string}`
   const rpcRes = await fetch(rpcUrl, {
     body: JSON.stringify({ id: 1, jsonrpc: '2.0', method: 'eth_getTransactionReceipt', params: [hash] }),
     headers: { 'content-type': 'application/json' },
@@ -226,8 +339,51 @@ export async function credited(env: Cloudflare.Env, swarm: string, hash: string)
   const receipt = parsed.result
   if (!receipt || receipt.status !== '0x1') return { detail: 'Transaction receipt not found or reverted.', ok: false, status: Limits.Http.invalid }
   const matched: Deposit[] = []
+  const openedChannels: { entry: StoredChannel; log: number }[] = []
+  const origin = boundlessOrigin(env)
   for (const log of receipt.logs ?? []) {
-    const topic0 = log.topics?.[0]?.toLowerCase()
+    const [rawTopic0, topic1, topic2, topic3] = log.topics ?? []
+    const topic0 = rawTopic0?.toLowerCase()
+    if (topic0 === channelOpenedTopic && log.address?.toLowerCase() === Chain.escrow.toLowerCase() && topic1 && topic2 && topic3 && log.data) {
+      try {
+        const channelId = topic1.toLowerCase() as `0x${string}`
+        const payer = unpadAddress(topic2)
+        const payee = unpadAddress(topic3)
+        const [operator, tokenAddr, authorizedSigner, salt, expiringNonceHash, deposit] = decodeAbiParameters(channelOpenedParams, log.data as `0x${string}`)
+        const token = tokenOf(tokenAddr)
+        const signerOk = !guards.machChannelAuth || authorizedSigner.toLowerCase() === swarmAddr.toLowerCase()
+        const payeeOk = !guards.machChannelAuth || payee.toLowerCase() === Chain.boundlessPayee.toLowerCase()
+        const operatorOk = !guards.machChannelAuth || operator.toLowerCase() === Chain.boundlessOperator.toLowerCase()
+        if (token === 'mach' && signerOk && payeeOk && operatorOk && deposit > 0n) {
+          const logIdx = log.logIndex ? Number.parseInt(log.logIndex, Limits.Wallet.hexRadix) : 0
+          matched.push({ amount: toDollars(String(deposit)), from: payer, log: logIdx, tag: expectedTag, token })
+          openedChannels.push({
+            entry: {
+              chainId: Chain.chain.id,
+              channelId,
+              cumulativeAmount: '0',
+              deposit: String(deposit),
+              descriptor: {
+                authorizedSigner: authorizedSigner.toLowerCase() as `0x${string}`,
+                expiringNonceHash: expiringNonceHash.toLowerCase() as `0x${string}`,
+                operator: operator.toLowerCase() as `0x${string}`,
+                payee,
+                payer,
+                salt: salt.toLowerCase() as `0x${string}`,
+                token: tokenAddr.toLowerCase() as `0x${string}`,
+              },
+              escrow: Chain.escrow,
+              opened: true,
+              origin,
+            },
+            log: logIdx,
+          })
+        }
+      } catch {
+        continue
+      }
+      continue
+    }
     if (topic0 !== transferTopic && topic0 !== transferWithMemoTopic) continue
     const token = log.address ? tokenOf(log.address) : undefined
     if (!token || !log.topics?.[1] || !log.topics?.[2]) continue
@@ -254,6 +410,8 @@ export async function credited(env: Cloudflare.Env, swarm: string, hash: string)
     )
     await env.DB.batch(stmts)
   }
+  const freshChannels = openedChannels.filter((item) => !seen.has(item.log))
+  if (freshChannels.length) await Promise.all(freshChannels.map((item) => storeMachChannel(env, swarm, item.entry)))
   const standing = await credit(env, swarm)
   if (!standing.ok) return standing
   return { ok: true, value: { created: fresh.length > 0, credit: standing.value, deposits: matched } }

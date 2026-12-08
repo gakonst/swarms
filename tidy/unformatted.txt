@@ -56,7 +56,6 @@ src/web/main.tsx
 src/web/outbox.ts
 src/web/pay.ts
 src/web/router.tsx
-src/web/wallet.ts
 src/web/wire.ts
 src/worker/Cards.ts
 src/worker/Chat.ts

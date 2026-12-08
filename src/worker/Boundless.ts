@@ -1,4 +1,6 @@
 import { createJsonChannelStore, Mppx, tempo } from 'mppx/client'
+import { Account as TempoAccount } from 'viem/tempo'
+import * as Memo from '../shared/Memo.ts'
 
 import * as Chain from './Chain.ts'
 import * as Clock from './Clock.ts'
@@ -118,17 +120,43 @@ function isPaymentMessage(message: string): boolean {
   return /challenge|payment|402|insufficient|balance|funds|method found|maxDeposit|max.?deposit|deposit|voucher|channel/i.test(message)
 }
 
+type PaymentPlan = {
+  account: NonNullable<Parameters<typeof tempo>[0]>['account']
+  currencies: `0x${string}`[]
+  mach: boolean
+  maxDeposit?: string | undefined
+}
+
+export async function selectPayment(env: Cloudflare.Env, swarm: string): Promise<PaymentPlan | undefined> {
+  const mach = guards.machChannel ? await Wallet.activeMachChannel(env, swarm) : undefined
+  if (mach) {
+    const seed = (env as unknown as { SWARMS_WALLET_SEED?: string }).SWARMS_WALLET_SEED
+    if (seed) {
+      const key = await Wallet.deriveKey(seed, swarm)
+      return {
+        account: TempoAccount.fromSecp256k1(key, { access: mach.descriptor.payer }),
+        currencies: [Chain.mach.address],
+        mach: true,
+        maxDeposit: Memo.decimal(BigInt(mach.deposit)),
+      }
+    }
+  }
+  const acc = await Wallet.account(env, swarm)
+  if (!acc) return undefined
+  const maxDeposit = await Wallet.maxDepositFor(env, swarm + ':boundless', acc.address, Chain.tokens.usdce.address)
+  return { account: acc, currencies: [Chain.tokens.usdce.address], mach: false, maxDeposit }
+}
+
 async function mppAttempt(
   env: Cloudflare.Env,
-  acc: NonNullable<Awaited<ReturnType<typeof Wallet.account>>>,
+  plan: PaymentPlan,
   scope: string,
-  maxDeposit: string | undefined,
   url: string,
   init: RequestInit,
 ): Promise<{ maxDepositHit: boolean; response: Response }> {
   const channelStore = createJsonChannelStore(channelKv(env, scope))
   const client = Mppx.create({
-    methods: [tempo({ account: acc, channelStore, currencies: [Chain.tokens.usdce.address], ...(maxDeposit ? { maxDeposit } : {}) })],
+    methods: [tempo({ account: plan.account, channelStore, currencies: plan.currencies, ...(plan.maxDeposit ? { maxDeposit: plan.maxDeposit } : {}) })],
     polyfill: false,
   })
   try {
@@ -143,19 +171,34 @@ async function mppAttempt(
 }
 
 async function mppFetch(env: Cloudflare.Env, swarm: string, url: string, init: RequestInit, downshift?: () => string | null, attempt = 0): Promise<Response> {
-  const acc = await Wallet.account(env, swarm)
-  if (!acc) return fetch(url, init)
+  const plan = await selectPayment(env, swarm)
+  if (!plan) return fetch(url, init)
   const scope = swarm + ':boundless'
-  const maxDeposit = await Wallet.maxDepositFor(env, scope, acc.address, Chain.tokens.usdce.address)
-  const { maxDepositHit, response } = await mppAttempt(env, acc, scope, maxDeposit, url, init)
+  const { maxDepositHit, response } = await mppAttempt(env, plan, scope, url, init)
   if (maxDepositHit && guards.adaptiveMaxTokens && downshift) {
     const smaller = downshift()
     if (smaller) {
-      const retried = await mppAttempt(env, acc, scope, maxDeposit, url, { ...init, body: smaller })
+      const retried = await mppAttempt(env, plan, scope, url, { ...init, body: smaller })
       return retried.response
     }
   }
-  if (response.status === Limits.Http.paymentRequired && attempt < Limits.Boundless.maxRetries && maxDeposit && Number(maxDeposit) > 0 && !maxDepositHit) {
+  if (plan.mach && response.status === Limits.Http.paymentRequired) {
+    const acc = await Wallet.account(env, swarm)
+    if (acc) {
+      const maxDeposit = await Wallet.maxDepositFor(env, scope, acc.address, Chain.tokens.usdce.address)
+      if (maxDeposit) {
+        const fallback = await mppAttempt(env, { account: acc, currencies: [Chain.tokens.usdce.address], mach: false, maxDeposit }, scope, url, init)
+        return fallback.response
+      }
+    }
+  }
+  if (
+    response.status === Limits.Http.paymentRequired &&
+    attempt < Limits.Boundless.maxRetries &&
+    plan.maxDeposit &&
+    Number(plan.maxDeposit) > 0 &&
+    !maxDepositHit
+  ) {
     await new Promise((resolve) => setTimeout(resolve, Limits.Boundless.voucherRetryMs * (attempt + 1)))
     return mppFetch(env, swarm, url, init, downshift, attempt + 1)
   }
@@ -556,7 +599,14 @@ function streamChatToAnthropic(upstream: ReadableStream<Uint8Array>, model: stri
   return upstream.pipeThrough(transform)
 }
 
-export const guards = { adaptiveMaxTokens: true, codexStream: true, egressPayer: true, paymentClassifiesMaxDeposit: true, warmEndpoint: true }
+export const guards = {
+  adaptiveMaxTokens: true,
+  codexStream: true,
+  egressPayer: true,
+  machChannel: true,
+  paymentClassifiesMaxDeposit: true,
+  warmEndpoint: true,
+}
 
 function streamChatToResponses(upstream: ReadableStream<Uint8Array>, model: string) {
   const encoder = new TextEncoder()

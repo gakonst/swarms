@@ -371,32 +371,36 @@ const schemas = {
     ),
     ['backend', 'url'],
   ),
-  Config: object({
-    auth: { description: 'Where to sign in with Tempo ID: POST <auth>/challenge, then POST <auth>.', type: 'string' },
-    chainId: integer,
-    credit: nullable(
-      object(
-        { owner: address, recipient: address },
-        "Where money for a swarm goes: recipient is the gateway's address a transfer is sent to, and owner the wallet whose gateway apps the swarms are, which the memo names. null while the gateway does not answer.",
+  Config: optional(
+    object({
+      machChannel: object({ escrow: address, feeToken: address, operator: address, payee: address, token: address }),
+      auth: { description: 'Where to sign in with Tempo ID: POST <auth>/challenge, then POST <auth>.', type: 'string' },
+      chainId: integer,
+      credit: nullable(
+        object(
+          { owner: address, recipient: address },
+          "Where money for a swarm goes: recipient is the gateway's address a transfer is sent to, and owner the wallet whose gateway apps the swarms are, which the memo names. null while the gateway does not answer.",
+        ),
       ),
-    ),
-    explorer: string,
-    gateway: string,
-    models: {
-      description:
-        "Every gateway model that calls tools, with its USD price per million tokens: what a swarm's setup may name and what its costs are figured from.",
-      items: object({ cached: { type: 'number' }, id: string, input: { type: 'number' }, output: { type: 'number' } }),
-      type: 'array',
-    },
-    ownAi: {
-      description:
-        "Whether riders can run swarms on their own AI (/v1/me/ai): false while the Tempo gateway does not keep riders' keys and plans, when those routes answer 503.",
-      type: 'boolean',
-    },
-    reserve: mach,
-    rpc: string,
-    tokens: { items: object({ address, id: currency, symbol: string }), type: 'array' },
-  }),
+      explorer: string,
+      gateway: string,
+      models: {
+        description:
+          "Every gateway model that calls tools, with its USD price per million tokens: what a swarm's setup may name and what its costs are figured from.",
+        items: object({ cached: { type: 'number' }, id: string, input: { type: 'number' }, output: { type: 'number' } }),
+        type: 'array',
+      },
+      ownAi: {
+        description:
+          "Whether riders can run swarms on their own AI (/v1/me/ai): false while the Tempo gateway does not keep riders' keys and plans, when those routes answer 503.",
+        type: 'boolean',
+      },
+      reserve: mach,
+      rpc: string,
+      tokens: { items: object({ address, id: currency, symbol: string }), type: 'array' },
+    }),
+    ['machChannel'],
+  ),
   Contributed: object({ contribution: ref('Contribution'), swarm: ref('Summary') }),
   Contribution: object(
     {

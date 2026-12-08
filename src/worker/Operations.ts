@@ -845,6 +845,13 @@ export async function config(env: Cloudflare.Env): Promise<Config> {
     auth: Sessions.path,
     chainId: Chain.chain.id,
     credit: owner ? { owner: owner as Address, recipient: Chain.recipient } : null,
+    machChannel: {
+      escrow: Chain.escrow,
+      feeToken: Chain.tokens.usdce.address,
+      operator: Chain.boundlessOperator,
+      payee: Chain.boundlessPayee,
+      token: Chain.mach.address,
+    },
     explorer: Chain.chain.blockExplorers.default.url,
     gateway: Site.home(env),
     ownAi,
