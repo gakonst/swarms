@@ -1,4 +1,4 @@
 # Worker and client upload sizes after pnpm build: name bytes gzip. scripts/check fails when either grows more than 2% past this line; pnpm size --update rewrites it in the commit that grows them, with the measurement in the commit message.
-swarms 26572238 10132335
-swarms-site 22807907 8699867
-client 14968434 3477457
+swarms 26575323 10133310
+swarms-site 22817447 8702678
+client 14970151 3478006

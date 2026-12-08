@@ -196,6 +196,34 @@ async function store(seed: string): Promise<Outcome> {
       },
     ],
     [
+      'migration 0042 reconciles pre-wallet gateway contributions into spent_before while sparing new swarms',
+      async (_t) => {
+        const db = open()
+        const cutover = 1796680000000
+        const giveAt = (id: string, hash: string, amount: number, at: number) =>
+          db.sqlite
+            .prepare('insert into contributions (id, swarm, contributor, amount, token, created_at) values (?, ?, ?, ?, ?, ?)')
+            .run(hash, id, '0x01', String(amount), 'usdce', at)
+        const setPool = (id: string, poolLeft: number, poolSpent: number) =>
+          db.sqlite.prepare('update swarms set pool_left = ?, pool_spent = ? where id = ?').run(poolLeft, poolSpent, id)
+        swarm(db, 'libyaml')
+        giveAt('libyaml', '0x1', 7_000_000, cutover - 10_000)
+        giveAt('libyaml', '0x2', 4_482_259, cutover + 10_000)
+        setPool('libyaml', 15_458, 4_466_801)
+        swarm(db, 'pnp')
+        giveAt('pnp', '0x3', 22_000_000, cutover - 10_000)
+        giveAt('pnp', '0x4', 997_016, cutover + 10_000)
+        setPool('pnp', 61_311, 935_705)
+        swarm(db, 'fresh')
+        giveAt('fresh', '0x5', 5_000_000, cutover + 20_000)
+        setPool('fresh', 5_000_000, 0)
+        db.sqlite.exec(readFileSync('migrations/0042_reconcile_migrated_balances.sql', 'utf8'))
+        a.equal((await Store.find(db.env, 'libyaml'))?.remaining, 15_458)
+        a.equal((await Store.find(db.env, 'pnp'))?.remaining, 61_311)
+        a.equal((await Store.find(db.env, 'fresh'))?.remaining, 5_000_000)
+      },
+    ],
+    [
       'a steer spends only backing not yet behind a note, looked up by its author',
       async (_t) => {
         const db = open()

@@ -209,6 +209,20 @@ async function describe(seed: string): Promise<Outcome> {
   if (!rotatingOut.pool || rotatingOut.pool.length !== 2) fail(named.pool, 'rotating pool missing 2 slots: ' + JSON.stringify(rotatingOut.pool))
   if (rotatingOut.pool?.[0]?.state !== 'resting' || rotatingOut.pool?.[1]?.state !== 'active')
     fail(named.pool, 'rotating pool slot states wrong: ' + JSON.stringify(rotatingOut.pool))
+  const staleLedgerSwarm = makeDetail({
+    balance: '11.482259',
+    pool: '0.015458',
+    remaining: '7.015458',
+    spent: '4.466801',
+    status: 'paused',
+    why: 'money',
+  })
+  const staleOut = Now.describe(staleLedgerSwarm, { canSteer: true, me, ownAi: true })
+  const staleBrief = Now.summary(staleLedgerSwarm)
+  if (staleOut.runsOn.includes('$7.02') || staleBrief.short.includes('$7.02'))
+    fail(named.consistent, 'header/sidebar showed stale ledger $7.02 while pool is $0.015: ' + staleOut.runsOn + ' / ' + staleBrief.short)
+  if (!staleOut.runsOn.includes('$0.015') || !staleOut.headline.includes('$0.015'))
+    fail(named.consistent, 'header and headline disagreed on spendable amount: ' + staleOut.runsOn + ' / ' + staleOut.headline)
   return { steps, violations }
 }
 

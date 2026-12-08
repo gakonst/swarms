@@ -147,7 +147,7 @@ export function Results(props: {
         </div>
         <div data-out={out || undefined}>
           <dt>Left</dt>
-          <dd>{Status.planned(swarm) ? "On plan" : usd(swarm.remaining)}</dd>
+          <dd>{Status.planned(swarm) ? "On plan" : usd(Status.spendable(swarm))}</dd>
         </div>
       </dl>
 

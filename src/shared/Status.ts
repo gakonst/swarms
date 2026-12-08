@@ -15,6 +15,8 @@ export type Mood = 'live' | 'stuck' | 'money' | 'new'
 export type Standing = { action: string | null; mood: Mood; word: Word }
 
 export type Stood = Pick<Summary, 'balance' | 'remaining' | 'status'> & {
+  pool?: Summary['pool'] | undefined
+  spent?: Summary['spent'] | undefined
   archivedAt?: number | null | undefined
   board?: { crew?: Crew | undefined; peers?: readonly Pick<Peer, 'state'>[] | undefined; source: Source | null } | null | undefined
   cause?: Cause | null | undefined
@@ -161,8 +163,23 @@ export function line(word: Word) {
 
 export const fuel = Limits.SharedStatus.fuel
 
-export function fueled(swarm: Pick<Summary, 'remaining'> & { setup?: Summary['setup'] | undefined }) {
-  return Number(swarm.remaining) >= (swarm.setup ? Number(swarm.setup.most) / Limits.SharedSetup.microsPerDollar : fuel)
+export type Purse = Pick<Summary, 'remaining'> & {
+  pool?: Summary['pool'] | undefined
+  setup?: Summary['setup'] | undefined
+  spent?: Summary['spent'] | undefined
+  why?: Summary['why'] | undefined
+}
+
+export function spendable(swarm: Purse) {
+  if (swarm.pool === undefined) return swarm.remaining
+  const pool = Number(swarm.pool)
+  const remaining = Number(swarm.remaining)
+  if (pool <= 0 && Number(swarm.spent ?? 0) <= 0 && swarm.why !== 'money') return swarm.remaining
+  return pool < remaining ? swarm.pool : swarm.remaining
+}
+
+export function fueled(swarm: Purse) {
+  return Number(spendable(swarm)) >= (swarm.setup ? Number(swarm.setup.most) / Limits.SharedSetup.microsPerDollar : fuel)
 }
 
 export function refused(swarm: Stood) {
@@ -173,15 +190,13 @@ export function planned(swarm: Pick<Stood, 'board' | 'setup'>) {
   return swarm.board?.source ? swarm.board.source === 'plan' : Setup.planned(swarm.setup)
 }
 
-export type Purse = Pick<Summary, 'remaining'> & { setup?: Summary['setup'] | undefined }
-
 export function broke(swarm: Purse) {
-  return !Setup.planned(swarm.setup) && !(Number(swarm.remaining) > 0)
+  return !Setup.planned(swarm.setup) && !(Number(spendable(swarm)) > 0)
 }
 
 export function money(swarm: Purse) {
   if (Setup.planned(swarm.setup)) return 'Runs on its plan'
-  const left = Number(swarm.remaining)
+  const left = Number(spendable(swarm))
   return left > 0 ? cash(left) + ' left' : 'Out of money'
 }
 
@@ -217,7 +232,7 @@ export function standing(swarm: Stood): Standing {
       word: peers.length ? 'Paused' : 'Not started',
     }
   if (now.state === 'flying') return { action: null, mood: 'live', word: 'Working' }
-  if (now.state === 'running' && !now.stuck && Number(swarm.remaining) > 0) return { action: null, mood: 'live', word: 'Working' }
+  if (now.state === 'running' && !now.stuck && Number(spendable(swarm)) > 0) return { action: null, mood: 'live', word: 'Working' }
   if (now.state === 'funding' && Number(swarm.balance) <= 0) return { action: 'Ride it to start it', mood: 'new', word: 'Not started' }
   const why = now.state === 'running' ? (now.stuck ? 'stuck' : null) : now.why
   if ((!planned(swarm) && !fueled(swarm)) || why === 'unfunded' || (now.state === 'paused' && why === 'money' && starving(swarm)))

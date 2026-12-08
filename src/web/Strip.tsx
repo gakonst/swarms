@@ -1,3 +1,4 @@
+import * as Status from '../shared/Status.ts'
 import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import type { Detail } from '../shared/Api.ts'
 import * as Limits from '../shared/Limits.ts'
@@ -279,7 +280,7 @@ export function Explainer(props: { swarm: Detail; spec?: string | undefined }) {
         <dt>Spent</dt>
         <dd>{spent(swarm.spent)}</dd>
         <dt>Left</dt>
-        <dd>{dollars(swarm.remaining)}</dd>
+        <dd>{dollars(Status.spendable(swarm))}</dd>
       </dl>
     </section>
   )

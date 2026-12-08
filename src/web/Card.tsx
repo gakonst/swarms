@@ -18,7 +18,7 @@ export const lead = Answer.opening
 
 export function fromSwarm(swarm: Summary): Idea {
   const stood = Status.standing(swarm)
-  return { archived: !!swarm.archivedAt, backers: swarm.contributors, balance: Number(swarm.balance), cover: swarm.cover, href: Nickname.path(swarm), id: swarm.id, left: Number(swarm.remaining), money: Status.money(swarm), mood: stood.mood, pitch: lead(swarm.goal, swarm.title), title: swarm.title, word: stood.word }
+  return { archived: !!swarm.archivedAt, backers: swarm.contributors, balance: Number(swarm.balance), cover: swarm.cover, href: Nickname.path(swarm), id: swarm.id, left: Number(Status.spendable(swarm)), money: Status.money(swarm), mood: stood.mood, pitch: lead(swarm.goal, swarm.title), title: swarm.title, word: stood.word }
 }
 
 export function fromProblem(problem: Problem): Idea {

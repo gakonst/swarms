@@ -383,7 +383,7 @@ export const canaries: { flip: () => () => void; invariant: string; name: string
     flip: mutant(
       'status.running',
       'src/shared/Status.ts',
-      "if (now.state === 'running' && !now.stuck && Number(swarm.remaining) > 0) return",
+      "if (now.state === 'running' && !now.stuck && Number(spendable(swarm)) > 0) return",
       "if (now.state === 'running' && !now.stuck && fueled(swarm)) return",
     ),
     invariant: 'a running swarm with money left is working',

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Config, Detail } from '../shared/Api.ts'
 import * as Setup from '../shared/Setup.ts'
+import * as Status from '../shared/Status.ts'
 import { usd } from './format.ts'
 import { useWallet } from './hooks.ts'
 import type { Intent } from './lend.ts'
@@ -56,7 +57,7 @@ export function Plus(props: {
   const lenders = swarm.lenders ?? []
   const me = wallet.address?.toLowerCase()
   const mine = !!me && lenders.some((one) => one.toLowerCase() === me)
-  const left = Math.max(0, Number(swarm.remaining))
+  const left = Math.max(0, Number(Status.spendable(swarm)))
   const lends = !!props.onLend && !swarm.archivedAt && swarm.form !== 'tree' && props.config?.ownAi !== false && !Setup.planned(swarm.setup)
   const acts = Tray.actions({
     archived: !!swarm.archivedAt,

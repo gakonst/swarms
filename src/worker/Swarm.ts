@@ -783,7 +783,9 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
       about: About.read(this),
       board: Drive.view(this),
       cause: this.cause(),
-      lenders: Pool.lenders(this.kv).map((one) => one.rider),
+      lenders: Pool.lenders(this.kv)
+        .filter((one) => Pool.usable(this.kv, one.rider))
+        .map((one) => one.rider),
       lenderPool: Pool.view(this.kv, Date.now(), this.flights),
       code:
         id && repo

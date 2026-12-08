@@ -311,21 +311,28 @@ export function settle(kv: Kv, flights: Flights, leaseId: string, outcome: Settl
   return lease
 }
 
+export function usable(kv: Kv, rider: Address, harness?: Setup.Harness): boolean {
+  const kept = kv.get<Read>('pool:read:' + lower(rider))
+  if (!kept) return true
+  return harness ? kept.runs.includes(harness) : kept.runs.length > 0
+}
 export function view(kv: Kv, now: number, flights?: Flights): PoolView {
   const entries = ledger(kv)
   const counts = flights ? inFlightCounts(flights, now) : undefined
-  const members = lenders(kv).map((lender) => {
-    const key = 'plan:' + lower(lender.rider)
-    const stats = entries[key]
-    const active = counts?.get(key) ?? 0
-    return {
-      at: lender.at,
-      ...(stats ? { calls: stats.calls, spentMicro: stats.costMicro } : {}),
-      ...(active > 0 ? { inFlight: active } : {}),
-      resting: resting(kv, lender.rider, now),
-      rider: lender.rider,
-    }
-  })
+  const members = lenders(kv)
+    .filter((lender) => usable(kv, lender.rider))
+    .map((lender) => {
+      const key = 'plan:' + lower(lender.rider)
+      const stats = entries[key]
+      const active = counts?.get(key) ?? 0
+      return {
+        at: lender.at,
+        ...(stats ? { calls: stats.calls, spentMicro: stats.costMicro } : {}),
+        ...(active > 0 ? { inFlight: active } : {}),
+        resting: resting(kv, lender.rider, now),
+        rider: lender.rider,
+      }
+    })
   const creditEntry = entries['credit']
   const creditActive = counts?.get('credit') ?? 0
   const creditRest = creditResting(kv, now)

@@ -119,7 +119,7 @@ function explainStuck(raw: string | null | undefined, waiting: ReturnType<typeof
   return cleaned ? clipped(cleaned, Limits.WebNow.headlineChars) : 'Hit a snag and needs direction to continue.'
 }
 
-export function runsOn(swarm: Pick<Detail, 'board' | 'lenderPool' | 'lenders' | 'remaining' | 'setup'>, now = Date.now()) {
+export function runsOn(swarm: Pick<Detail, 'board' | 'lenderPool' | 'lenders' | 'pool' | 'remaining' | 'setup' | 'spent' | 'why'>, now = Date.now()) {
   const crew = swarm.board?.crew ?? 'both'
   if (crew === 'connected') {
     const count = (swarm.board?.peers ?? []).length
@@ -128,8 +128,9 @@ export function runsOn(swarm: Pick<Detail, 'board' | 'lenderPool' | 'lenders' | 
   const harness = swarm.setup?.harness ?? 'claude'
   const plan = planNames[harness]
   const lenders = swarm.lenders?.length ?? 0
-  const left = Math.max(0, Number(swarm.remaining))
-  const purse = left > 0 ? usd(swarm.remaining) + ' left' : 'Out of money'
+  const avail = Status.spendable(swarm)
+  const left = Math.max(0, Number(avail))
+  const purse = left > 0 ? usd(avail) + ' left' : 'Out of money'
   if (Setup.planned(swarm.setup)) return "Creator's " + plan + ' plan'
   const view = poolView(swarm)
   if (view && view.members.length > 0) {
@@ -156,7 +157,8 @@ export function runsOn(swarm: Pick<Detail, 'board' | 'lenderPool' | 'lenders' | 
 
 export function summary(swarm: Summary, head?: Tree.Headline): Brief {
   const stood = Status.standing({ ...swarm, inFlight: head?.inFlight })
-  const short = Setup.planned(swarm.setup) ? 'Plan' : Number(swarm.remaining) > 0 ? usd(swarm.remaining) : 'Out'
+  const avail = Status.spendable(swarm)
+  const short = Setup.planned(swarm.setup) ? 'Plan' : Number(avail) > 0 ? usd(avail) : 'Out'
   if (stood.word === 'Stopped') return { badge: 'Archived', mood: 'idle', phase: 'archived', short }
   if (stood.word === 'Working') return { badge: 'Working', mood: 'live', phase: 'working', short }
   if (stood.word === 'Needs money') return { badge: 'Needs money', mood: 'money', phase: 'needs-money', short }
@@ -216,7 +218,7 @@ export function describe(swarm: Detail, ctx: Context = {}): Now {
   }
 
   if (stood.word === 'Needs money') {
-    const spendable = swarm.pool !== undefined ? swarm.pool : swarm.remaining
+    const spendable = Status.spendable(swarm)
     const left = Math.max(0, Number(spendable))
     const headline = (left <= 0 ? 'No spendable funds in the swarm wallet.' : 'Needs more money for its next step (' + usd(spendable) + ' spendable).') + tail
     const detail = raw && Status.starved(raw) && clean(raw) !== headline ? clean(raw) : null
@@ -233,7 +235,8 @@ export function describe(swarm: Detail, ctx: Context = {}): Now {
 
   if (halt?.why === 'limited') {
     const limitedPlan = planNames[halt.plan]
-    const left = Math.max(0, Number(swarm.remaining))
+    const avail = Status.spendable(swarm)
+    const left = Math.max(0, Number(avail))
     const totalLenders = Math.max(lenders.length, poolSlots.length)
     const headline =
       totalLenders > 1
@@ -244,7 +247,7 @@ export function describe(swarm: Detail, ctx: Context = {}): Now {
           '. Add another ' +
           limitedPlan +
           ' plan to rotate past limits' +
-          (left > 0 ? ' or it will fall back to ' + usd(swarm.remaining) : ', or back from $1') +
+          (left > 0 ? ' or it will fall back to ' + usd(avail) : ', or back from $1') +
           '.' +
           tail
     const cta: Now['cta'] =
