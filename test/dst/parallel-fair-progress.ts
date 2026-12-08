@@ -26,7 +26,9 @@ const inv = {
   adaptiveMaxTokens: 'low balance scales max_tokens down below defaultMaxTokens',
   burstOverflow: 'concurrent bursts saturate lent plans and overflow onto credit in parallel',
   fairBalance: 'cumulative charge across healthy contributors stays fairly balanced',
+  dispatchHeaders: 'lent plan calls forward anthropic-version and dispatch headers and support cross-plan codex translation',
   failoverOnLimit: '429 and 401 failures mid-call transparently fail over to healthy contributors or credit',
+  parallelWorkers: 'open sub-board items immediately spawn separate parallel worker threads instead of sitting queued',
   monotonicChannel: 'concurrent channel writes never regress cumulativeAmount or deposit',
   parallelSpread: 'concurrent model calls spread across all ready contributors in parallel',
   peerProgress: 'a swarm with connected agents actively makes progress and projects running status',
@@ -87,7 +89,9 @@ async function drain(response: Response) {
 const flips = {
   adaptiveMaxTokens: false,
   fairBalance: false,
+  dispatchHeaders: false,
   failoverOnLimit: false,
+  parallelWorkers: false,
   monotonicChannel: false,
   parallelSpread: false,
   peerProgress: false,
@@ -126,6 +130,7 @@ async function scenario(seed: string): Promise<Outcome> {
     const prevGuards = {
       adaptive: Boundless.guards.adaptiveMaxTokens,
       balance: Pool.guards.fairBalance,
+      dispatchHeaders: FairEgress.guards.forwardDispatchHeaders,
       failover: FairEgress.guards.failoverOnLimit,
       monotonic: Channels.guards.monotonicChannel,
       peerProgress: SwarmModule.guards.peerProgress,
@@ -137,6 +142,7 @@ async function scenario(seed: string): Promise<Outcome> {
     if (flips.parallelSpread) Pool.guards.parallelSpread = false
     if (flips.fairBalance) Pool.guards.fairBalance = false
     if (flips.routeLentPlans) FairEgress.guards.routeLentPlans = false
+    if (flips.dispatchHeaders) FairEgress.guards.forwardDispatchHeaders = false
     if (flips.failoverOnLimit) FairEgress.guards.failoverOnLimit = false
     if (flips.adaptiveMaxTokens) Boundless.guards.adaptiveMaxTokens = false
     if (flips.monotonicChannel) Channels.guards.monotonicChannel = false
@@ -151,6 +157,7 @@ async function scenario(seed: string): Promise<Outcome> {
       for (const rider of riders) Pool.lend(kv, rider, true, now)
 
       const seenModels: string[] = []
+      const seenHeaders: [string, string][][] = []
       const concurrentRiders = new Set<string>()
       let creditCalls = 0
       const gates: (() => void)[] = []
@@ -173,7 +180,8 @@ async function scenario(seed: string): Promise<Outcome> {
               status: Limits.Http.ok,
             })
           },
-          sendPlan: async ({ body, rider }) => {
+          sendPlan: async ({ body, headers, rider }) => {
+            seenHeaders.push(headers)
             const parsed = JSON.parse(new TextDecoder().decode(body)) as { model?: string }
             if (parsed.model) seenModels.push(parsed.model)
             const mode = responder ? responder(rider) : 'ok'
@@ -215,6 +223,41 @@ async function scenario(seed: string): Promise<Outcome> {
       }
       if (!seenModels.length || seenModels.some((model) => model !== 'claude-fable-5-2')) {
         fail(inv.routeLentPlans, 'expected translated native model claude-fable-5-2, got ' + JSON.stringify(seenModels))
+      }
+      if (!seenHeaders.length || seenHeaders.some((hdrs) => !hdrs.some(([k]) => k.toLowerCase() === 'anthropic-version'))) {
+        fail(inv.dispatchHeaders, 'expected anthropic-version header forwarded to PlanVault sendPlan')
+      }
+      const codexKv = makeKv()
+      const codexFlights: PoolModule.Flights = new Map()
+      let codexBody: Record<string, unknown> | null = null
+      const codexEgress = FairEgress.binding({} as Cloudflare.Env, {
+        acquire: async () =>
+          Pool.acquire(codexKv, codexFlights, {
+            candidates: [{ plan: 'codex', rider: addr(77) }],
+            creditEligible: false,
+            now,
+            plan: 'claude',
+          }),
+        sendPlan: async ({ body }) => {
+          codexBody = JSON.parse(new TextDecoder().decode(body)) as Record<string, unknown>
+          const enc = new TextEncoder()
+          const stream = new ReadableStream<Uint8Array>({
+            start(c) {
+              c.enqueue(enc.encode('data: {"type":"response.output_text.delta","delta":"hello"}\n\n'))
+              c.enqueue(enc.encode('data: {"type":"response.completed","response":{"usage":{"input_tokens":10,"output_tokens":5}}}\n\n'))
+              c.close()
+            },
+          })
+          return new Response(stream, { headers: { 'content-type': 'text/event-stream' }, status: Limits.Http.ok })
+        },
+        settle: async (_swarm, leaseId, outcome) => {
+          Pool.settle(codexKv, codexFlights, leaseId, outcome)
+        },
+      })
+      const codexResp = await codexEgress.fetch(modelRequest('sw-cross', 'boundless/anthropic/claude-fable-5.2', true))
+      const codexText = await drain(codexResp)
+      if (!codexResp.ok || !codexBody || !Array.isArray((codexBody as Record<string, unknown>)['input']) || !codexText.includes('text_delta')) {
+        fail(inv.dispatchHeaders, 'cross-plan claude->codex translation failed: ' + codexText.slice(0, 120))
       }
       for (const release of gates.splice(0)) release()
       await Promise.all(spreadResponses.map(drain))
@@ -455,6 +498,47 @@ async function scenario(seed: string): Promise<Outcome> {
         fail(inv.failoverOnLimit, 'Pool.forgetRead did not clear cached read and rest state')
       }
 
+      const Workers = await import('../../src/worker/Workers.ts')
+      const prevWorkers = Workers.guards.spawnParallelThreads
+      if (flips.parallelWorkers) Workers.guards.spawnParallelThreads = false
+      try {
+        let spawned = 0
+        const ww = world((req) => {
+          const u = new URL(req.url)
+          if (req.method === 'POST' && u.pathname === '/v1/agents') {
+            spawned += 1
+            return Response.json({ id: 'agt_wrk_' + spawned })
+          }
+          if (req.method === 'POST' && u.pathname.endsWith('/turns')) {
+            return Response.json({ request_id: 'turn_' + spawned, status: 'running' })
+          }
+          if (u.pathname.includes('credit')) {
+            return Response.json({ left: '5.000000', reserved: '0', spent: '0' })
+          }
+          return undefined
+        })
+        try {
+          await ww.seed('5000000')
+          const sRow = await Store.find(ww.env, swarmId)
+          if (sRow) {
+            const seeded = ww.swarm.peerConnect(swarmId, { model: 'claude', name: 'seed', owner: addr(88) })
+            if (seeded.ok) {
+              ww.swarm.peerPropose(swarmId, { agent: seeded.value.id, owner: addr(88), titles: ['Build YAML lexer module', 'Build YAML parser module'] })
+              ww.swarm.peerPropose(swarmId, { agent: seeded.value.id, owner: addr(88), titles: ['Build YAML emitter module', 'Build YAML fuzzing suite'] })
+            }
+            const count = await Workers.dispatch(ww.swarm, sRow, now)
+            steps += 1
+            if (count < 4 || Workers.runningCount(ww.swarm) < 4) {
+              fail(inv.parallelWorkers, 'expected 4 open items spawned in parallel worker threads, got ' + count)
+            }
+          }
+        } finally {
+          ww.restore()
+        }
+      } finally {
+        Workers.guards.spawnParallelThreads = prevWorkers
+      }
+
       const stallKv = makeKv()
       const stalledMsg = 'The agent made no model call or tool call for 30 minutes, so the swarm stopped the turn to start another.'
       const stallRows = [
@@ -482,6 +566,7 @@ async function scenario(seed: string): Promise<Outcome> {
     } finally {
       Boundless.guards.adaptiveMaxTokens = prevGuards.adaptive
       Pool.guards.fairBalance = prevGuards.balance
+      FairEgress.guards.forwardDispatchHeaders = prevGuards.dispatchHeaders
       FairEgress.guards.failoverOnLimit = prevGuards.failover
       Channels.guards.monotonicChannel = prevGuards.monotonic
       SwarmModule.guards.peerProgress = prevGuards.peerProgress
@@ -509,4 +594,6 @@ export const canaries: Canary[] = [
   { flip: flip('monotonicChannel'), invariant: inv.monotonicChannel, name: 'fair.monotonicChannel', scenario: 'parallel-fair-progress', seeds: ['1', '2'] },
   { flip: flip('peerProgress'), invariant: inv.peerProgress, name: 'fair.peerProgress', scenario: 'parallel-fair-progress', seeds: ['1', '2'] },
   { flip: flip('rotateStalled'), invariant: inv.rotateStalled, name: 'fair.rotateStalled', scenario: 'parallel-fair-progress', seeds: ['1', '2'] },
+  { flip: flip('dispatchHeaders'), invariant: inv.dispatchHeaders, name: 'fair.dispatchHeaders', scenario: 'parallel-fair-progress', seeds: ['1', '2'] },
+  { flip: flip('parallelWorkers'), invariant: inv.parallelWorkers, name: 'fair.parallelWorkers', scenario: 'parallel-fair-progress', seeds: ['1', '2'] },
 ]

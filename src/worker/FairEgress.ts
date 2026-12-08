@@ -8,6 +8,7 @@ import * as Pool from './Pool.ts'
 
 export const guards = {
   failoverOnLimit: true,
+  forwardDispatchHeaders: true,
   routeLentPlans: true,
 }
 
@@ -32,8 +33,191 @@ export type Deps = {
 
 type Dispatch = {
   authority?: { account_id?: string }
+  endpoint?: string
+  headers?: [string, string][]
   model?: string
   provider?: string
+}
+
+function planHeaders(dispatch: Dispatch, request: Request, targetPlan: Plan): [string, string][] {
+  if (!guards.forwardDispatchHeaders) {
+    const raw: [string, string][] = []
+    request.headers.forEach((value, key) => {
+      raw.push([key, value])
+    })
+    return raw
+  }
+  const entries: [string, string][] = Array.isArray(dispatch.headers) ? [...dispatch.headers] : []
+  const has = (name: string) => entries.some(([k]) => k.toLowerCase() === name)
+  if (!has('content-type')) entries.push(['content-type', 'application/json'])
+  if (targetPlan === 'claude' && !has('anthropic-version')) entries.push(['anthropic-version', '2023-06-01'])
+  return entries
+}
+
+function anthropicToResponses(parsed: Record<string, unknown>, model: string): Record<string, unknown> {
+  const sys = parsed['system']
+  const instructions =
+    typeof sys === 'string'
+      ? sys
+      : Array.isArray(sys)
+        ? sys
+            .map((part) => (part && typeof part === 'object' && 'text' in part ? String((part as { text?: unknown }).text ?? '') : ''))
+            .filter(Boolean)
+            .join('\n')
+        : 'You are a helpful coding assistant.'
+  const messages = Array.isArray(parsed['messages']) ? (parsed['messages'] as Record<string, unknown>[]) : []
+  const input: unknown[] = []
+  for (const msg of messages) {
+    const role = msg['role'] === 'assistant' ? 'assistant' : 'user'
+    const content = msg['content']
+    if (typeof content === 'string') {
+      input.push({ content: [{ text: content, type: role === 'assistant' ? 'output_text' : 'input_text' }], role, type: 'message' })
+    } else if (Array.isArray(content)) {
+      const parts: unknown[] = []
+      for (const block of content as Record<string, unknown>[]) {
+        if (block['type'] === 'text' && typeof block['text'] === 'string') {
+          parts.push({ text: block['text'], type: role === 'assistant' ? 'output_text' : 'input_text' })
+        } else if (block['type'] === 'tool_use') {
+          input.push({
+            arguments: JSON.stringify(block['input'] ?? {}),
+            call_id: String(block['id'] ?? ''),
+            name: String(block['name'] ?? ''),
+            type: 'function_call',
+          })
+        } else if (block['type'] === 'tool_result') {
+          const out = typeof block['content'] === 'string' ? block['content'] : JSON.stringify(block['content'] ?? '')
+          input.push({ call_id: String(block['tool_use_id'] ?? ''), output: out, type: 'function_call_output' })
+        }
+      }
+      if (parts.length) input.push({ content: parts, role, type: 'message' })
+    }
+  }
+  const tools = Array.isArray(parsed['tools'])
+    ? (parsed['tools'] as Record<string, unknown>[]).map((tool) => ({
+        description: typeof tool['description'] === 'string' ? tool['description'] : '',
+        name: String(tool['name'] ?? ''),
+        parameters: (tool['input_schema'] as Record<string, unknown>) ?? { properties: {}, type: 'object' },
+        type: 'function',
+      }))
+    : undefined
+  return {
+    input,
+    instructions,
+    model,
+    store: false,
+    stream: true,
+    ...(tools && tools.length ? { tools } : {}),
+  }
+}
+
+function responsesStreamToAnthropic(upstream: Response, model: string): Response {
+  const body = upstream.body
+  if (!body) return upstream
+  const enc = new TextEncoder()
+  const dec = new TextDecoder()
+  const msgId = 'msg_' + crypto.randomUUID().replace(/-/g, '').slice(0, Limits.Boundless.idSlice)
+  let buf = ''
+  let started = false
+  let textOpen = false
+  let blockIndex = 0
+  let inTokens = 0
+  let outTokens = 0
+  let stopReason = 'end_turn'
+  const emit = (controller: TransformStreamDefaultController<Uint8Array>, event: string, data: unknown) => {
+    controller.enqueue(enc.encode('event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n'))
+  }
+  const ensureStart = (controller: TransformStreamDefaultController<Uint8Array>) => {
+    if (started) return
+    started = true
+    emit(controller, 'message_start', {
+      message: {
+        content: [],
+        id: msgId,
+        model,
+        role: 'assistant',
+        stop_reason: null,
+        stop_sequence: null,
+        type: 'message',
+        usage: { input_tokens: 0, output_tokens: 0 },
+      },
+      type: 'message_start',
+    })
+  }
+  const closeText = (controller: TransformStreamDefaultController<Uint8Array>) => {
+    if (!textOpen) return
+    textOpen = false
+    emit(controller, 'content_block_stop', { index: blockIndex, type: 'content_block_stop' })
+    blockIndex += 1
+  }
+  const handleEvent = (controller: TransformStreamDefaultController<Uint8Array>, raw: string) => {
+    let ev: Record<string, unknown>
+    try {
+      ev = JSON.parse(raw) as Record<string, unknown>
+    } catch {
+      return
+    }
+    const kind = String(ev['type'] ?? '')
+    if (kind === 'response.output_text.delta' && typeof ev['delta'] === 'string') {
+      ensureStart(controller)
+      if (!textOpen) {
+        textOpen = true
+        emit(controller, 'content_block_start', { content_block: { text: '', type: 'text' }, index: blockIndex, type: 'content_block_start' })
+      }
+      emit(controller, 'content_block_delta', { delta: { text: ev['delta'], type: 'text_delta' }, index: blockIndex, type: 'content_block_delta' })
+    } else if (kind === 'response.output_item.done') {
+      const item = ev['item'] as Record<string, unknown> | undefined
+      if (item && item['type'] === 'function_call') {
+        ensureStart(controller)
+        closeText(controller)
+        stopReason = 'tool_use'
+        const idx = blockIndex
+        blockIndex += 1
+        emit(controller, 'content_block_start', {
+          content_block: { id: String(item['call_id'] ?? 'call_' + idx), input: {}, name: String(item['name'] ?? ''), type: 'tool_use' },
+          index: idx,
+          type: 'content_block_start',
+        })
+        emit(controller, 'content_block_delta', {
+          delta: { partial_json: String(item['arguments'] ?? '{}'), type: 'input_json_delta' },
+          index: idx,
+          type: 'content_block_delta',
+        })
+        emit(controller, 'content_block_stop', { index: idx, type: 'content_block_stop' })
+      }
+    } else if (kind === 'response.completed') {
+      const resp = ev['response'] as { usage?: { input_tokens?: number; output_tokens?: number } } | undefined
+      if (resp?.usage?.input_tokens) inTokens = resp.usage.input_tokens
+      if (resp?.usage?.output_tokens) outTokens = resp.usage.output_tokens
+    }
+  }
+  const transform = new TransformStream<Uint8Array, Uint8Array>({
+    flush(controller) {
+      ensureStart(controller)
+      closeText(controller)
+      emit(controller, 'message_delta', {
+        delta: { stop_reason: stopReason, stop_sequence: null },
+        type: 'message_delta',
+        usage: { input_tokens: inTokens, output_tokens: outTokens },
+      })
+      emit(controller, 'message_stop', { type: 'message_stop' })
+    },
+    transform(chunk, controller) {
+      buf += dec.decode(chunk, { stream: true })
+      const lines = buf.split('\n')
+      buf = lines.pop() ?? ''
+      for (const line of lines) {
+        const trimmed = line.trim()
+        if (trimmed.startsWith('data:')) {
+          const data = trimmed.slice('data:'.length).trim()
+          if (data && data !== '[DONE]') handleEvent(controller, data)
+        }
+      }
+    },
+  })
+  return new Response(body.pipeThrough(transform), {
+    headers: { 'content-type': 'text/event-stream; charset=utf-8' },
+    status: Limits.Http.ok,
+  })
 }
 
 function harnessOf(provider: string): Setup.Harness {
@@ -223,10 +407,7 @@ export function binding(env: Cloudflare.Env, deps: Deps = {}) {
       const harness = harnessOf(provider)
       const rawBuffer = await request.arrayBuffer()
       const rawBytes = new Uint8Array(rawBuffer)
-      const forwardHeaders: [string, string][] = []
-      request.headers.forEach((value, key) => {
-        forwardHeaders.push([key, value])
-      })
+      const forwardFor = (targetPlan: Plan) => planHeaders(dispatch, request, targetPlan)
       const makeCreditRequest = () =>
         new Request(request.url, {
           body: rawBuffer.slice(0),
@@ -243,11 +424,14 @@ export function binding(env: Cloudflare.Env, deps: Deps = {}) {
         const { lease, resource } = acquired
 
         if (resource.kind === 'plan' && guards.routeLentPlans) {
+          const crossToCodex = provider === 'claude' && resource.plan === 'codex'
           let payloadBytes: Uint8Array<ArrayBuffer> = rawBytes
+          let modelName = Boundless.planModel(resource.plan, String(dispatch.model ?? Setup.fable))
           try {
             const parsed = JSON.parse(new TextDecoder().decode(rawBytes)) as Record<string, unknown>
-            const model = Boundless.planModel(provider, String(parsed['model'] ?? dispatch.model ?? Setup.fable))
-            payloadBytes = new Uint8Array(new TextEncoder().encode(JSON.stringify({ ...parsed, model })))
+            modelName = Boundless.planModel(resource.plan, String(parsed['model'] ?? dispatch.model ?? Setup.fable))
+            const nextBody = crossToCodex ? anthropicToResponses(parsed, modelName) : { ...parsed, model: modelName }
+            payloadBytes = new Uint8Array(new TextEncoder().encode(JSON.stringify(nextBody)))
           } catch {
             payloadBytes = rawBytes
           }
@@ -256,7 +440,7 @@ export function binding(env: Cloudflare.Env, deps: Deps = {}) {
             response = await sendPlan({
               body: payloadBytes,
               endpoint: endpointOf(resource.plan),
-              headers: forwardHeaders,
+              headers: forwardFor(resource.plan),
               provider: resource.plan,
               rider: resource.rider,
               signal: AbortSignal.any([request.signal, AbortSignal.timeout(Limits.Boundless.callTimeoutMs)]),
@@ -275,7 +459,8 @@ export function binding(env: Cloudflare.Env, deps: Deps = {}) {
             return failed
           }
           if (response.ok) {
-            return meteredResponse(response, (costMicro) => settle(swarm, lease.id, { costMicro, now: Date.now(), ok: true }))
+            const shaped = crossToCodex ? responsesStreamToAnthropic(response, modelName) : response
+            return meteredResponse(shaped, (costMicro) => settle(swarm, lease.id, { costMicro, now: Date.now(), ok: true }))
           }
           const detail = await response
             .clone()

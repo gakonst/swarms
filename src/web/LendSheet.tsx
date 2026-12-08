@@ -20,13 +20,13 @@ export function LendSheet(props: { config: Config | undefined; intent: Lend.Inte
 
 function Sheet(props: { config: Config | undefined; intent: Lend.Intent; onChange: () => void; onClose: () => void; plan: Lend.Lendable; swarm: Detail }) {
   const wallet = useWallet()
+  const [plan, setPlan] = useState<Lend.Lendable>(props.plan)
   const [now, setNow] = useState<Lend.Lend>(Lend.closed)
   const [code, setCode] = useState('')
   const [copied, setCopied] = useState(false)
   const live = useRef(now)
   const alive = useRef(true)
   const popup = useRef<Window | null>(null)
-  const plan = props.plan
   const id = props.swarm.id
 
   const host = async (on: boolean) => {
@@ -225,6 +225,11 @@ function Sheet(props: { config: Config | undefined; intent: Lend.Intent; onChang
           <p className="lend-hint" role="alert">
             That isn't the whole code yet. Copy all of it from {Lend.names[plan].site}.
           </p>
+        )}
+        {now.at === 'needs-plan' && (
+          <button className="btn btn-minimal lend-also" onClick={() => setPlan((current) => (current === 'claude' ? 'codex' : 'claude'))} type="button">
+            Use {plan === 'claude' ? 'ChatGPT / Codex' : 'Claude'} instead
+          </button>
         )}
         {shown.also && doing(shown.also, true)}
       </div>

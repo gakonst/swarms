@@ -923,6 +923,8 @@ export const SessionWhy: Record<keyof typeof Session, string> = {
 
 export const Drive = {
   inFlightMost: 3,
+  parallelWorkersMost: 12,
+  workerPollMs: 15_000,
   generatedPerHour: 6,
   hourMs: 60 * 60_000,
   batchMost: 3,
@@ -952,6 +954,8 @@ export const SharedDrive = {
 
 export const DriveWhy: Record<keyof typeof Drive, string> = {
   inFlightMost: 'One lead turn takes at most this many board items, so a turn finishes what it takes and a stuck item cannot hide a queue behind it.',
+  parallelWorkersMost: 'How many open sub-Board items run simultaneously in dedicated parallel worker threads.',
+  workerPollMs: 'How often the swarm polls running parallel sub-Board worker threads.',
   generatedPerHour: 'The lead posts at most this many new items an hour, so a plan with no limits cannot fill the board faster than turns finish them.',
   hourMs: 'The window the generated-items limit counts over.',
   batchMost: 'A planning turn posts at most this many items, so the next plan sees their results before it adds more.',

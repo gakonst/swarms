@@ -47,8 +47,10 @@ export type FlightLease = {
 
 export type Flights = Map<string, FlightLease>
 
+export type Candidate = Address | { plan: Plan; rider: Address }
+
 export type AcquireInput = {
-  candidates: readonly Address[]
+  candidates: readonly Candidate[]
   creditEligible: boolean
   exclude?: ReadonlySet<string> | undefined
   now: number
@@ -218,25 +220,31 @@ export function acquire(kv: Kv, flights: Flights, input: AcquireInput): Acquired
   const counts = inFlightCounts(flights, input.now)
   const entries = ledger(kv)
   const exclude = input.exclude
-  const ready = input.candidates
-    .map(lower)
-    .filter((rider, index, all) => all.indexOf(rider) === index)
-    .filter((rider) => resting(kv, rider, input.now) === null && !exclude?.has('plan:' + rider))
+  const normalized = input.candidates.map((one) =>
+    typeof one === 'string' ? { plan: input.plan, rider: lower(one) } : { plan: one.plan, rider: lower(one.rider) },
+  )
+  const seen = new Set<string>()
+  const ready = normalized.filter((one) => {
+    const id = one.rider + ':' + one.plan
+    if (seen.has(id)) return false
+    seen.add(id)
+    return resting(kv, one.rider, input.now) === null && !exclude?.has('plan:' + one.rider)
+  })
   const creditReady = input.creditEligible && !exclude?.has('credit') && creditResting(kv, input.now) === null
   const creditActive = counts.get('credit') ?? 0
-  const readyKeys = ready.map((rider) => 'plan:' + rider)
+  const readyKeys = ready.map((one) => 'plan:' + one.rider)
   const base = baselineVirtual(entries, readyKeys)
 
   let chosen: Resource | null = null
   if (ready.length > 0) {
-    const scored = ready.map((rider, index) => {
-      const key = 'plan:' + rider
+    const scored = ready.map((one, index) => {
+      const key = 'plan:' + one.rider
       const entry = entries[key]
       const active = counts.get(key) ?? 0
       const vcost = (entry?.virtualCost ?? base) + (guards.parallelSpread ? active * Limits.Pool.defaultCallMicro : 0)
       const calls = entry?.calls ?? 0
       const lastAt = entry?.lastAt ?? 0
-      return { active, calls, index, key, lastAt, rider, vcost }
+      return { active, calls, index, key, lastAt, plan: one.plan, rider: one.rider, vcost }
     })
     scored.sort((a, b) => {
       if (guards.parallelSpread && a.active !== b.active) return a.active - b.active
@@ -249,7 +257,7 @@ export function acquire(kv: Kv, flights: Flights, input: AcquireInput): Acquired
     if (guards.parallelSpread && creditReady && best.active >= Limits.Pool.planConcurrency && creditActive < Limits.Pool.creditConcurrency) {
       chosen = { kind: 'credit' }
     } else {
-      chosen = { kind: 'plan', plan: input.plan, rider: best.rider }
+      chosen = { kind: 'plan', plan: best.plan, rider: best.rider }
     }
   } else if (creditReady) {
     chosen = { kind: 'credit' }
@@ -380,6 +388,32 @@ async function runs(kv: Kv, env: Cloudflare.Env, rider: Address, now: number): P
   return found
 }
 
+export async function readyPlanRiders(
+  kv: Kv,
+  env: Cloudflare.Env,
+  row: Pick<Store.Row, 'ai' | 'creator'>,
+  harness: Setup.Harness,
+  now: number,
+): Promise<{ plan: Plan; rider: Address }[]> {
+  const order = rotated(riders(kv, row), kv.get<string>('pool:last'))
+  if (!order.length) return []
+  const read = await Promise.all(order.map((rider) => runs(kv, env, rider, now)))
+  const preferred: { plan: Plan; rider: Address }[] = []
+  const alternate: { plan: Plan; rider: Address }[] = []
+  const alt: Setup.Harness | null = harness === 'claude' ? 'codex' : harness === 'codex' ? 'claude' : null
+  for (let i = 0; i < order.length; i++) {
+    const rider = order[i]!
+    const available = read[i] ?? []
+    if (resting(kv, rider, now) !== null) continue
+    if (available.includes(harness)) {
+      preferred.push({ plan: Setup.planOf(harness), rider })
+    } else if (alt && available.includes(alt)) {
+      alternate.push({ plan: Setup.planOf(alt), rider })
+    }
+  }
+  return [...preferred, ...alternate]
+}
+
 export async function readyRiders(
   kv: Kv,
   env: Cloudflare.Env,
@@ -387,19 +421,25 @@ export async function readyRiders(
   harness: Setup.Harness,
   now: number,
 ): Promise<Address[]> {
-  const order = rotated(riders(kv, row), kv.get<string>('pool:last'))
-  if (!order.length) return []
-  const read = await Promise.all(order.map((rider) => runs(kv, env, rider, now)))
-  return order.filter((rider, index) => read[index]?.includes(harness) && resting(kv, rider, now) === null)
+  const list = await readyPlanRiders(kv, env, row, harness, now)
+  return list.map((one) => one.rider)
 }
 
 export async function pick(kv: Kv, env: Cloudflare.Env, row: Pick<Store.Row, 'ai' | 'creator'>, harness: Setup.Harness, now: number): Promise<Picked> {
   const plan = Setup.planOf(harness)
+  const alt: Setup.Harness | null = harness === 'claude' ? 'codex' : harness === 'codex' ? 'claude' : null
   const order = rotated(riders(kv, row), kv.get<string>('pool:last'))
   const read = await Promise.all(order.map((rider) => runs(kv, env, rider, now)))
-  const able = order.filter((_, index) => read[index]?.includes(harness))
-  const ready = able.find((rider) => resting(kv, rider, now) === null)
-  if (ready) return { plan, rider: ready }
-  const rests = able.flatMap((rider) => resting(kv, rider, now) ?? [])
-  return rests.length ? { plan, resting: Math.min(...rests) } : null
+  const able = order
+    .map((rider, index) => {
+      const has = read[index] ?? []
+      if (has.includes(harness)) return { plan, rider }
+      if (alt && has.includes(alt)) return { plan: Setup.planOf(alt), rider }
+      return null
+    })
+    .filter((entry): entry is { plan: Plan; rider: Address } => entry !== null)
+  const ready = able.find((entry) => resting(kv, entry.rider, now) === null)
+  if (ready) return ready
+  const rests = able.flatMap((entry) => resting(kv, entry.rider, now) ?? [])
+  return rests.length ? { plan: able[0]?.plan ?? plan, resting: Math.min(...rests) } : null
 }

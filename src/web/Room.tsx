@@ -1002,7 +1002,7 @@ export const Room = memo(function Room(props: {
   const stuck = halt?.why === 'stuck' && !archived ? Drive.plain(Drive.reason(halt)).replace(/^Stuck, here's why:\s*/, '') : undefined
   const todoLabel = (item: Drive.Item) => {
     if (item.source === 'human' && item.state === 'open') {
-      return statusNow.phase === 'working' || statusNow.phase === 'starting' ? 'Queued next' : `Waiting (${statusNow.badge.toLowerCase()})`
+      return statusNow.phase === 'working' || statusNow.phase === 'starting' ? 'Starting thread' : `Waiting (${statusNow.badge.toLowerCase()})`
     }
     return todoWords[item.state]
   }

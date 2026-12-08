@@ -232,7 +232,7 @@ export function order(self: Swarm, input: { choice: Machine.Choice; n: number; n
   const before = live(self)
   const sql = self.ctx.storage.sql
   if (!where(self, "state = 'flying' AND turn = ?", input.n).length) {
-    sql.exec("UPDATE board_items SET state = 'open', turn = NULL WHERE state = 'flying' AND turn != ?", input.n)
+    sql.exec("UPDATE board_items SET state = 'open', turn = NULL WHERE state = 'flying' AND turn IS NOT NULL AND turn != ?", input.n)
     const ids = Machine.pick(where(self, "state IN ('open', 'flying')"))
     for (const id of ids) sql.exec("UPDATE board_items SET state = 'flying', turn = ? WHERE id = ? AND state = 'open'", input.n, id)
   }

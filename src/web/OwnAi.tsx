@@ -80,7 +80,13 @@ export function OwnAi(props: { config: Config | undefined }) {
 export function Host(props: {
   config: Config | undefined
   onChange: () => void
-  swarm: { ai?: { address: string } | null | undefined; id: string; setup?: Pick<Setup.Setup, 'harness'> | null }
+  swarm: {
+    ai?: { address: string } | null | undefined
+    id: string
+    lenderPool?: { members?: readonly { rider: string }[] } | null | undefined
+    lenders?: readonly string[] | null | undefined
+    setup?: Pick<Setup.Setup, 'harness'> | null
+  }
 }) {
   const wallet = useWallet()
   const [attempt, run] = useAttempt()
@@ -89,7 +95,11 @@ export function Host(props: {
   if (!wallet.address || props.config?.ownAi === false) return null
   if (Setup.planned(props.swarm.setup))
     return <p className="own-host own-plan-only">Runs on its creator's Gemini plan: backers' money pays its tools and machines, never its model calls.</p>
-  const mine = props.swarm.ai?.address.toLowerCase() === wallet.address.toLowerCase()
+  const me = wallet.address.toLowerCase()
+  const mine =
+    props.swarm.ai?.address.toLowerCase() === me ||
+    (props.swarm.lenders ?? []).some((rider) => rider.toLowerCase() === me) ||
+    (props.swarm.lenderPool?.members ?? []).some((member) => member.rider.toLowerCase() === me)
   const flip = () => {
     void run(() => Api.hostAi(props.swarm.id, !mine)).then((done) => done && props.onChange())
   }

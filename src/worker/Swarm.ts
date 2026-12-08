@@ -56,6 +56,7 @@ import * as Branching from './Branching.ts'
 import * as Chat from './Chat.ts'
 import * as Pool from './Pool.ts'
 import * as Turns from './Turns.ts'
+import * as Workers from './Workers.ts'
 import * as Work from './Work.ts'
 import * as Run from './machines/Run.ts'
 import * as Session from './machines/Session.ts'
@@ -222,6 +223,7 @@ const schema = [
   ...Nodes.schema,
   ...Chat.schema,
   ...Drive.schema,
+  ...Workers.schema,
 ]
 
 const columns = [
@@ -391,7 +393,7 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     const row = await this.found(swarm)
     const harness = input.harness
     const plan = Setup.planOf(harness)
-    const candidates = row ? await Pool.readyRiders(this.kv, this.env, row, harness, now) : []
+    const candidates = row ? await Pool.readyPlanRiders(this.kv, this.env, row, harness, now) : []
     let creditEligible = false
     if (row && (Setup.metered as readonly string[]).includes(harness)) {
       const recordedLeft = BigInt(row.balance) - BigInt(row.spent)
@@ -550,7 +552,8 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     const run = this.run()
     const stuck = Turns.stuck(this)
     const base = Phase.project(run, run.state === 'starting' || run.state === 'working' ? run.n : this.turned(), stuck)
-    const peerActive = guards.peerProgress && !row.archived_at && Drive.activePeers(this, Date.now()) > 0
+    const workersActive = !row.archived_at && Workers.runningCount(this) > 0
+    const peerActive = (guards.peerProgress && !row.archived_at && Drive.activePeers(this, Date.now()) > 0) || workersActive
     const projected = peerActive && base.status !== 'running' ? { status: 'running' as const, why: null } : base
     const waiting = peerActive ? null : Phase.waiting(run, stuck, stuck && Turns.sponsorless(Follow.recalled(this)?.message))
     const changed = (guards.listed && projected.status !== row.status) || projected.why !== (row.why ?? null) || waiting !== (row.waiting ?? null)
@@ -1019,12 +1022,19 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
       if (next !== null) await this.ctx.storage.setAlarm(next)
       return
     }
-    Drive.lapse(this, Date.now())
+    const now = Date.now()
+    Drive.lapse(this, now)
     const indexing = Feed.indexed(this)
+    const id = this.kv.get<string>('id')
+    const currentRow = id ? await this.found(id) : null
     const stepped = await Turns.step(this).catch((error: unknown) => Turns.threw(this, error))
+    const workerPolled = currentRow ? await Workers.poll(this, currentRow, now).catch(() => null) : null
+    if (currentRow) await Workers.dispatch(this, currentRow, now).catch(() => 0)
+    const workerNext = workerPolled ?? (Workers.runningCount(this) > 0 ? now + Limits.Drive.workerPollMs : null)
     const leased = Drive.soonestLease(this)
-    const baseNext = indexing && this.run().state === 'paused' ? Math.min(stepped ?? Infinity, Date.now() + Feed.indexMs) : stepped
-    const next = leased !== null ? (baseNext === null ? leased : Math.min(baseNext, leased)) : baseNext
+    const baseNext = indexing && this.run().state === 'paused' ? Math.min(stepped ?? Infinity, now + Feed.indexMs) : stepped
+    const withWorkers = workerNext !== null ? (baseNext === null ? workerNext : Math.min(baseNext, workerNext)) : baseNext
+    const next = leased !== null ? (withWorkers === null ? leased : Math.min(withWorkers, leased)) : withWorkers
     if (next === null) return
     const pending = await this.ctx.storage.getAlarm()
     await this.ctx.storage.setAlarm(pending !== null && pending < next ? pending : next)

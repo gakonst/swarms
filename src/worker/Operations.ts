@@ -1485,7 +1485,8 @@ export async function hostAi(env: Cloudflare.Env, input: Input<'ownAi'>, address
   if (!own.ok) return relayed(own)
   const harness = Store.setup(row)?.harness ?? 'claude'
   if (!Setup.credited(harness)) return Problem.fail(Limits.Http.conflict, 'conflict', hostless)
-  if (!runsOn(own.value, harness)) return Problem.fail(Limits.Http.conflict, 'conflict', needs(harness))
+  const alt: Setup.Harness | null = harness === 'claude' ? 'codex' : harness === 'codex' ? 'claude' : null
+  if (!runsOn(own.value, harness) && !(alt && runsOn(own.value, alt))) return Problem.fail(Limits.Http.conflict, 'conflict', needs(harness))
   const pooled = await stub(env, row.id).pooled(row.id, rider, true).catch(updating)
   if (pooled) return Problem.ok(Store.summary(row))
   const next = Key.take(current, rider)
