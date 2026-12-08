@@ -575,6 +575,7 @@ const schemas = {
         "The models the swarm runs on: its template, the lead's harness and model, and the harnesses and models its subagents may use (null: any). null for swarms made before setups, which run on the gateway's default.",
       ),
     ),
+    creator: nullable(address),
     spent: mach,
     status: ref('Status'),
     title: string,
@@ -628,14 +629,6 @@ const schemas = {
     reply: string,
   }),
   Exchange: object({ answer: string, question: string }),
-  Seat: object({ address: string, handle: string, left: string, limit: nullable(string), role: string, spent: string }),
-  Roster: object({
-    admins: { items: string, type: 'array' },
-    memberBudget: nullable(string),
-    seats: { items: ref('Seat'), type: 'array' },
-    steering: string,
-    team: nullable(string),
-  }),
   Funder: object({ address: string, amount: string, handle: string }),
   Branch: object(
     {
@@ -660,7 +653,7 @@ const schemas = {
     },
     "One of the swarm agent's subagents. A branch is one the agent started itself, with the subagents under it.",
   ),
-  Branches: object({ branches: { items: ref('Branch'), type: 'array' }, steering: string }),
+  Branches: object({ branches: { items: ref('Branch'), type: 'array' } }),
   Said: optional(
     object(
       {
@@ -947,8 +940,7 @@ export function document(origin: string) {
           summary: 'List swarms',
         },
         post: {
-          description:
-            'A new swarm waits in funding until someone sends it money. Signed in, it starts on steering team: only you and the people you add steer it, and every other backer funds it and chats, unless you send steering open.',
+          description: 'A new swarm waits in funding until someone sends it money. Every backer steers it with their own money and can chat in its room.',
           operationId: 'createSwarm',
           requestBody: { content: { 'application/json': { schema: input(Operations.schema.create) } }, required: true },
           responses: { ...ok(ref('Summary'), 'The swarm.', '201'), ...failures(badRequest, conflict, badGateway, unavailable) },
@@ -1546,52 +1538,10 @@ export function document(origin: string) {
           summary: 'React to a message',
         },
       },
-      '/v1/swarms/{id}/team': {
-        get: {
-          description:
-            "Who steers the swarm. steering open: any backer steers with their own money, as @swarm in the room. steering team: only its team (seats) steers it, with the swarm's money, each within their budget (limit, USD per 30 days; null is no limit), and only they ask it side questions; anyone else still funds it and talks in its room, and a note on their money is not kept. The team starts as whoever started it signed in, or else whoever sent its first ride; the people they add are members of the swarm's gateway team (tempoxyz/gateway Teams), created when the first one is added. admins choose.",
-          operationId: 'getTeam',
-          parameters: [swarm],
-          responses: { ...ok(ref('Roster'), "The swarm's steering policy and team."), ...failures(notFound, badGateway) },
-          summary: 'Who steers',
-        },
-        post: {
-          description:
-            "As a signed-in admin, sets steering to open or team and the team's default member budget. Setting a budget, or steering team on a swarm nobody started signed in, creates the swarm's gateway team with the caller as its admin.",
-          operationId: 'setSteering',
-          parameters: [swarm],
-          requestBody: { content: { 'application/json': { schema: input(Operations.schema.steering.omit({ swarm: true })) } }, required: true },
-          responses: { ...ok(ref('Roster'), 'The roster after the change.'), ...failures(badRequest, unauthorized, forbidden, notFound, conflict, badGateway) },
-          summary: 'Choose who steers',
-        },
-      },
-      '/v1/swarms/{id}/team/members': {
-        post: {
-          description:
-            "As a signed-in admin, adds a wallet or username to the swarm's team, as a member who steers or an admin who also manages, with an optional budget of the swarm's money per 30 days; adding it again changes its role and budget. The first one creates the swarm's gateway team.",
-          operationId: 'addSteerer',
-          parameters: [swarm],
-          requestBody: { content: { 'application/json': { schema: input(Operations.schema.seat.omit({ swarm: true })) } }, required: true },
-          responses: {
-            ...ok(ref('Roster'), 'The roster after the change.', '201'),
-            ...failures(badRequest, unauthorized, forbidden, notFound, conflict, badGateway),
-          },
-          summary: 'Add a steerer',
-        },
-      },
-      '/v1/swarms/{id}/team/members/{member}': {
-        delete: {
-          description: "Removes a wallet from the swarm's team: an admin removes anyone, a member leaves. The last admin stays.",
-          operationId: 'removeSteerer',
-          parameters: [swarm, parameter('member', 'path', string, 'The wallet to remove.')],
-          responses: { ...ok(ref('Roster'), 'The roster after the change.'), ...failures(badRequest, unauthorized, forbidden, notFound, conflict, badGateway) },
-          summary: 'Remove a steerer',
-        },
-      },
       '/v1/swarms/{id}/btw': {
         post: {
           description:
-            "Asks the swarm's agent a side question as the signed-in backer (Authorization: Bearer <token> from /v1/auth): the gateway answers it from the agent's own conversation, without tools and without interrupting or steering the running turn, as the nanocode CLI's /btw does. Send the thread's earlier questions and answers as thread, oldest first, to keep a side conversation. The answer is paid from the swarm's money, so the asker needs at least $0.01 of their own behind the swarm (or a seat on its team); a backer asks at most 20 an hour, a swarm answers at most 120 an hour from everyone, and thread is at most 32 KiB. Answers have credentials redacted. To steer the agent with the thread, post @swarm Collapsed /btw: <the first question> to the room with btw set to the thread and steer to the money behind it.",
+            "Asks the swarm's agent a side question as the signed-in backer (Authorization: Bearer <token> from /v1/auth): the gateway answers it from the agent's own conversation, without tools and without interrupting or steering the running turn, as the nanocode CLI's /btw does. Send the thread's earlier questions and answers as thread, oldest first, to keep a side conversation. The answer is paid from the swarm's money, so the asker needs at least $0.01 of their own behind the swarm; a backer asks at most 20 an hour, a swarm answers at most 120 an hour from everyone, and thread is at most 32 KiB. Answers have credentials redacted. To steer the agent with the thread, post @swarm Collapsed /btw: <the first question> to the room with btw set to the thread and steer to the money behind it.",
           operationId: 'askBtw',
           parameters: [swarm],
           requestBody: { content: { 'application/json': { schema: input(Operations.schema.btw.omit({ swarm: true })) } }, required: true },
@@ -1615,7 +1565,7 @@ export function document(origin: string) {
       '/v1/swarms/{id}/branches/{branch}/fund': {
         post: {
           description:
-            "As a signed-in backer with a username (Authorization: Bearer <token> from /v1/auth), puts some of your backing not yet behind a note or branch behind one branch, or, when only the swarm's team steers it, some of the swarm's money within your team budget. The branch's budget becomes what it had when first funded (nothing for one that had no budget of its own) plus everything put behind it, and the gateway refuses its paid requests past it; a branch its budget had stopped starts again. With message, it also steers the branch: the message reaches the subagent at once, saying how much is behind it. To put new money behind a branch, fund the swarm first.",
+            "As a signed-in backer with a username (Authorization: Bearer <token> from /v1/auth), puts some of your backing not yet behind a note or branch behind one branch. The branch's budget becomes what it had when first funded (nothing for one that had no budget of its own) plus everything put behind it, and the gateway refuses its paid requests past it; a branch its budget had stopped starts again. With message, it also steers the branch: the message reaches the subagent at once, saying how much is behind it. To put new money behind a branch, fund the swarm first.",
           operationId: 'fundBranch',
           parameters: [swarm, parameter('branch', 'path', integer, 'The branch id from listBranches.')],
           requestBody: { content: { 'application/json': { schema: input(Operations.schema.fund.omit({ branch: true, swarm: true })) } }, required: true },
@@ -1748,7 +1698,7 @@ export function document(origin: string) {
         },
         post: {
           description:
-            "Connects the caller's own agent to the swarm's Board. Needs a session token as the bearer token (POST /v1/auth/device gives one an agent can ask its owner to approve) and a username; on a team swarm only its team connects agents. The same account and name answer the same agent. Refused with 403 closed when the swarm runs on hosted agents only.",
+            "Connects the caller's own agent to the swarm's Board. Needs a session token as the bearer token (POST /v1/auth/device gives one an agent can ask its owner to approve) and a username. The same account and name answer the same agent. Refused with 403 closed when the swarm runs on hosted agents only.",
           operationId: 'connectAgent',
           parameters: [swarm],
           requestBody: { content: { 'application/json': { schema: input(Operations.schema.agentConnect.omit({ swarm: true })) } }, required: true },

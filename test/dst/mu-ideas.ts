@@ -83,7 +83,6 @@ async function ideas(seed: string): Promise<Outcome> {
         id,
         problem: null,
         setup: null,
-        steering: 'open',
         title: random.pick(words) + ' ' + k,
       })
       if (random.chance(limits.archivedChance)) await w.env.DB.prepare('update swarms set archived_at = 1 where id = ?').bind(id).run()

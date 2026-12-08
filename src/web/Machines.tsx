@@ -5,13 +5,11 @@ import { Alert, explain } from './Alert.tsx'
 import * as Api from './api.ts'
 import * as Attempt from './attempt.ts'
 import { useAttempt, usePoll, useWallet } from './hooks.ts'
-import { useRoster } from './Steering.tsx'
 import * as Wire from './wire.ts'
 
-export function Machines(props: { config: Config | undefined; swarm: Pick<Detail, 'id' | 'steering'> }) {
+export function Machines(props: { config: Config | undefined; swarm: Pick<Detail, 'creator' | 'id'> }) {
   const id = props.swarm.id
   const wallet = useWallet()
-  const roster = useRoster(id, props.swarm.steering)
   const [lent, relend, setLent] = usePoll(() => Api.hands(id), null, `hands:${id}`)
   Wire.useWire(id, 'room', (signal) => {
     if (Wire.stirred(signal, 'hands')) relend()
@@ -20,7 +18,7 @@ export function Machines(props: { config: Config | undefined; swarm: Pick<Detail
   const [attempt, run] = useAttempt()
   const busy = Attempt.busy(attempt)
   const error = Attempt.error(attempt)
-  const admin = Fleet.removes(wallet.session?.address, roster?.admins ?? [], props.config?.credit?.owner)
+  const admin = Fleet.removes(wallet.session?.address, props.swarm.creator ? [props.swarm.creator] : [], props.config?.credit?.owner)
   const hands = lent.data?.hands ?? []
   if (!hands.length && !error) return null
 

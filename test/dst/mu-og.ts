@@ -56,7 +56,6 @@ async function og(seed: string): Promise<Outcome> {
     setup: null,
     spent: '79.969000',
     status: 'paused',
-    steering: 'open',
     title: 'Megakernel for "Muse" <Spark> & co',
     updatedAt: 2,
     why: 'money',

@@ -27,8 +27,6 @@ export type Backing = {
   token: string | null
 }
 
-export type Teammate = { budget: number | string | null; limit: number | string | null; member: `0x${string}`; role: 'admin' | 'member' }
-
 const transferTopic = keccak256(toBytes('Transfer(address,address,uint256)'))
 const transferWithMemoTopic = keccak256(toBytes('TransferWithMemo(address,address,uint256,bytes32)'))
 const balanceOfSelector = '0x70a08231'
@@ -313,60 +311,8 @@ export async function backings(env: Cloudflare.Env, swarm: string): Promise<Resu
   return { ok: true, value: { backings: list, left: toDollars(String(totalRemaining)), spent: toDollars(String(totalSpent)) } }
 }
 
-export async function team(env: Cloudflare.Env, name: string): Promise<Result<{ address: `0x${string}` }>> {
-  const raw = keccak256(toBytes(name + ':' + crypto.randomUUID()))
-  const teamAddress = ('0x' + raw.slice(Limits.Wallet.addressSlice)).toLowerCase() as `0x${string}`
-  await env.DB.prepare('INSERT INTO teams (id, name, created_at) VALUES (?, ?, ?)').bind(teamAddress, name, Date.now()).run()
-  return { ok: true, value: { address: teamAddress } }
-}
-
-export async function disband(env: Cloudflare.Env, teamId: string): Promise<Result<unknown>> {
-  await env.DB.batch([env.DB.prepare('DELETE FROM team_members WHERE team = ?').bind(teamId), env.DB.prepare('DELETE FROM teams WHERE id = ?').bind(teamId)])
-  return { ok: true, value: { ok: true } }
-}
-
-export async function teammates(env: Cloudflare.Env, teamId: string): Promise<Result<{ memberBudget: number | string | null; members: Teammate[] }>> {
-  const t = await env.DB.prepare('SELECT member_budget FROM teams WHERE id = ?').bind(teamId).first<{ member_budget: number | null }>()
-  const rows = await env.DB.prepare('SELECT member, role, budget FROM team_members WHERE team = ? ORDER BY created_at ASC')
-    .bind(teamId)
-    .all<{ budget: number | null; member: string; role: 'admin' | 'member' }>()
-  return {
-    ok: true,
-    value: {
-      memberBudget: t?.member_budget ?? null,
-      members: (rows.results ?? []).map((row) => ({
-        budget: row.budget,
-        limit: row.budget ?? t?.member_budget ?? null,
-        member: row.member as `0x${string}`,
-        role: row.role,
-      })),
-    },
-  }
-}
-
-export async function enlist(
-  env: Cloudflare.Env,
-  teamId: string,
-  input: { budget?: number | null; member: string; role: 'admin' | 'member' },
-): Promise<Result<unknown>> {
-  await env.DB.prepare('INSERT OR REPLACE INTO team_members (team, member, role, budget, created_at) VALUES (?, ?, ?, ?, ?)')
-    .bind(teamId, input.member.toLowerCase(), input.role, input.budget ?? null, Date.now())
-    .run()
-  return { ok: true, value: { ok: true } }
-}
-
-export async function dismiss(env: Cloudflare.Env, teamId: string, member: string): Promise<Result<unknown>> {
-  await env.DB.prepare('DELETE FROM team_members WHERE team = ? AND member = ?').bind(teamId, member.toLowerCase()).run()
-  return { ok: true, value: { ok: true } }
-}
-
-export async function allowance(env: Cloudflare.Env, teamId: string, memberBudget: number | null): Promise<Result<unknown>> {
-  await env.DB.prepare('UPDATE teams SET member_budget = ? WHERE id = ?').bind(memberBudget, teamId).run()
-  return { ok: true, value: { ok: true } }
-}
-
 export async function feedback(env: Cloudflare.Env, swarm: string | null, body: unknown): Promise<Result<{ id: string }>> {
-  const id = 'fb_' + crypto.randomUUID().replace(/-/g, '').slice(0, Limits.Wallet.teamIdBytes)
+  const id = 'fb_' + crypto.randomUUID().replace(/-/g, '').slice(0, Limits.Wallet.feedbackIdBytes)
   await env.DB.prepare('INSERT INTO feedback (id, swarm, body, created_at) VALUES (?, ?, ?, ?)')
     .bind(id, swarm, typeof body === 'string' ? body : JSON.stringify(body), Date.now())
     .run()

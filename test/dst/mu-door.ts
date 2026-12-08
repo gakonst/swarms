@@ -90,8 +90,6 @@ async function gates(seed: string): Promise<Outcome> {
     const signed = random.chance(0.7)
     const pending = random.chance(0.2)
     const name = random.pick(['ada', null, undefined] as const)
-    const steering = random.pick(['team', 'open'] as const)
-    const seat = random.chance(0.4)
     const rider = random.chance(0.5)
     const loaded = random.chance(0.8)
     const wallet = {
@@ -103,18 +101,15 @@ async function gates(seed: string): Promise<Outcome> {
       pending,
       session: signed ? { address: me, token: 't' } : undefined,
     } as unknown as Parameters<typeof Door.gate>[0]
-    const roster = { admins: [], seats: seat ? [{ address: me, handle: 'ada', left: '1.000000', role: 'member' }] : [], steering } as unknown as Parameters<
-      typeof Door.gate
-    >[2]
     const room = {
-      me: loaded && signed ? ({ address: me, available: '0.000000', member: rider } as unknown as NonNullable<Parameters<typeof Door.gate>[3]>['me']) : null,
+      me: loaded && signed ? ({ address: me, available: '0.000000', member: rider } as unknown as NonNullable<Parameters<typeof Door.gate>[1]>['me']) : null,
     }
     const failed = random.chance(0.2)
-    const seen = Door.fact(Door.gate(wallet, steering, roster, room), { failed, signed })
-    const rule = Rule.of(steering, { rider, seat })
-    const takes = signed && name !== null && ((seat && steering === 'team') || (loaded && rule.posts))
-    if (seen === 'in' && !takes) fail(named.server, 'the composer opens for ' + JSON.stringify({ loaded, name, rider, seat, signed, steering }))
-    if (takes && !failed && seen !== 'in' && (loaded || steering === 'team')) fail(named.server, 'someone the room takes cannot post: ' + seen)
+    const seen = Door.fact(Door.gate(wallet, room), { failed, signed })
+    const rule = Rule.of({ rider })
+    const takes = signed && name !== null && loaded && rule.posts
+    if (seen === 'in' && !takes) fail(named.server, 'the composer opens for ' + JSON.stringify({ loaded, name, rider, signed }))
+    if (takes && !failed && seen !== 'in' && loaded) fail(named.server, 'someone the room takes cannot post: ' + seen)
     if (!signed && !pending && seen !== 'out') fail(named.server, 'a signed-out reader is told ' + seen)
     if (signed && name === null && seen !== 'unnamed') fail(named.forward, 'a nameless member is not asked for a username')
     if (signed && name !== null && loaded && !takes && seen !== 'outsider') fail(named.forward, 'someone who must back first is told ' + seen)

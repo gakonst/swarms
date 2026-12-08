@@ -35,15 +35,13 @@ export type Summary = {
   setup: Setup.Setup | null
   spent: string
   status: Status
-  steering: Steering
+  creator?: `0x${string}` | null
   title: string
   updatedAt: number
   waiting?: Waiting | null
   wallet?: `0x${string}` | null | undefined
   why: Why | null
 }
-
-export type Steering = 'open' | 'team'
 
 export const plans = ['claude', 'codex', 'antigravity'] as const
 
@@ -97,10 +95,6 @@ export type Listing = { funders: Record<string, Tree.Funder[]>; heads: Record<st
 
 export type Named = { name: string; nickname: string | null; swarm: string }
 
-export type Seat = { address: `0x${string}`; handle: string; left: string; limit: string | null; role: 'admin' | 'member'; spent: string }
-
-export type Roster = { admins: `0x${string}`[]; memberBudget: string | null; seats: Seat[]; steering: Steering; team: `0x${string}` | null }
-
 export type BranchState = 'pending' | 'running' | 'completed' | 'interrupted' | 'failed' | 'closing' | 'closed'
 
 export type Funder = { address: `0x${string}`; amount: string; handle: string }
@@ -122,7 +116,7 @@ export type Branch = {
   who: string
 }
 
-export type Branches = { branches: Branch[]; steering: Steering }
+export type Branches = { branches: Branch[] }
 
 export type Contribution = {
   amount: string
@@ -408,7 +402,6 @@ export type Chatter =
   | ({ type: 'pulse'; version: string } & Pulse)
   | { parts: Part[]; type: 'changed'; version: string }
   | { artifacts: Artifact[]; type: 'artifacts' }
-  | { roster: Roster; type: 'roster' }
   | { delta: Tree.Delta; type: 'delta' }
   | { entry: Entry; type: 'entry' }
 

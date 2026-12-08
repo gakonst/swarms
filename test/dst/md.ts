@@ -196,7 +196,7 @@ async function olderObject(seed: string): Promise<Outcome> {
           if (lent - before !== told) fail('lent when used', 'at +' + now + 'ms the object heard lent ' + (lent - before) + ' times, expected ' + told)
         } else if (op === 'create') {
           if (created) continue
-          await Store.insert(w.env, { creator: null, goal: 'g', id: ghost, problem: null, steering: 'open', title: 'Now it exists' })
+          await Store.insert(w.env, { creator: null, goal: 'g', id: ghost, problem: null, title: 'Now it exists' })
           created = true
         } else {
           const before = reads

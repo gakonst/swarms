@@ -111,7 +111,6 @@ async function nicknamepage(seed: string): Promise<Outcome> {
           setup: null,
           spent: '0',
           status: 'funding',
-          steering: 'open',
           title: 'P vs NP',
           updatedAt: 1,
           why: null,

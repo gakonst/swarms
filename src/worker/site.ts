@@ -243,20 +243,6 @@ app.post('/api/swarms/:id/chat/:message{[0-9]+}/reactions', async (c) =>
   Problem.respond(await Operations.react(c.env, { ...(await Rest.body(c.req.raw)), message: c.req.param('message'), swarm: c.req.param('id') }, await Sessions.who(c.env, c.req.raw))),
 )
 
-app.get('/api/swarms/:id/team', async (c) => Problem.respond(await Operations.team(c.env, { swarm: c.req.param('id') })))
-
-app.post('/api/swarms/:id/team', async (c) =>
-  Problem.respond(await Operations.steer(c.env, { ...(await Rest.body(c.req.raw)), swarm: c.req.param('id') }, await Sessions.who(c.env, c.req.raw))),
-)
-
-app.post('/api/swarms/:id/team/members', async (c) =>
-  Problem.respond(await Operations.seat(c.env, { ...(await Rest.body(c.req.raw)), swarm: c.req.param('id') }, await Sessions.who(c.env, c.req.raw)), Limits.Http.created),
-)
-
-app.delete('/api/swarms/:id/team/members/:member', async (c) =>
-  Problem.respond(await Operations.unseat(c.env, { member: c.req.param('member'), swarm: c.req.param('id') }, await Sessions.who(c.env, c.req.raw))),
-)
-
 app.post('/api/swarms/:id/btw', async (c) =>
   Problem.respond(await Operations.btw(c.env, { ...(await Rest.body(c.req.raw)), swarm: c.req.param('id') }, await Sessions.who(c.env, c.req.raw))),
 )

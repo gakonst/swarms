@@ -34,7 +34,6 @@ function swarm(random: ReturnType<typeof rng>, index: number, problems: readonly
     setup: null,
     spent: '0.000000',
     status,
-    steering: 'team',
     title: random.chance(0.1) ? 'e2e test ' + index : sentence(random, pool, 5),
     updatedAt: index,
     why: status === 'running' ? (random.chance(0.3) ? 'stuck' : null) : random.pick([null, 'stuck', 'money', 'idle'] as const),

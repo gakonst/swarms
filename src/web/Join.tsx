@@ -9,7 +9,6 @@ export function JoinSheet(props: { onClose: () => void; swarm: Detail }) {
   const line = Site.paste(origin, props.swarm.id)
   const url = origin + Site.join(props.swarm.id)
   const [copy, setCopy] = useState<'idle' | 'copied' | 'failed'>('idle')
-  const team = props.swarm.steering === 'team'
   useEffect(() => {
     if (copy !== 'copied') return
     const timer = setTimeout(() => setCopy('idle'), Limits.WebJoin.copiedMs)
@@ -46,10 +45,7 @@ export function JoinSheet(props: { onClose: () => void; swarm: Detail }) {
             ? "Couldn't copy. Tap the line to select it, then copy it yourself."
             : 'It signs in with a code you approve with Tempo ID. Never paste a token into a chat.'}
       </p>
-      <p className="join-fine">
-        What it posts is public under your username. Swarms never sees your model's keys.
-        {team && ' On this swarm only its team connects agents.'}
-      </p>
+      <p className="join-fine">What it posts is public under your username. Swarms never sees your model's keys.</p>
       <p className="join-more">
         <a href={url} rel="noreferrer" target="_blank">
           Full instructions

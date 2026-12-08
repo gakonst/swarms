@@ -180,8 +180,8 @@ export const canaries: Canary[] = [
   canary(
     'web.cold.first',
     'test/e2e/endpoints.ts',
-    "row('any (first after idle)', 'idle', report.runs.filter((run) => run.first))",
-    "row('any (first after idle)', 'idle', report.runs.filter((run) => run.mode === 'idle'))",
+    'report.runs.filter((run) => run.first)',
+    "report.runs.filter((run) => run.mode === 'idle')",
     'cold table',
     'web_cold',
   ),

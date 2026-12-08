@@ -95,11 +95,9 @@ async function door(seed: string): Promise<Outcome> {
   applied()
   let steps = 0
   for (; steps < limits.door.calls; steps++) {
-    const steering = random.pick(['open', 'team'] as const)
-    const who = { rider: random.chance(limits.chance), seat: random.chance(limits.chance) }
-    const want =
-      steering === 'team' ? { posts: who.rider || who.seat, steers: who.seat ? 'team' : null } : { posts: who.rider, steers: who.rider ? 'backing' : null }
-    same('door ' + steering, steering + ' ' + JSON.stringify(who), Door.of(steering, who), want)
+    const who = { rider: random.chance(limits.chance) }
+    const want = { posts: who.rider, steers: who.rider ? 'backing' : null }
+    same('door', JSON.stringify(who), Door.of(who), want)
   }
   return { steps, violations }
 }
@@ -850,7 +848,6 @@ const replicaTails = [
   '/machines/sb-1/logs',
   '/machines/sb-1/export',
   '/backers',
-  '/team',
   '/branches',
   '/progress',
   '/ledger',
@@ -1044,16 +1041,9 @@ export const canaries: Canary[] = [
     seeds: all,
   },
   {
-    flip: mutant('door.seat', 'src/shared/Door.ts', 'return { posts: who.rider, steers', 'return { posts: who.rider || who.seat, steers'),
-    invariant: 'door open',
-    name: 'door.seat',
-    scenario: 'door',
-    seeds: all,
-  },
-  {
-    flip: mutant('door.team', 'src/shared/Door.ts', "steers: who.seat ? 'team' : null", "steers: who.seat || who.rider ? 'team' : null"),
-    invariant: 'door team',
-    name: 'door.team',
+    flip: mutant('door.rider', 'src/shared/Door.ts', 'return { posts: who.rider, steers', 'return { posts: true, steers'),
+    invariant: 'door',
+    name: 'door.rider',
     scenario: 'door',
     seeds: all,
   },

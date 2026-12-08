@@ -748,7 +748,7 @@ async function refold(seed: string): Promise<Outcome> {
       GITHUB: { fetch: async (request: Request) => (request.method === 'GET' ? Response.json({ workflow_runs: [] }) : new Response(null, { status: 204 })) },
       SWARMS_GITHUB_TOKEN: 't',
     })
-    await Store.insert(w.env, { creator: null, form: 'tree', goal: 'g', id, problem: null, setup: null, steering: 'open', title: 'Tree' })
+    await Store.insert(w.env, { creator: null, form: 'tree', goal: 'g', id, problem: null, setup: null, title: 'Tree' })
     await w.swarm.plant({
       dispatcher: 'spawn',
       reviewed: false,

@@ -20,7 +20,16 @@ export const ana = '0x' + 'a'.repeat(40)
 
 export const bo = '0x' + 'b'.repeat(40)
 
-export type Sub = { agent_id: number; budget_usd?: number; messages: string[]; parent_agent_id: null; role: string; spent_usd: number; status: { error?: string; output?: unknown; state: string }; task: string }
+export type Sub = {
+  agent_id: number
+  budget_usd?: number
+  messages: string[]
+  parent_agent_id: null
+  role: string
+  spent_usd: number
+  status: { error?: string; output?: unknown; state: string }
+  task: string
+}
 
 export function gateway() {
   const subs: Sub[] = []
@@ -32,7 +41,16 @@ export function gateway() {
   const state = { agents: 0, fresh: false, pick: '', refuse: false, side: null as string | null, spawnRoute: true, starting: 0 }
   const keyed = new Map<string, Sub>()
   const make = (args: { budget_usd: number; role: string; task: string }) => {
-    const sub: Sub = { agent_id: subs.length + 1, budget_usd: args.budget_usd, messages: [], parent_agent_id: null, role: args.role, spent_usd: 0, status: { state: 'running' }, task: args.task }
+    const sub: Sub = {
+      agent_id: subs.length + 1,
+      budget_usd: args.budget_usd,
+      messages: [],
+      parent_agent_id: null,
+      role: args.role,
+      spent_usd: 0,
+      status: { state: 'running' },
+      task: args.task,
+    }
     subs.push(sub)
     return sub
   }
@@ -47,7 +65,8 @@ export function gateway() {
       return Response.json({ text: state.side, usage: { estimated_cost: { total_usd: 0.002 } } })
     }
     const reported = url.pathname.match(/^\/v1\/agents\/agt_d\d+\/turns\/(.+)$/)
-    if (reported && request.method === 'GET') return Response.json({ ok: { message: state.pick }, request_id: decodeURIComponent(reported[1] ?? ''), spent_usd: 0.004, status: 'completed' })
+    if (reported && request.method === 'GET')
+      return Response.json({ ok: { message: state.pick }, request_id: decodeURIComponent(reported[1] ?? ''), spent_usd: 0.004, status: 'completed' })
     const turn = url.pathname.match(/^\/v1\/agents\/(agt_d\d+)\/turns$/)
     if (turn && request.method === 'POST') {
       if (state.refuse) return Response.json({ error: 'over_limit' }, { status: 402 })
@@ -108,13 +127,22 @@ export async function until(check: () => boolean | Promise<boolean>, ms = 5000) 
 }
 
 export function github(env: Cloudflare.Env) {
-  Object.assign(env, { GITHUB: { fetch: async (request: Request) => (request.method === 'GET' ? Response.json({ workflow_runs: [] }) : new Response(null, { status: 204 })) }, SWARMS_GITHUB_TOKEN: 't' })
+  Object.assign(env, {
+    GITHUB: { fetch: async (request: Request) => (request.method === 'GET' ? Response.json({ workflow_runs: [] }) : new Response(null, { status: 204 })) },
+    SWARMS_GITHUB_TOKEN: 't',
+  })
 }
 
-export async function planted(route: Parameters<typeof world>[0], triageShare = 0, statement: string | null = null, setup: Setup.Setup | null = null, words = 'The question.') {
+export async function planted(
+  route: Parameters<typeof world>[0],
+  triageShare = 0,
+  statement: string | null = null,
+  setup: Setup.Setup | null = null,
+  words = 'The question.',
+) {
   const w = world(route)
   github(w.env)
-  await Store.insert(w.env, { creator: null, form: 'tree', goal: 'g', id, problem: null, setup: null, steering: 'open', title: 'Tree' })
+  await Store.insert(w.env, { creator: null, form: 'tree', goal: 'g', id, problem: null, setup: null, title: 'Tree' })
   await w.swarm.plant({
     dispatcher: 'spawn',
     reviewed: false,
@@ -128,4 +156,20 @@ export async function planted(route: Parameters<typeof world>[0], triageShare = 
   return w
 }
 
-export const proof = (sha: string, statement = 'none') => ({ at: 1, axioms: ['propext'], checker: 'lean4checker', command: 'lake build', commit: sha, contentHash: 'h', durationMs: 1, exitCode: 0, mathlib: 'm', repo: 'r', run: '1', statement, theorem: 'Pnp.N', toolchain: 't', url: 'https://example.test/run/1' })
+export const proof = (sha: string, statement = 'none') => ({
+  at: 1,
+  axioms: ['propext'],
+  checker: 'lean4checker',
+  command: 'lake build',
+  commit: sha,
+  contentHash: 'h',
+  durationMs: 1,
+  exitCode: 0,
+  mathlib: 'm',
+  repo: 'r',
+  run: '1',
+  statement,
+  theorem: 'Pnp.N',
+  toolchain: 't',
+  url: 'https://example.test/run/1',
+})

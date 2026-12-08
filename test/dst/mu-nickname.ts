@@ -169,7 +169,7 @@ async function nickname(seed: string): Promise<Outcome> {
         const db = open()
         swarm(db, 'one')
         await Store.nickname(db.env, 'one', 'taken')
-        const input = { creator: null, goal: 'A goal of ten words or so.', id: 'two', problem: null, steering: 'open' as const, title: 'Two' }
+        const input = { creator: null, goal: 'A goal of ten words or so.', id: 'two', problem: null, title: 'Two' }
         await a.rejects(Store.insert(db.env, { ...input, nickname: 'taken' }), Store.Taken)
         a.equal(await Store.find(db.env, 'two'), null)
         const made = await Store.insert(db.env, { ...input, nickname: 'fresh' })

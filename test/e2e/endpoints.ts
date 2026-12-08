@@ -20,7 +20,18 @@ export type Probe = {
   status: number[]
 }
 
-export type Row = { method: string; ms: number; note: string; ok: boolean; patient?: boolean; route: string; samples: number[]; server: number | undefined; signed: 'in' | 'out'; status: number | string }
+export type Row = {
+  method: string
+  ms: number
+  note: string
+  ok: boolean
+  patient?: boolean
+  route: string
+  samples: number[]
+  server: number | undefined
+  signed: 'in' | 'out'
+  status: number | string
+}
 
 export type World = {
   artifact?: string
@@ -43,7 +54,10 @@ export type World = {
 
 type Schema = Record<string, unknown>
 
-type Spec = { components?: { schemas?: Record<string, Schema> }; paths: Record<string, Record<string, { responses?: Record<string, { content?: Record<string, { schema?: Schema }> }> }>> }
+type Spec = {
+  components?: { schemas?: Record<string, Schema> }
+  paths: Record<string, Record<string, { responses?: Record<string, { content?: Record<string, { schema?: Schema }> }> }>>
+}
 
 export const target = 300
 
@@ -128,7 +142,11 @@ function said(sent: Sent) {
 
 /** Makes the throwaway swarm, signed in. A failure is a row and no swarm. */
 export async function make(root: string, token: string): Promise<{ id?: string; row: Row }> {
-  const sent = await send(root, 'POST', '/v1/swarms', token, { goal: 'A throwaway swarm the route sweep makes, writes to and archives.', template: 'cheap', title: 'Route sweep (throwaway)' })
+  const sent = await send(root, 'POST', '/v1/swarms', token, {
+    goal: 'A throwaway swarm the route sweep makes, writes to and archives.',
+    template: 'cheap',
+    title: 'Route sweep (throwaway)',
+  })
   const id = typeof sent.body?.['id'] === 'string' ? sent.body['id'] : undefined
   return { ...(id ? { id } : {}), row: written('/v1/swarms (throwaway)', 'POST', sent, sent.status === 201 && !!id, id ? `made ${id}` : said(sent)) }
 }
@@ -147,7 +165,15 @@ export async function exercise(root: string, token: string, made: string): Promi
     rows.push(written('/v1/swarms/:made/chat/:message/reactions', 'POST', reacted, reacted.status === 200, said(reacted)))
     const thread = await send(root, 'GET', `${v}/chat/${message}`, token)
     const replies = (thread.body?.['replies'] ?? thread.body?.['messages']) as unknown[] | undefined
-    rows.push(written('/v1/swarms/:made/chat/:message (after writes)', 'GET', thread, thread.status === 200 && (replies?.length ?? 0) > 0, `${replies?.length ?? 0} in the thread`))
+    rows.push(
+      written(
+        '/v1/swarms/:made/chat/:message (after writes)',
+        'GET',
+        thread,
+        thread.status === 200 && (replies?.length ?? 0) > 0,
+        `${replies?.length ?? 0} in the thread`,
+      ),
+    )
   }
   const renamed = await send(root, 'PATCH', v, token, { title: 'Route sweep (renamed)' })
   rows.push(written('/v1/swarms/:made', 'PATCH', renamed, renamed.status === 200 && renamed.body?.['title'] === 'Route sweep (renamed)', said(renamed)))
@@ -196,7 +222,8 @@ export function validate(spec: Spec, given: Schema, value: unknown, at = '$', er
   if (Array.isArray(any)) {
     const tried = (any as Schema[]).map((option) => validate(spec, option, value, at, []))
     if (tried.some((each) => each.length === 0)) return errors
-    const closest = tried.filter((each) => !each.every((error) => /expected (null|object|array|string|number|integer|boolean)/.test(error)))[0] ?? tried[0] ?? []
+    const closest =
+      tried.filter((each) => !each.every((error) => /expected (null|object|array|string|number|integer|boolean)/.test(error)))[0] ?? tried[0] ?? []
     errors.push(...closest.slice(0, 2))
     return errors
   }
@@ -216,8 +243,10 @@ export function validate(spec: Spec, given: Schema, value: unknown, at = '$', er
     if (typeof schema['minimum'] === 'number' && value < (schema['minimum'] as number)) errors.push(`${at}: below minimum`)
     if (typeof schema['maximum'] === 'number' && value > (schema['maximum'] as number)) errors.push(`${at}: above maximum`)
   }
-  if (typeof value === 'string' && typeof schema['pattern'] === 'string' && !new RegExp(schema['pattern'] as string).test(value)) errors.push(`${at}: ${JSON.stringify(value.slice(0, 40))} fails ${schema['pattern']}`)
-  if (Array.isArray(value) && schema['items']) value.slice(0, 50).forEach((item, index) => validate(spec, schema['items'] as Schema, item, `${at}[${index}]`, errors))
+  if (typeof value === 'string' && typeof schema['pattern'] === 'string' && !new RegExp(schema['pattern'] as string).test(value))
+    errors.push(`${at}: ${JSON.stringify(value.slice(0, 40))} fails ${schema['pattern']}`)
+  if (Array.isArray(value) && schema['items'])
+    value.slice(0, 50).forEach((item, index) => validate(spec, schema['items'] as Schema, item, `${at}[${index}]`, errors))
   if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
     const record = value as Record<string, unknown>
     const properties = (schema['properties'] ?? {}) as Record<string, Schema>
@@ -265,7 +294,19 @@ async function sse(url: string, headers: Record<string, string>, accept: string)
     }
     controller.abort()
     const streaming = accept === 'text/event-stream'
-    return { ms, note: response.ok && streaming && !type.startsWith('text/event-stream') ? `content-type ${type}` : !streaming ? `${type}, first byte` : first ? `first: ${first.replace(/\s+/g, ' ').trim()}` : 'no event in 3 s', server: served(response), status: response.status }
+    return {
+      ms,
+      note:
+        response.ok && streaming && !type.startsWith('text/event-stream')
+          ? `content-type ${type}`
+          : !streaming
+            ? `${type}, first byte`
+            : first
+              ? `first: ${first.replace(/\s+/g, ' ').trim()}`
+              : 'no event in 3 s',
+      server: served(response),
+      status: response.status,
+    }
   } catch (error) {
     return { ms: now() - started, note: String(error), server: undefined, status: 'error' as const }
   } finally {
@@ -293,7 +334,11 @@ async function socket(url: string) {
         type = String((JSON.parse(text) as { type?: unknown }).type ?? '')
       } catch {}
       ws.close()
-      done({ ms: now() - started, note: `open in ${Math.round(opened)} ms, then ${type ? `first: ${type}` : `first: ${text.slice(0, 40)}`}`, status: type === 'welcome' ? 101 : 'error' })
+      done({
+        ms: now() - started,
+        note: `open in ${Math.round(opened)} ms, then ${type ? `first: ${type}` : `first: ${text.slice(0, 40)}`}`,
+        status: type === 'welcome' ? 101 : 'error',
+      })
     })
     ws.addEventListener('error', () => {
       clearTimeout(timer)
@@ -305,13 +350,27 @@ async function socket(url: string) {
 /** Why the answer is a known state outside Swarms, or undefined: the gateway's treasury cannot pay storage, said by Swarms' degraded answer (its x-swarms-unavailable header or {state: 'unavailable', reason: 'treasury'} body) or by the gateway's own 503 passed through. A degraded answer served from a snapshot is real data, not external. */
 export function external(status: number, header: string | null, body: unknown) {
   const whole = (typeof body === 'object' && body ? body : {}) as { unavailable?: unknown }
-  const told = (typeof whole.unavailable === 'object' && whole.unavailable ? whole.unavailable : whole) as { detail?: unknown; message?: unknown; reason?: unknown; state?: unknown }
-  if (header === 'treasury' || (told.state === 'unavailable' && told.reason === 'treasury')) return typeof told.message === 'string' ? told.message : 'the gateway cannot pay storage now'
+  const told = (typeof whole.unavailable === 'object' && whole.unavailable ? whole.unavailable : whole) as {
+    detail?: unknown
+    message?: unknown
+    reason?: unknown
+    state?: unknown
+  }
+  if (header === 'treasury' || (told.state === 'unavailable' && told.reason === 'treasury'))
+    return typeof told.message === 'string' ? told.message : 'the gateway cannot pay storage now'
   if (status === 503 && typeof told.detail === 'string' && /treasury cannot cover/i.test(told.detail)) return told.detail
   return undefined
 }
 
-export async function call(root: string, probe: Probe, token: string | undefined, spec: Spec | undefined, samples: number, sockets = root, made?: string): Promise<Row> {
+export async function call(
+  root: string,
+  probe: Probe,
+  token: string | undefined,
+  spec: Spec | undefined,
+  samples: number,
+  sockets = root,
+  made?: string,
+): Promise<Row> {
   const signed = probe.signed ?? 'out'
   const route = probe.route ?? probe.path
   if (mutating.has(probe.method.toUpperCase()) && unwritable(root, probe.path, made))
@@ -321,12 +380,33 @@ export async function call(root: string, probe: Probe, token: string | undefined
   const url = root + probe.path
   if (probe.kind === 'socket') {
     const opened = await socket(sockets + probe.path)
-    return { method: 'WS', ms: Math.round(opened.ms), note: opened.note, ok: opened.status === 101, route, samples: [opened.ms], server: undefined, signed, status: opened.status }
+    return {
+      method: 'WS',
+      ms: Math.round(opened.ms),
+      note: opened.note,
+      ok: opened.status === 101,
+      route,
+      samples: [opened.ms],
+      server: undefined,
+      signed,
+      status: opened.status,
+    }
   }
-  if (probe.skip) return { method: probe.method, ms: 0, note: `skipped: ${probe.skip}`, ok: true, route, samples: [], server: undefined, signed, status: 'skip' }
+  if (probe.skip)
+    return { method: probe.method, ms: 0, note: `skipped: ${probe.skip}`, ok: true, route, samples: [], server: undefined, signed, status: 'skip' }
   if (probe.kind === 'sse' || probe.kind === 'download') {
     const opened = await sse(url, headers, probe.kind === 'download' ? (probe.accept ?? '*/*') : 'text/event-stream')
-    return { method: probe.method, ms: Math.round(opened.ms), note: opened.note, ok: probe.status.includes(opened.status as number) && (probe.kind === 'download' || !opened.note.startsWith('content-type')), route, samples: [opened.ms], server: opened.server, signed, status: opened.status }
+    return {
+      method: probe.method,
+      ms: Math.round(opened.ms),
+      note: opened.note,
+      ok: probe.status.includes(opened.status as number) && (probe.kind === 'download' || !opened.note.startsWith('content-type')),
+      route,
+      samples: [opened.ms],
+      server: opened.server,
+      signed,
+      status: opened.status,
+    }
   }
   const repeat = probe.method === 'GET' ? samples : 1
   const times: number[] = []
@@ -344,7 +424,17 @@ export async function call(root: string, probe: Probe, token: string | undefined
       last = await fetch(url, init)
       text = probe.kind === 'bytes' ? String((await last.arrayBuffer()).byteLength) : await last.text()
     } catch (error) {
-      return { method: probe.method, ms: Math.round(now() - started), note: String(error), ok: false, route, samples: [], server: undefined, signed, status: 'error' }
+      return {
+        method: probe.method,
+        ms: Math.round(now() - started),
+        note: String(error),
+        ok: false,
+        route,
+        samples: [],
+        server: undefined,
+        signed,
+        status: 'error',
+      }
     }
     times.push(now() - started)
     const server = served(last)
@@ -378,9 +468,31 @@ export async function call(root: string, probe: Probe, token: string | undefined
     if (bad) notes.push(bad)
   }
   const outside = external(response.status, response.headers.get('x-swarms-unavailable'), body)
-  if (outside) return { method: probe.method, ms: Math.round(median(times)), note: `external: ${outside.slice(0, 90)}`, ok: true, route, samples: times, server: servers.length ? Math.round(median(servers)) : undefined, signed, status: 'ext' }
+  if (outside)
+    return {
+      method: probe.method,
+      ms: Math.round(median(times)),
+      note: `external: ${outside.slice(0, 90)}`,
+      ok: true,
+      route,
+      samples: times,
+      server: servers.length ? Math.round(median(servers)) : undefined,
+      signed,
+      status: 'ext',
+    }
   const failed = notes.some((note) => /^(expected|not JSON|content-type|error body|OpenAPI|\$|bad:)/.test(note))
-  return { ...(probe.patient ? { patient: true } : {}), method: probe.method, ms: Math.round(median(times)), note: notes.join('; '), ok: !failed, route, samples: times, server: servers.length ? Math.round(median(servers)) : undefined, signed, status: response.status }
+  return {
+    ...(probe.patient ? { patient: true } : {}),
+    method: probe.method,
+    ms: Math.round(median(times)),
+    note: notes.join('; '),
+    ok: !failed,
+    route,
+    samples: times,
+    server: servers.length ? Math.round(median(servers)) : undefined,
+    signed,
+    status: response.status,
+  }
 }
 
 async function json<T>(root: string, path: string): Promise<T | undefined> {
@@ -390,7 +502,10 @@ async function json<T>(root: string, path: string): Promise<T | undefined> {
 }
 
 export async function discover(root: string): Promise<World> {
-  const listed = await json<{ funders: Record<string, { who: { address: string } }[]>; swarms: { form: string; id: string; nickname: string | null; status: string }[] }>(root, '/v1/swarms')
+  const listed = await json<{
+    funders: Record<string, { who: { address: string } }[]>
+    swarms: { form: string; id: string; nickname: string | null; status: string }[]
+  }>(root, '/v1/swarms')
   const swarms = listed?.swarms ?? []
   if (!swarms.length) throw new Error(`${root}/v1/swarms listed no swarms`)
   const agents = swarms.filter((each) => each.form !== 'tree')
@@ -407,10 +522,15 @@ export async function discover(root: string): Promise<World> {
       break
     }
   }
-  const page = await fetch(root + '/', { headers: { accept: 'text/html' } }).then((response) => response.text(), () => '')
+  const page = await fetch(root + '/', { headers: { accept: 'text/html' } }).then(
+    (response) => response.text(),
+    () => '',
+  )
   const socketed = /"socket":"(wss?:\/\/[^"]+)"/.exec(page)?.[1]
   const [commands, chat, branches, artifacts, nodes] = await Promise.all([
-    machine ? json<{ commands: { log: string | null; seq: number }[] }>(root, `/v1/swarms/${swarm}/machines/${encodeURIComponent(machine)}/commands?limit=100`) : undefined,
+    machine
+      ? json<{ commands: { log: string | null; seq: number }[] }>(root, `/v1/swarms/${swarm}/machines/${encodeURIComponent(machine)}/commands?limit=100`)
+      : undefined,
     json<{ messages: { id: number }[] }>(root, `/v1/swarms/${swarm}/chat`),
     json<{ branches: { id: string }[] }>(root, `/v1/swarms/${swarm}/branches`),
     json<{ artifacts: { url: string }[] }>(root, `/v1/swarms/${swarm}/artifacts`),
@@ -451,7 +571,23 @@ export function probes(world: World): Probe[] {
   const v = `/v1/swarms/${s}`
   const a = `/api/swarms/${s}`
   const pages: Probe[] = [
-    ...['/', '/ideas', '/new', '/about', '/docs', '/faq', '/board', `/s/${s}`, `/s/${s}/chat`, `/s/${s}/code`, `/s/${s}/results`, `/s/${s}/board`, `/s/${s}/about`, '/me', '/me/ai'].map((path) => ({ kind: 'html' as const, method: 'GET', path, route: path.replace(s, ':id'), status: path.startsWith('/s/') ? [200, 301] : read })),
+    ...[
+      '/',
+      '/ideas',
+      '/new',
+      '/about',
+      '/docs',
+      '/faq',
+      '/board',
+      `/s/${s}`,
+      `/s/${s}/chat`,
+      `/s/${s}/code`,
+      `/s/${s}/results`,
+      `/s/${s}/board`,
+      `/s/${s}/about`,
+      '/me',
+      '/me/ai',
+    ].map((path) => ({ kind: 'html' as const, method: 'GET', path, route: path.replace(s, ':id'), status: path.startsWith('/s/') ? [200, 301] : read })),
     ...(world.rider ? [{ kind: 'html' as const, method: 'GET', path: `/u/${world.rider}`, route: '/u/:who', status: read }] : []),
     ...(world.name ? [{ kind: 'html' as const, method: 'GET', path: `/${world.name}`, route: '/:nickname', status: read }] : []),
     { kind: 'redirect', method: 'GET', path: '/join', status: [301] },
@@ -489,8 +625,9 @@ export function probes(world: World): Probe[] {
     { kind: 'json', method: 'GET', path: `${a}/progress`, route: '/api/swarms/:id/progress', status: read },
     { check: listed('artifacts'), kind: 'json', method: 'GET', path: `${a}/artifacts`, route: '/api/swarms/:id/artifacts', status: read },
     { kind: 'json', method: 'GET', path: `${a}/chat`, route: '/api/swarms/:id/chat', status: read },
-    ...(world.message ? [{ kind: 'json' as const, method: 'GET', path: `${a}/chat/${world.message}`, route: '/api/swarms/:id/chat/:message', status: read }] : []),
-    { kind: 'json', method: 'GET', path: `${a}/team`, route: '/api/swarms/:id/team', status: read },
+    ...(world.message
+      ? [{ kind: 'json' as const, method: 'GET', path: `${a}/chat/${world.message}`, route: '/api/swarms/:id/chat/:message', status: read }]
+      : []),
     { check: listed('branches'), kind: 'json', method: 'GET', path: `${a}/branches`, route: '/api/swarms/:id/branches', status: read },
     { check: listed('hands'), kind: 'json', method: 'GET', path: `${a}/hands`, route: '/api/swarms/:id/hands', status: read },
     { check: treeless, kind: 'json', method: 'GET', path: `${a}/tree`, route: '/api/swarms/:id/tree (agent swarm)', status: [404] },
@@ -511,7 +648,6 @@ export function probes(world: World): Probe[] {
     { body: {}, kind: 'json', method: 'POST', path: `${a}/contributions`, route: '/api/swarms/:id/contributions', status: [400] },
     { body: {}, kind: 'json', method: 'POST', path: `${a}/transfer`, route: '/api/swarms/:id/transfer', schema: 'POST /v1/swarms/{id}/transfer', status: read },
     { body: {}, kind: 'json', method: 'POST', path: `${a}/chat`, route: '/api/swarms/:id/chat', status: refused },
-    { body: {}, kind: 'json', method: 'POST', path: `${a}/team`, route: '/api/swarms/:id/team', status: refused },
     { body: {}, kind: 'json', method: 'POST', path: `${a}/btw`, route: '/api/swarms/:id/btw', status: refused },
     { body: {}, kind: 'json', method: 'POST', path: `${a}/ai`, route: '/api/swarms/:id/ai', status: refused },
     { body: {}, kind: 'json', method: 'PATCH', path: a, route: '/api/swarms/:id', status: refused },
@@ -521,15 +657,40 @@ export function probes(world: World): Probe[] {
     { kind: 'json', method: 'DELETE', path: '/api/me/ai/claude', status: [401] },
     { body: {}, kind: 'json', method: 'POST', path: '/api/me/ai/keys/anthropic', route: '/api/me/ai/keys/:provider', status: refused },
     { kind: 'json', method: 'DELETE', path: '/api/me/ai/keys/anthropic', route: '/api/me/ai/keys/:provider', status: [401] },
-    { body: {}, kind: 'json', method: 'POST', path: `${a}/team/members`, route: '/api/swarms/:id/team/members', status: refused },
-    { kind: 'json', method: 'DELETE', path: `${a}/team/members/0x0000000000000000000000000000000000000001`, route: '/api/swarms/:id/team/members/:member', status: [401] },
+    {
+      kind: 'json',
+      method: 'DELETE',
+      path: `${a}/team/members/0x0000000000000000000000000000000000000001`,
+      route: '/api/swarms/:id/team/members/:member',
+      status: [401],
+    },
     { body: {}, kind: 'json', method: 'PUT', path: `${a}/picture`, route: '/api/swarms/:id/picture', status: refused },
     { kind: 'json', method: 'DELETE', path: `${a}/picture`, route: '/api/swarms/:id/picture', status: [401] },
     { body: {}, kind: 'json', method: 'POST', path: `${a}/triage`, route: '/api/swarms/:id/triage', status: refused },
     { body: {}, kind: 'json', method: 'POST', path: `${a}/nodes`, route: '/api/swarms/:id/nodes', status: [400, 401, 410] },
     { body: {}, kind: 'json', method: 'POST', path: `${a}/ideas`, route: '/api/swarms/:id/ideas', status: [400, 401, 410] },
-    ...(world.message ? [{ body: {}, kind: 'json' as const, method: 'POST', path: `${a}/chat/${world.message}/reactions`, route: '/api/swarms/:id/chat/:message/reactions', status: refused }] : []),
-    ...(world.branch ? ['fund', 'move', 'stop'].map((verb) => ({ body: {}, kind: 'json' as const, method: 'POST', path: `${a}/branches/${world.branch}/${verb}`, route: `/api/swarms/:id/branches/:branch/${verb}`, status: refused })) : []),
+    ...(world.message
+      ? [
+          {
+            body: {},
+            kind: 'json' as const,
+            method: 'POST',
+            path: `${a}/chat/${world.message}/reactions`,
+            route: '/api/swarms/:id/chat/:message/reactions',
+            status: refused,
+          },
+        ]
+      : []),
+    ...(world.branch
+      ? ['fund', 'move', 'stop'].map((verb) => ({
+          body: {},
+          kind: 'json' as const,
+          method: 'POST',
+          path: `${a}/branches/${world.branch}/${verb}`,
+          route: `/api/swarms/:id/branches/:branch/${verb}`,
+          status: refused,
+        }))
+      : []),
     ...(t
       ? [
           { kind: 'json' as const, method: 'GET', path: `/api/swarms/${t}/tree`, route: '/api/swarms/:tree/tree', status: read },
@@ -537,8 +698,21 @@ export function probes(world: World): Probe[] {
           ...(world.node
             ? [
                 { kind: 'json' as const, method: 'GET', path: `/api/swarms/${t}/nodes/${world.node}`, route: '/api/swarms/:tree/nodes/:nid', status: read },
-                { kind: 'json' as const, method: 'GET', path: `/api/swarms/${t}/nodes/${world.node}/updates?after=0`, route: '/api/swarms/:tree/nodes/:nid/updates', status: read },
-                ...['steer', 'move', 'end', 'review'].map((verb) => ({ body: {}, kind: 'json' as const, method: 'POST', path: `/api/swarms/${t}/nodes/${world.node}/${verb}`, route: `/api/swarms/:tree/nodes/:nid/${verb}`, status: refused })),
+                {
+                  kind: 'json' as const,
+                  method: 'GET',
+                  path: `/api/swarms/${t}/nodes/${world.node}/updates?after=0`,
+                  route: '/api/swarms/:tree/nodes/:nid/updates',
+                  status: read,
+                },
+                ...['steer', 'move', 'end', 'review'].map((verb) => ({
+                  body: {},
+                  kind: 'json' as const,
+                  method: 'POST',
+                  path: `/api/swarms/${t}/nodes/${world.node}/${verb}`,
+                  route: `/api/swarms/:tree/nodes/:nid/${verb}`,
+                  status: refused,
+                })),
                 { kind: 'html' as const, method: 'GET', path: `/s/${t}/n/${world.node}`, route: '/s/:tree/n/:nid', status: [200, 301] },
                 { kind: 'html' as const, method: 'GET', path: `/x/s/${t}/n/${world.node}`, route: '/x/s/:tree/n/:nid', status: read },
                 { kind: 'html' as const, method: 'GET', path: `/tg/s/${t}/n/${world.node}`, route: '/tg/s/:tree/n/:nid', status: read },
@@ -562,21 +736,63 @@ export function probes(world: World): Probe[] {
     { kind: 'json', method: 'GET', path: `${v}/search?q=the`, route: '/v1/swarms/:id/search', schema: 'GET /v1/swarms/{id}/search', status: read },
     { kind: 'sse', method: 'GET', path: `${v}/live?after=999999999`, route: '/v1/swarms/:id/live', status: read },
     { kind: 'sse', method: 'GET', path: v, route: '/v1/swarms/:id (Accept: text/event-stream)', status: read },
-    { kind: 'json', method: 'GET', patient: true, path: `${v}/wait?timeout=1`, route: '/v1/swarms/:id/wait (1 s long poll)', schema: 'GET /v1/swarms/{id}/wait', status: read },
+    {
+      kind: 'json',
+      method: 'GET',
+      patient: true,
+      path: `${v}/wait?timeout=1`,
+      route: '/v1/swarms/:id/wait (1 s long poll)',
+      schema: 'GET /v1/swarms/{id}/wait',
+      status: read,
+    },
     { kind: 'json', method: 'GET', path: `${v}/hands`, route: '/v1/swarms/:id/hands', schema: 'GET /v1/swarms/{id}/hands', status: read },
     { kind: 'json', method: 'GET', path: `${v}/machines`, route: '/v1/swarms/:id/machines', schema: 'GET /v1/swarms/{id}/machines', status: read },
     { kind: 'download', method: 'GET', path: `${v}/machines/export`, route: '/v1/swarms/:id/machines/export', status: read },
     ...(m
       ? [
-          { kind: 'json' as const, method: 'GET', path: `${v}/machines/${m}/commands?limit=5`, route: '/v1/swarms/:id/machines/:machine/commands', schema: 'GET /v1/swarms/{id}/machines/{machine}/commands', status: read },
-          { kind: 'json' as const, method: 'GET', path: `${v}/machines/${m}/logs`, route: '/v1/swarms/:id/machines/:machine/logs', schema: 'GET /v1/swarms/{id}/machines/{machine}/logs', status: read },
+          {
+            kind: 'json' as const,
+            method: 'GET',
+            path: `${v}/machines/${m}/commands?limit=5`,
+            route: '/v1/swarms/:id/machines/:machine/commands',
+            schema: 'GET /v1/swarms/{id}/machines/{machine}/commands',
+            status: read,
+          },
+          {
+            kind: 'json' as const,
+            method: 'GET',
+            path: `${v}/machines/${m}/logs`,
+            route: '/v1/swarms/:id/machines/:machine/logs',
+            schema: 'GET /v1/swarms/{id}/machines/{machine}/logs',
+            status: read,
+          },
           { kind: 'download' as const, method: 'GET', path: `${v}/machines/${m}/export`, route: '/v1/swarms/:id/machines/:machine/export', status: read },
           ...(world.command !== undefined
             ? [
-                { kind: 'json' as const, method: 'GET', path: `${v}/machines/${m}/commands/${world.command}`, route: '/v1/swarms/:id/machines/:machine/commands/:seq', schema: 'GET /v1/swarms/{id}/machines/{machine}/commands/{seq}', status: read },
+                {
+                  kind: 'json' as const,
+                  method: 'GET',
+                  path: `${v}/machines/${m}/commands/${world.command}`,
+                  route: '/v1/swarms/:id/machines/:machine/commands/:seq',
+                  schema: 'GET /v1/swarms/{id}/machines/{machine}/commands/{seq}',
+                  status: read,
+                },
                 world.job !== undefined
-                  ? { kind: 'json' as const, method: 'GET', path: `${v}/machines/${m}/commands/${world.job}/log`, route: '/v1/swarms/:id/machines/:machine/commands/:seq/log', schema: 'GET /v1/swarms/{id}/machines/{machine}/commands/{seq}/log', status: read }
-                  : { kind: 'json' as const, method: 'GET', path: `${v}/machines/${m}/commands/${world.command}/log`, route: '/v1/swarms/:id/machines/:machine/commands/:seq/log (not a job)', status: [404] },
+                  ? {
+                      kind: 'json' as const,
+                      method: 'GET',
+                      path: `${v}/machines/${m}/commands/${world.job}/log`,
+                      route: '/v1/swarms/:id/machines/:machine/commands/:seq/log',
+                      schema: 'GET /v1/swarms/{id}/machines/{machine}/commands/{seq}/log',
+                      status: read,
+                    }
+                  : {
+                      kind: 'json' as const,
+                      method: 'GET',
+                      path: `${v}/machines/${m}/commands/${world.command}/log`,
+                      route: '/v1/swarms/:id/machines/:machine/commands/:seq/log (not a job)',
+                      status: [404],
+                    },
               ]
             : []),
         ]
@@ -585,25 +801,86 @@ export function probes(world: World): Probe[] {
     { kind: 'json', method: 'GET', path: `${v}/progress`, route: '/v1/swarms/:id/progress', schema: 'GET /v1/swarms/{id}/progress', status: read },
     { kind: 'json', method: 'GET', path: `${v}/artifacts`, route: '/v1/swarms/:id/artifacts', schema: 'GET /v1/swarms/{id}/artifacts', status: read },
     { kind: 'json', method: 'GET', path: `${v}/chat`, route: '/v1/swarms/:id/chat', schema: 'GET /v1/swarms/{id}/chat', status: read },
-    ...(world.message ? [{ kind: 'json' as const, method: 'GET', path: `${v}/chat/${world.message}`, route: '/v1/swarms/:id/chat/:message', status: read }] : []),
+    ...(world.message
+      ? [{ kind: 'json' as const, method: 'GET', path: `${v}/chat/${world.message}`, route: '/v1/swarms/:id/chat/:message', status: read }]
+      : []),
     { kind: 'json', method: 'GET', path: `${v}/team`, route: '/v1/swarms/:id/team', schema: 'GET /v1/swarms/{id}/team', status: read },
     { kind: 'json', method: 'GET', path: `${v}/branches`, route: '/v1/swarms/:id/branches', schema: 'GET /v1/swarms/{id}/branches', status: read },
     { kind: 'json', method: 'GET', path: `${v}/code`, route: '/v1/swarms/:id/code', schema: 'GET /v1/swarms/{id}/code', status: read },
-    ...['ledger', 'deltas?after=0&limit=5', 'proofs', 'tree'].map((tail) => ({ check: treeless, kind: 'json' as const, method: 'GET', path: `${v}/${tail}`, route: `/v1/swarms/:id/${tail.split('?')[0]} (agent swarm)`, status: [404] })),
-    ...(t ? [{ kind: 'json' as const, method: 'GET', path: `/v1/swarms/${t}/ledger`, route: '/v1/swarms/:tree/ledger', schema: 'GET /v1/swarms/{id}/ledger', status: read }, { kind: 'json' as const, method: 'GET', path: `/v1/swarms/${t}/deltas?after=0&limit=5`, route: '/v1/swarms/:tree/deltas', schema: 'GET /v1/swarms/{id}/deltas', status: read }, { kind: 'json' as const, method: 'GET', path: `/v1/swarms/${t}/proofs`, route: '/v1/swarms/:tree/proofs', schema: 'GET /v1/swarms/{id}/proofs', status: read }] : []),
+    ...['ledger', 'deltas?after=0&limit=5', 'proofs', 'tree'].map((tail) => ({
+      check: treeless,
+      kind: 'json' as const,
+      method: 'GET',
+      path: `${v}/${tail}`,
+      route: `/v1/swarms/:id/${tail.split('?')[0]} (agent swarm)`,
+      status: [404],
+    })),
     ...(t
       ? [
-          { kind: 'json' as const, method: 'GET', path: `/v1/swarms/${t}/tree`, route: '/v1/swarms/:tree/tree', schema: 'GET /v1/swarms/{id}/tree', status: read },
+          {
+            kind: 'json' as const,
+            method: 'GET',
+            path: `/v1/swarms/${t}/ledger`,
+            route: '/v1/swarms/:tree/ledger',
+            schema: 'GET /v1/swarms/{id}/ledger',
+            status: read,
+          },
+          {
+            kind: 'json' as const,
+            method: 'GET',
+            path: `/v1/swarms/${t}/deltas?after=0&limit=5`,
+            route: '/v1/swarms/:tree/deltas',
+            schema: 'GET /v1/swarms/{id}/deltas',
+            status: read,
+          },
+          {
+            kind: 'json' as const,
+            method: 'GET',
+            path: `/v1/swarms/${t}/proofs`,
+            route: '/v1/swarms/:tree/proofs',
+            schema: 'GET /v1/swarms/{id}/proofs',
+            status: read,
+          },
+        ]
+      : []),
+    ...(t
+      ? [
+          {
+            kind: 'json' as const,
+            method: 'GET',
+            path: `/v1/swarms/${t}/tree`,
+            route: '/v1/swarms/:tree/tree',
+            schema: 'GET /v1/swarms/{id}/tree',
+            status: read,
+          },
           ...(world.node
             ? [
-                { kind: 'json' as const, method: 'GET', path: `/v1/swarms/${t}/nodes/${world.node}`, route: '/v1/swarms/:tree/nodes/:nid', schema: 'GET /v1/swarms/{id}/nodes/{nid}', status: read },
-                { kind: 'json' as const, method: 'GET', path: `/v1/swarms/${t}/nodes/${world.node}/updates?after=0`, route: '/v1/swarms/:tree/nodes/:nid/updates', schema: 'GET /v1/swarms/{id}/nodes/{nid}/updates', status: read },
+                {
+                  kind: 'json' as const,
+                  method: 'GET',
+                  path: `/v1/swarms/${t}/nodes/${world.node}`,
+                  route: '/v1/swarms/:tree/nodes/:nid',
+                  schema: 'GET /v1/swarms/{id}/nodes/{nid}',
+                  status: read,
+                },
+                {
+                  kind: 'json' as const,
+                  method: 'GET',
+                  path: `/v1/swarms/${t}/nodes/${world.node}/updates?after=0`,
+                  route: '/v1/swarms/:tree/nodes/:nid/updates',
+                  schema: 'GET /v1/swarms/{id}/nodes/{nid}/updates',
+                  status: read,
+                },
               ]
             : []),
         ]
       : []),
-    ...(world.rider ? [{ kind: 'json' as const, method: 'GET', path: `/v1/riders/${world.rider}`, route: '/v1/riders/:who', schema: 'GET /v1/riders/{who}', status: read }] : []),
-    ...(world.name ? [{ kind: 'json' as const, method: 'GET', path: `/v1/names/${world.name}`, route: '/v1/names/:name', schema: 'GET /v1/names/{name}', status: read }] : []),
+    ...(world.rider
+      ? [{ kind: 'json' as const, method: 'GET', path: `/v1/riders/${world.rider}`, route: '/v1/riders/:who', schema: 'GET /v1/riders/{who}', status: read }]
+      : []),
+    ...(world.name
+      ? [{ kind: 'json' as const, method: 'GET', path: `/v1/names/${world.name}`, route: '/v1/names/:name', schema: 'GET /v1/names/{name}', status: read }]
+      : []),
     { kind: 'json', method: 'GET', path: '/v1/names/no-such-name-zz', route: '/v1/names/:name (unknown)', status: [404] },
     { kind: 'json', method: 'GET', path: '/v1/general/chat', schema: 'GET /v1/general/chat', status: read },
     { kind: 'json', method: 'GET', path: '/v1/me', status: [401] },
@@ -618,7 +895,14 @@ export function probes(world: World): Probe[] {
     { body: {}, kind: 'json', method: 'POST', path: '/v1/me', status: refused },
     { body: {}, kind: 'json', method: 'POST', path: '/v1/feedback', status: [400] },
     { body: {}, kind: 'json', method: 'POST', path: '/v1/auth', status: [400] },
-    { body: { chainId: 4217 }, check: (body) => (typeof (body as { message?: unknown }).message === 'string' ? undefined : 'bad: no message to sign'), kind: 'json', method: 'POST', path: '/v1/auth/challenge', status: read },
+    {
+      body: { chainId: 4217 },
+      check: (body) => (typeof (body as { message?: unknown }).message === 'string' ? undefined : 'bad: no message to sign'),
+      kind: 'json',
+      method: 'POST',
+      path: '/v1/auth/challenge',
+      status: read,
+    },
     { body: {}, kind: 'json', method: 'POST', path: '/v1/auth/logout', status: [200, 401] },
     { body: {}, kind: 'json', method: 'POST', path: '/v1/general/chat', status: refused },
     { body: {}, kind: 'json', method: 'POST', path: `${v}/contributions`, route: '/v1/swarms/:id/contributions', status: [400] },
@@ -628,10 +912,27 @@ export function probes(world: World): Probe[] {
     { kind: 'json', method: 'DELETE', path: `${v}/hands/no-such-hand`, route: '/v1/swarms/:id/hands/:hand', status: [401] },
     { kind: 'json', method: 'DELETE', path: `/api/swarms/${s}/hands/no-such-hand`, route: '/api/swarms/:id/hands/:hand', status: [401] },
     { body: {}, kind: 'json', method: 'POST', path: `${v}/chat`, route: '/v1/swarms/:id/chat', status: refused },
-    ...(world.message ? [{ body: {}, kind: 'json' as const, method: 'POST', path: `${v}/chat/${world.message}/reactions`, route: '/v1/swarms/:id/chat/:message/reactions', status: refused }] : []),
+    ...(world.message
+      ? [
+          {
+            body: {},
+            kind: 'json' as const,
+            method: 'POST',
+            path: `${v}/chat/${world.message}/reactions`,
+            route: '/v1/swarms/:id/chat/:message/reactions',
+            status: refused,
+          },
+        ]
+      : []),
     { body: {}, kind: 'json', method: 'POST', path: `${v}/team`, route: '/v1/swarms/:id/team', status: refused },
     { body: {}, kind: 'json', method: 'POST', path: `${v}/team/members`, route: '/v1/swarms/:id/team/members', status: refused },
-    { kind: 'json', method: 'DELETE', path: `${v}/team/members/0x0000000000000000000000000000000000000001`, route: '/v1/swarms/:id/team/members/:member', status: [401] },
+    {
+      kind: 'json',
+      method: 'DELETE',
+      path: `${v}/team/members/0x0000000000000000000000000000000000000001`,
+      route: '/v1/swarms/:id/team/members/:member',
+      status: [401],
+    },
     { body: {}, kind: 'json', method: 'POST', path: `${v}/btw`, route: '/v1/swarms/:id/btw', status: refused },
     { body: {}, kind: 'json', method: 'POST', path: `${v}/ai`, route: '/v1/swarms/:id/ai', status: refused },
     { body: {}, kind: 'json', method: 'PATCH', path: v, route: '/v1/swarms/:id', status: refused },
@@ -643,17 +944,38 @@ export function probes(world: World): Probe[] {
     { body: {}, kind: 'json', method: 'POST', path: `${v}/nodes`, route: '/v1/swarms/:id/nodes', status: [400, 401, 410] },
     { body: {}, kind: 'json', method: 'POST', path: `${v}/ideas`, route: '/v1/swarms/:id/ideas', status: [400, 401, 410] },
     ...(world.branch
-      ? ['fund', 'move', 'stop'].map((verb) => ({ body: {}, kind: 'json' as const, method: 'POST', path: `${v}/branches/${world.branch}/${verb}`, route: `/v1/swarms/:id/branches/:branch/${verb}`, status: refused }))
+      ? ['fund', 'move', 'stop'].map((verb) => ({
+          body: {},
+          kind: 'json' as const,
+          method: 'POST',
+          path: `${v}/branches/${world.branch}/${verb}`,
+          route: `/v1/swarms/:id/branches/:branch/${verb}`,
+          status: refused,
+        }))
       : []),
     ...(t && world.node
-      ? ['steer', 'move', 'end', 'review'].map((verb) => ({ body: {}, kind: 'json' as const, method: 'POST', path: `/v1/swarms/${t}/nodes/${world.node}/${verb}`, route: `/v1/swarms/:tree/nodes/:nid/${verb}`, status: refused }))
+      ? ['steer', 'move', 'end', 'review'].map((verb) => ({
+          body: {},
+          kind: 'json' as const,
+          method: 'POST',
+          path: `/v1/swarms/${t}/nodes/${world.node}/${verb}`,
+          route: `/v1/swarms/:tree/nodes/:nid/${verb}`,
+          status: refused,
+        }))
       : []),
     { body: {}, kind: 'json', method: 'PUT', path: '/v1/me/ai/keys/anthropic', route: '/v1/me/ai/keys/:provider', status: refused },
     { kind: 'json', method: 'DELETE', path: '/v1/me/ai/keys/anthropic', route: '/v1/me/ai/keys/:provider', status: [401] },
     { body: {}, kind: 'json', method: 'POST', path: '/v1/me/ai/claude', status: [401] },
     { body: {}, kind: 'json', method: 'POST', path: '/v1/me/ai/claude/complete', status: refused },
     { kind: 'json', method: 'DELETE', path: '/v1/me/ai/claude', status: [401] },
-    { body: {}, check: (body) => ((body as { counted?: unknown }).counted === false ? undefined : 'bad: an unsigned hook was counted'), kind: 'json', method: 'POST', path: '/v1/hooks/github', status: read },
+    {
+      body: {},
+      check: (body) => ((body as { counted?: unknown }).counted === false ? undefined : 'bad: an unsigned hook was counted'),
+      kind: 'json',
+      method: 'POST',
+      path: '/v1/hooks/github',
+      status: read,
+    },
     { body: {}, kind: 'bytes', method: 'POST', path: '/telegram', status: [401, 403] },
   ]
   return [...pages, ...api, ...v1]
@@ -669,7 +991,15 @@ export function signedIn(world: World): Probe[] {
     { check: treeless, kind: 'json', method: 'GET', path: `/v1/me/swarms/${s}`, route: '/v1/me/swarms/:id (agent swarm)', signed: 'in', status: [404] },
     ...(world.tree
       ? [
-          { kind: 'json' as const, method: 'GET', path: `/v1/me/swarms/${world.tree}`, route: '/v1/me/swarms/:tree', schema: 'GET /v1/me/swarms/{id}', signed: 'in' as const, status: read },
+          {
+            kind: 'json' as const,
+            method: 'GET',
+            path: `/v1/me/swarms/${world.tree}`,
+            route: '/v1/me/swarms/:tree',
+            schema: 'GET /v1/me/swarms/{id}',
+            signed: 'in' as const,
+            status: read,
+          },
           { kind: 'json' as const, method: 'GET', path: `/api/me/swarms/${world.tree}`, route: '/api/me/swarms/:tree', signed: 'in' as const, status: read },
         ]
       : []),
@@ -683,8 +1013,23 @@ export function signedIn(world: World): Probe[] {
       : []),
     ...(world.message
       ? [
-          { kind: 'json' as const, method: 'GET', path: `/v1/swarms/${s}/chat/${world.message}`, route: '/v1/swarms/:id/chat/:message', signed: 'in' as const, status: read },
-          { body: {}, kind: 'json' as const, method: 'POST', path: `/v1/swarms/${s}/chat/${world.message}/reactions`, route: '/v1/swarms/:id/chat/:message/reactions', signed: 'in' as const, status: [400] },
+          {
+            kind: 'json' as const,
+            method: 'GET',
+            path: `/v1/swarms/${s}/chat/${world.message}`,
+            route: '/v1/swarms/:id/chat/:message',
+            signed: 'in' as const,
+            status: read,
+          },
+          {
+            body: {},
+            kind: 'json' as const,
+            method: 'POST',
+            path: `/v1/swarms/${s}/chat/${world.message}/reactions`,
+            route: '/v1/swarms/:id/chat/:message/reactions',
+            signed: 'in' as const,
+            status: [400],
+          },
         ]
       : []),
     { body: { name: 5 }, kind: 'json', method: 'POST', path: '/v1/me', signed: 'in', status: [400] },
@@ -707,17 +1052,37 @@ async function rpc(root: string, session: string | undefined, id: number, method
   const started = now()
   const response = await fetch(root + '/mcp', {
     body: JSON.stringify({ id, jsonrpc: '2.0', method, params }),
-    headers: { accept: 'application/json, text/event-stream', 'content-type': 'application/json', 'mcp-protocol-version': '2025-06-18', ...(session ? { 'mcp-session-id': session } : {}) },
+    headers: {
+      accept: 'application/json, text/event-stream',
+      'content-type': 'application/json',
+      'mcp-protocol-version': '2025-06-18',
+      ...(session ? { 'mcp-session-id': session } : {}),
+    },
     method: 'POST',
   })
   const text = await response.text()
   const ms = now() - started
-  const data = text.trim().startsWith('{') ? text : (text.split('\n').filter((line) => line.startsWith('data:')).pop() ?? '').slice(5)
+  const data = text.trim().startsWith('{')
+    ? text
+    : (
+        text
+          .split('\n')
+          .filter((line) => line.startsWith('data:'))
+          .pop() ?? ''
+      ).slice(5)
   let body: { error?: { message: string }; result?: Record<string, unknown> } = {}
   try {
     body = JSON.parse(data) as typeof body
   } catch {}
-  return { body, challenge: response.headers.get('www-authenticate'), ms, server: served(response), session: response.headers.get('mcp-session-id') ?? session, status: response.status, text }
+  return {
+    body,
+    challenge: response.headers.get('www-authenticate'),
+    ms,
+    server: served(response),
+    session: response.headers.get('mcp-session-id') ?? session,
+    status: response.status,
+    text,
+  }
 }
 
 function argued(tool: Tool, world: World) {
@@ -747,9 +1112,19 @@ export async function mcp(root: string, world: World): Promise<Row[]> {
   const rows: Row[] = []
   const row = (route: string, result: { ms: number; server: number | undefined; status: number }, ok: boolean, note: string) =>
     rows.push({ method: 'POST', ms: Math.round(result.ms), note, ok, route, samples: [result.ms], server: result.server, signed: 'out', status: result.status })
-  const skip = (route: string, note: string) => rows.push({ method: 'POST', ms: 0, note, ok: true, route, samples: [], server: undefined, signed: 'out', status: 'skip' })
-  const opened = await rpc(root, undefined, 1, 'initialize', { capabilities: {}, clientInfo: { name: 'swarms-endpoints', version: '1' }, protocolVersion: '2025-06-18' })
-  row('/mcp initialize', opened, opened.status === 200 && !!opened.body.result, opened.body.error?.message ?? String((opened.body.result?.['serverInfo'] as { name?: string } | undefined)?.name ?? opened.text.slice(0, 60)))
+  const skip = (route: string, note: string) =>
+    rows.push({ method: 'POST', ms: 0, note, ok: true, route, samples: [], server: undefined, signed: 'out', status: 'skip' })
+  const opened = await rpc(root, undefined, 1, 'initialize', {
+    capabilities: {},
+    clientInfo: { name: 'swarms-endpoints', version: '1' },
+    protocolVersion: '2025-06-18',
+  })
+  row(
+    '/mcp initialize',
+    opened,
+    opened.status === 200 && !!opened.body.result,
+    opened.body.error?.message ?? String((opened.body.result?.['serverInfo'] as { name?: string } | undefined)?.name ?? opened.text.slice(0, 60)),
+  )
   const listing = await rpc(root, opened.session, 2, 'tools/list', {})
   const tools = (listing.body.result?.['tools'] ?? []) as Tool[]
   row('/mcp tools/list', listing, listing.status === 200 && tools.length > 0, `${tools.length} tools`)
@@ -774,20 +1149,32 @@ export async function mcp(root: string, world: World): Promise<Row[]> {
     const result = called.body.result as { content?: { text?: string }[]; isError?: boolean } | undefined
     const text = result?.content?.[0]?.text ?? called.body.error?.message ?? ''
     const asked = (called.status === 401 || called.status === 403) && !!called.challenge?.includes('resource_metadata=')
-    const ok = reading ? called.status === 200 && !!result && !result.isError : asked || (called.status === 200 && (result?.isError === true || !!called.body.error))
+    const ok = reading
+      ? called.status === 200 && !!result && !result.isError
+      : asked || (called.status === 200 && (result?.isError === true || !!called.body.error))
     row(`/mcp ${tool.name}${reading ? '' : asked ? ' (asks for OAuth)' : ' (invalid input)'}`, called, ok, text.replace(/\s+/g, ' ').slice(0, 70))
     if (tool.name === 'swarm_wait' || tool.name === 'swarm_watch') rows[rows.length - 1]!.patient = true
   }
   const templates = await rpc(root, opened.session, ++id, 'resources/templates/list', {})
   const listed = ((templates.body.result?.['resourceTemplates'] ?? []) as { uriTemplate?: string }[]).map((each) => each.uriTemplate).sort()
-  row('/mcp resources/templates/list', templates, templates.status === 200 && listed.join(' ') === 'swarm://{swarm}/status swarm://{swarm}/tree', listed.join(' ') || templates.text.slice(0, 60))
+  row(
+    '/mcp resources/templates/list',
+    templates,
+    templates.status === 200 && listed.join(' ') === 'swarm://{swarm}/status swarm://{swarm}/tree',
+    listed.join(' ') || templates.text.slice(0, 60),
+  )
   const resources = await rpc(root, opened.session, ++id, 'resources/list', {})
   const count = ((resources.body.result?.['resources'] ?? []) as unknown[]).length
   row('/mcp resources/list', resources, resources.status === 200 && Array.isArray(resources.body.result?.['resources']), `${count} resources`)
   for (const [uri, form] of [[`swarm://${world.swarm}/status`, 'status'], ...(world.tree ? [[`swarm://${world.tree}/tree`, 'tree']] : [])] as const) {
     const answered = await rpc(root, opened.session, ++id, 'resources/read', { uri })
     const contents = (answered.body.result?.['contents'] ?? []) as { text?: string }[]
-    row(`/mcp resources/read swarm://:id/${form}`, answered, answered.status === 200 && !!contents[0]?.text, answered.body.error?.message ?? `${contents[0]?.text?.length ?? 0} bytes`)
+    row(
+      `/mcp resources/read swarm://:id/${form}`,
+      answered,
+      answered.status === 200 && !!contents[0]?.text,
+      answered.body.error?.message ?? `${contents[0]?.text?.length ?? 0} bytes`,
+    )
   }
   for (const path of ['/.well-known/oauth-protected-resource/mcp', '/.well-known/oauth-authorization-server']) {
     const started = now()
@@ -795,7 +1182,17 @@ export async function mcp(root: string, world: World): Promise<Row[]> {
     const body = (await response?.json().catch(() => undefined)) as Record<string, unknown> | undefined
     const ms = now() - started
     const ok = response?.status === 200 && (path.includes('protected') ? body?.['resource'] === `${root}/mcp` : body?.['issuer'] === root)
-    rows.push({ method: 'GET', ms: Math.round(ms), note: ok ? 'OAuth metadata names this site' : JSON.stringify(body ?? null).slice(0, 70), ok, route: path, samples: [ms], server: response ? served(response) : undefined, signed: 'out', status: response?.status ?? 'error' })
+    rows.push({
+      method: 'GET',
+      ms: Math.round(ms),
+      note: ok ? 'OAuth metadata names this site' : JSON.stringify(body ?? null).slice(0, 70),
+      ok,
+      route: path,
+      samples: [ms],
+      server: response ? served(response) : undefined,
+      signed: 'out',
+      status: response?.status ?? 'error',
+    })
   }
   return rows
 }
@@ -823,7 +1220,11 @@ export async function cli(root: string, world: World): Promise<Row[]> {
   for (const args of commands) {
     const started = performance.now()
     const done = await new Promise<{ code: number | null; stderr: string; stdout: string }>((resolve) => {
-      const ran = spawn(process.execPath, ['--experimental-strip-types', '--no-warnings', cliMain, ...args, ...(args[0] === '--version' ? [] : ['--json', '--host', root])], { env: { ...process.env, SWARMS_BROWSER: 'none', SWARMS_KEYCHAIN: '0', SWARMS_TOKEN: '' }, stdio: ['ignore', 'pipe', 'pipe'] })
+      const ran = spawn(
+        process.execPath,
+        ['--experimental-strip-types', '--no-warnings', cliMain, ...args, ...(args[0] === '--version' ? [] : ['--json', '--host', root])],
+        { env: { ...process.env, SWARMS_BROWSER: 'none', SWARMS_KEYCHAIN: '0', SWARMS_TOKEN: '' }, stdio: ['ignore', 'pipe', 'pipe'] },
+      )
       let stdout = ''
       let stderr = ''
       ran.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString()))
@@ -841,7 +1242,18 @@ export async function cli(root: string, world: World): Promise<Row[]> {
       } catch {}
     }
     const ok = (done.code === 0 && parsed) || refused
-    rows.push({ method: 'CLI', ms: Math.round(ms), note: ok ? done.stdout.replace(/\s+/g, ' ').slice(0, 70) : (done.stdout + done.stderr).replace(/\s+/g, ' ').slice(0, 120), ok, patient: true, route: `swarms ${args.map((arg) => (arg === swarm ? '<swarm>' : arg === world.tree ? '<tree>' : arg)).join(' ')}`, samples: [ms], server: undefined, signed: 'out', status: done.code ?? 'killed' })
+    rows.push({
+      method: 'CLI',
+      ms: Math.round(ms),
+      note: ok ? done.stdout.replace(/\s+/g, ' ').slice(0, 70) : (done.stdout + done.stderr).replace(/\s+/g, ' ').slice(0, 120),
+      ok,
+      patient: true,
+      route: `swarms ${args.map((arg) => (arg === swarm ? '<swarm>' : arg === world.tree ? '<tree>' : arg)).join(' ')}`,
+      samples: [ms],
+      server: undefined,
+      signed: 'out',
+      status: done.code ?? 'killed',
+    })
   }
   return rows
 }
@@ -850,17 +1262,39 @@ export async function cli(root: string, world: World): Promise<Row[]> {
 export function retarget(list: Probe[], swarm: string, made: string | undefined): Probe[] {
   if (!made) return list
   const from = new RegExp(`^/(v1|api)/swarms/${swarm}(?=/|\\?|$)`)
-  return list.map((probe) => (mutating.has(probe.method.toUpperCase()) && from.test(probe.path) ? { ...probe, path: probe.path.replace(from, (_, prefix: string) => `/${prefix}/swarms/${made}`) } : probe))
+  return list.map((probe) =>
+    mutating.has(probe.method.toUpperCase()) && from.test(probe.path)
+      ? { ...probe, path: probe.path.replace(from, (_, prefix: string) => `/${prefix}/swarms/${made}`) }
+      : probe,
+  )
 }
 
 /** Who the token signs in as: a row for GET /v1/me, and the address when it is a live session. */
 export async function whoami(root: string, token: string): Promise<{ address?: string; row: Row }> {
   const sent = await send(root, 'GET', '/v1/me', token)
   const address = typeof sent.body?.['address'] === 'string' ? sent.body['address'] : undefined
-  return { ...(address ? { address } : {}), row: written('/v1/me (SWARMS_TOKEN)', 'GET', sent, sent.status === 200 && !!address, address ? `signed in as ${address}` : `not a live session: ${said(sent)}`) }
+  return {
+    ...(address ? { address } : {}),
+    row: written(
+      '/v1/me (SWARMS_TOKEN)',
+      'GET',
+      sent,
+      sent.status === 200 && !!address,
+      address ? `signed in as ${address}` : `not a live session: ${said(sent)}`,
+    ),
+  }
 }
 
-export async function run(options: { made?: string | undefined; operator?: string | undefined; root?: string | undefined; samples?: number; token?: string | undefined; writes?: boolean } = {}) {
+export async function run(
+  options: {
+    made?: string | undefined
+    operator?: string | undefined
+    root?: string | undefined
+    samples?: number
+    token?: string | undefined
+    writes?: boolean
+  } = {},
+) {
   const root = base(options.root)
   const samples = options.samples ?? Number(process.env['SWARMS_SAMPLES'] ?? 3)
   const token = options.token ?? process.env['SWARMS_TOKEN']
@@ -913,7 +1347,8 @@ function png(_: unknown, response: Response) {
 }
 
 function movedTo(location: string) {
-  return (_: unknown, response: Response) => (response.headers.get('location') === location ? undefined : `bad: moved to ${response.headers.get('location') ?? 'nowhere'}, not ${location}`)
+  return (_: unknown, response: Response) =>
+    response.headers.get('location') === location ? undefined : `bad: moved to ${response.headers.get('location') ?? 'nowhere'}, not ${location}`
 }
 
 /**
@@ -932,11 +1367,24 @@ export function layout(root: string, world: World): { probe: Probe; root: string
     { probe: { ...auth, route: '/v1/auth/challenge (GET)' }, root },
     at(hosts.objects, { kind: 'json', method: 'GET', path: '/v1/health', status: [200] }),
     at(hosts.objects, { kind: 'json', method: 'GET', path: v, route: '/v1/swarms/:id', status: [200] }),
-    at(hosts.objects, { check: (body) => ((body as Spec)?.paths ? undefined : 'bad: no paths'), kind: 'json', method: 'GET', path: '/openapi.json', status: [200] }),
+    at(hosts.objects, {
+      check: (body) => ((body as Spec)?.paths ? undefined : 'bad: no paths'),
+      kind: 'json',
+      method: 'GET',
+      path: '/openapi.json',
+      status: [200],
+    }),
     at(hosts.objects, og('GET')),
     at(hosts.objects, { ...og('HEAD'), route: '/og/about/card.png (HEAD)' }),
     at(hosts.objects, { ...auth, route: '/v1/auth/challenge (GET)' }),
-    at(hosts.objects, { accept: 'text/html', check: movedTo('https://paradigm.xyz/swarms/docs'), kind: 'redirect', method: 'GET', path: '/docs', status: [301] }),
+    at(hosts.objects, {
+      accept: 'text/html',
+      check: movedTo('https://paradigm.xyz/swarms/docs'),
+      kind: 'redirect',
+      method: 'GET',
+      path: '/docs',
+      status: [301],
+    }),
     at(hosts.proxy, { kind: 'html', method: 'GET', path: '/docs', status: [200] }),
     at(hosts.proxy, { kind: 'json', method: 'GET', path: v, route: '/v1/swarms/:id', status: [200] }),
     at(hosts.site, { kind: 'json', method: 'GET', path: '/v1/health', status: [200] }),
@@ -964,7 +1412,10 @@ export function stats(rows: Row[]) {
 export function table(rows: Row[]) {
   const escape = (text: string) => text.replace(/\|/g, '\\|')
   const lines = ['| route | method | as | status | ms | server ms | ok | note |', '|---|---|---|---|---|---|---|---|']
-  for (const row of rows) lines.push(`| ${escape(row.route)} | ${row.method} | ${row.signed} | ${row.status} | ${row.ms}${row.ms > target ? ' ⚠' : ''} | ${row.server ?? ''} | ${row.ok ? '✓' : '✗'} | ${escape(row.note)} |`)
+  for (const row of rows)
+    lines.push(
+      `| ${escape(row.route)} | ${row.method} | ${row.signed} | ${row.status} | ${row.ms}${row.ms > target ? ' ⚠' : ''} | ${row.server ?? ''} | ${row.ok ? '✓' : '✗'} | ${escape(row.note)} |`,
+    )
   return lines.join('\n')
 }
 
@@ -976,11 +1427,23 @@ export function summary(report: { root: string; rows: Row[]; world: World }) {
     table(report.rows),
     '',
     `${counted.total} routes, ${counted.failed} failed, ${counted.slow} over ${target} ms. Wall p50 ${counted.p50} ms, p95 ${counted.p95} ms; server p50 ${counted.server50} ms, p95 ${counted.server95} ms.`,
-    ...(counted.external.length ? ['', `External (the gateway's treasury cannot pay storage now, so these answer an empty state, not a failure): ${counted.external.join(', ')}.`] : []),
+    ...(counted.external.length
+      ? ['', `External (the gateway's treasury cannot pay storage now, so these answer an empty state, not a failure): ${counted.external.join(', ')}.`]
+      : []),
   ].join('\n')
 }
 
-export type Phases = { connect: number; dns: number; ray: string; server: number | undefined; status: number; timing: string; tls: number; total: number; ttfb: number }
+export type Phases = {
+  connect: number
+  dns: number
+  ray: string
+  server: number | undefined
+  status: number
+  timing: string
+  tls: number
+  total: number
+  ttfb: number
+}
 
 /** One GET on a connection of its own (no keep-alive agent): its own DNS lookup, TCP connect and TLS handshake. Each phase is ms from the start, as curl's -w times are. */
 export function fresh(url: string, headers: Record<string, string> = {}): Promise<Phases> {
@@ -995,7 +1458,14 @@ export function fresh(url: string, headers: Record<string, string> = {}): Promis
       response.on('end', () => {
         const timing = String(response.headers['server-timing'] ?? '')
         const total = /(?:^|,\s*)total;dur=([0-9.]+)/.exec(timing)
-        resolve({ ...at, ray: String(response.headers['cf-ray'] ?? ''), server: total ? Number(total[1]) : undefined, status: response.statusCode ?? 0, timing, total: now() - started })
+        resolve({
+          ...at,
+          ray: String(response.headers['cf-ray'] ?? ''),
+          server: total ? Number(total[1]) : undefined,
+          status: response.statusCode ?? 0,
+          timing,
+          total: now() - started,
+        })
       })
     })
     request.on('socket', (socket) => {
@@ -1020,7 +1490,10 @@ export function coldRoutes(swarm: string) {
  * rounds, each after idle seconds with no request, that GET every route once on new connections, starting each round at
  * the next route so each route is the first request after the pause in turn (first).
  */
-export async function cold(root: string, options: { idle?: number; pause?: (ms: number) => Promise<void>; rounds?: number; routes?: string[]; samples?: number } = {}) {
+export async function cold(
+  root: string,
+  options: { idle?: number; pause?: (ms: number) => Promise<void>; rounds?: number; routes?: string[]; samples?: number } = {},
+) {
   const env = process.env
   const samples = options.samples ?? Number(env['SWARMS_COLD_SAMPLES'] ?? 10)
   const rounds = options.rounds ?? Number(env['SWARMS_COLD_ROUNDS'] ?? 10)
@@ -1029,7 +1502,17 @@ export async function cold(root: string, options: { idle?: number; pause?: (ms: 
   const routes = options.routes ?? coldRoutes((await discover(root)).swarm)
   const runs: Cold[] = []
   const take = async (mode: Cold['mode'], route: string, first: boolean) => {
-    const phases = await fresh(root + route).catch((error: unknown) => ({ connect: 0, dns: 0, ray: String(error), server: undefined, status: 0, timing: '', tls: 0, total: 0, ttfb: 0 }))
+    const phases = await fresh(root + route).catch((error: unknown) => ({
+      connect: 0,
+      dns: 0,
+      ray: String(error),
+      server: undefined,
+      status: 0,
+      timing: '',
+      tls: 0,
+      total: 0,
+      ttfb: 0,
+    }))
     runs.push({ first, mode, phases, route })
   }
   for (let round = 0; round < rounds; round += 1) {
@@ -1044,25 +1527,55 @@ export async function cold(root: string, options: { idle?: number; pause?: (ms: 
 const phases = ['dns', 'connect', 'tls', 'ttfb', 'server', 'total'] as const
 
 export function coldStats(runs: Cold[]) {
-  const pick = (key: (typeof phases)[number]) => runs.flatMap((run) => (key === 'server' ? (run.phases.server === undefined ? [] : [run.phases.server]) : [run.phases[key]]))
-  return Object.fromEntries(phases.map((key) => [key, { p50: Math.round(percentile(pick(key), 50)), p95: Math.round(percentile(pick(key), 95)) }])) as Record<(typeof phases)[number], { p50: number; p95: number }>
+  const pick = (key: (typeof phases)[number]) =>
+    runs.flatMap((run) => (key === 'server' ? (run.phases.server === undefined ? [] : [run.phases.server]) : [run.phases[key]]))
+  return Object.fromEntries(phases.map((key) => [key, { p50: Math.round(percentile(pick(key), 50)), p95: Math.round(percentile(pick(key), 95)) }])) as Record<
+    (typeof phases)[number],
+    { p50: number; p95: number }
+  >
 }
 
 export function coldTable(report: { idle: number; root: string; routes: string[]; runs: Cold[] }) {
-  const lines = [`# ${report.root} cold (ms from the start, p50 / p95; idle = after ${report.idle} s with no request)`, '', '| route | mode | n | dns | connect | tls | ttfb | server | total |', '|---|---|---|---|---|---|---|---|---|']
+  const lines = [
+    `# ${report.root} cold (ms from the start, p50 / p95; idle = after ${report.idle} s with no request)`,
+    '',
+    '| route | mode | n | dns | connect | tls | ttfb | server | total |',
+    '|---|---|---|---|---|---|---|---|---|',
+  ]
   const row = (route: string, mode: string, runs: Cold[]) => {
     if (!runs.length) return
     const counted = coldStats(runs)
     lines.push(`| ${route} | ${mode} | ${runs.length} | ${phases.map((key) => `${counted[key].p50} / ${counted[key].p95}`).join(' | ')} |`)
   }
   for (const route of report.routes) {
-    row(route, 'fresh', report.runs.filter((run) => run.route === route && run.mode === 'fresh'))
-    row(route, 'idle', report.runs.filter((run) => run.route === route && run.mode === 'idle'))
+    row(
+      route,
+      'fresh',
+      report.runs.filter((run) => run.route === route && run.mode === 'fresh'),
+    )
+    row(
+      route,
+      'idle',
+      report.runs.filter((run) => run.route === route && run.mode === 'idle'),
+    )
   }
-  row('any (first after idle)', 'idle', report.runs.filter((run) => run.first))
+  row(
+    'any (first after idle)',
+    'idle',
+    report.runs.filter((run) => run.first),
+  )
   const failed = report.runs.filter((run) => !run.phases.status || run.phases.status >= 500)
   if (failed.length) lines.push('', `${failed.length} failed: ${failed.map((run) => `${run.route} ${run.phases.status || run.phases.ray}`).join(', ')}`)
-  lines.push('', 'server-timing of each idle request:', ...report.runs.filter((run) => run.mode === 'idle').map((run) => `- ${run.first ? 'first ' : ''}${run.route} ${run.phases.status} ttfb ${Math.round(run.phases.ttfb)} ms, ray ${run.phases.ray || '-'}: ${run.phases.timing || '-'}`))
+  lines.push(
+    '',
+    'server-timing of each idle request:',
+    ...report.runs
+      .filter((run) => run.mode === 'idle')
+      .map(
+        (run) =>
+          `- ${run.first ? 'first ' : ''}${run.route} ${run.phases.status} ttfb ${Math.round(run.phases.ttfb)} ms, ray ${run.phases.ray || '-'}: ${run.phases.timing || '-'}`,
+      ),
+  )
   return lines.join('\n')
 }
 
@@ -1097,7 +1610,10 @@ if (entry(import.meta)) {
   const given = process.argv.slice(2).filter((arg) => !arg.startsWith('--'))[0]
   if (process.argv.includes('--cold') || process.env['SWARMS_COLD'] === '1') {
     const cooled = await cold(base(given))
-    report(coldTable(cooled), cooled.runs.some((run) => !run.phases.status || run.phases.status >= 500))
+    report(
+      coldTable(cooled),
+      cooled.runs.some((run) => !run.phases.status || run.phases.status >= 500),
+    )
   } else {
     const swept = await run({ root: given })
     report(summary(swept), stats(swept.rows).failed > 0)

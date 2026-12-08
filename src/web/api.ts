@@ -1,4 +1,4 @@
-import type { Account, Artifact, Branch, Branches, Chatter, Config, Contributed, Detail, Entry, Hall, Heard, Issued, Lent, Listing, Live, Lobby, Named, NodeUpdates, NodeView, OwnAi, Plan, Posted, Problem, Profile, ProgressView, ProofsView, Proposed, Reacted, Replied, Room, Roster, Shouted, SignIn, Snapshot, Steering, Suggested, Summary, Thought, TreeView, Update } from '../shared/Api.ts'
+import type { Account, Artifact, Branch, Branches, Chatter, Config, Contributed, Detail, Entry, Hall, Heard, Issued, Lent, Listing, Live, Lobby, Named, NodeUpdates, NodeView, OwnAi, Plan, Posted, Problem, Profile, ProgressView, ProofsView, Proposed, Reacted, Replied, Room, Shouted, SignIn, Snapshot, Suggested, Summary, Thought, TreeView, Update } from '../shared/Api.ts'
 import type * as Tree from '../shared/Tree.ts'
 import type { Chosen } from '../shared/Setup.ts'
 import type { Crew } from '../shared/Drive.ts'
@@ -200,7 +200,7 @@ export function paint(id: string, image: Blob) {
   })
 }
 
-export function create(input: { crew?: Crew; goal: string; nickname?: string; problem?: string; steering?: Steering; template?: Chosen; title: string }) {
+export function create(input: { crew?: Crew; goal: string; nickname?: string; problem?: string; template?: Chosen; title: string }) {
   return signed(() => (fixture ? staged((fixtures) => fixtures.create(input, who())) : request<Summary>('/api/swarms', input)))
 }
 
@@ -350,22 +350,6 @@ export function ideas(text: string) {
 
 export function shout(text: string) {
   return signed(() => fixture ? staged((fixtures) => fixtures.shout(text, who())) : request<Shouted>('/api/general/chat', { text }))
-}
-
-export function team(id: string) {
-  return fixture ? staged((fixtures) => fixtures.team(id)) : request<Roster>(`${path(id)}/team`)
-}
-
-export function steering(id: string, input: { memberBudget?: number | null; steering?: Steering }) {
-  return signed(() => fixture ? staged((fixtures) => fixtures.govern(id, input, who())) : request<Roster>(`${path(id)}/team`, input))
-}
-
-export function seat(id: string, input: { budget?: number | null; member: string; role: 'admin' | 'member' }) {
-  return signed(() => fixture ? staged((fixtures) => fixtures.seat(id, input, who())) : request<Roster>(`${path(id)}/team/members`, input))
-}
-
-export function unseat(id: string, member: string) {
-  return signed(() => fixture ? staged((fixtures) => fixtures.unseat(id, member, who())) : request<Roster>(`${path(id)}/team/members/${encodeURIComponent(member)}`, undefined, 'DELETE'))
 }
 
 export function branches(id: string) {

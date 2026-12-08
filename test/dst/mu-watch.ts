@@ -394,7 +394,7 @@ async function watch(seed: string): Promise<Outcome> {
     [
       'a failed first read answers its problem and closes the socket, and an abort ends the stream',
       async (_t) => {
-        const topic = Watch.topic('/v1/swarms/nope/team') as Watch.Topic
+        const topic = Watch.topic('/v1/swarms/nope/branches') as Watch.Topic
         const h = harness()
         const failed = await Watch.open({
           last: null,
@@ -458,7 +458,7 @@ async function watch(seed: string): Promise<Outcome> {
       async (_t) => {
         mock.timers.enable({ apis: ['setInterval'] })
         try {
-          const topic = Watch.topic('/v1/swarms/s1/team') as Watch.Topic
+          const topic = Watch.topic('/v1/swarms/s1/branches') as Watch.Topic
           const h = harness()
           const r = reader(
             await Watch.open({ last: null, listen: h.listen, read: async () => json({ members: [] }), signal: new AbortController().signal, topic }),

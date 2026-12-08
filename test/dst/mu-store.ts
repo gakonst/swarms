@@ -76,9 +76,6 @@ async function store(seed: string): Promise<Outcome> {
         const empty = await Store.find(db.env, 'c')
         a.deepEqual([empty?.balance, empty?.contributors], [0, 0])
         a.equal(await Store.find(db.env, 'zz'), null)
-
-        a.equal(await Store.steering(db.env, 'a'), 'open')
-        a.equal(await Store.steering(db.env, 'zz'), null)
       },
     ],
     [
@@ -244,12 +241,11 @@ async function store(seed: string): Promise<Outcome> {
           goal: 'A goal long enough',
           id: 'new',
           problem: null,
-          steering: 'team',
           title: 'New',
         })
         a.deepEqual(
-          [inserted?.id, inserted?.balance, inserted?.contributors, inserted?.spent, inserted?.remaining, inserted?.status, inserted?.steering],
-          ['new', 0, 0, 0, 0, 'funding', 'team'],
+          [inserted?.id, inserted?.balance, inserted?.contributors, inserted?.spent, inserted?.remaining, inserted?.status],
+          ['new', 0, 0, 0, 0, 'funding'],
         )
         a.equal(Store.seen('new'), true)
       },

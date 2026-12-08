@@ -213,8 +213,8 @@ export const canaries: { flip: () => () => void; invariant: string; name: string
     flip: mutant(
       'wire.linger',
       'src/web/wire.ts',
-      "if (!wire.listeners.size && (event.type === 'pulse' || event.type === 'said' || event.type === 'artifacts' || event.type === 'roster')) return stir(wire, parts, 'welcome')",
-      "if (wire.listeners.size && (event.type === 'pulse' || event.type === 'said' || event.type === 'artifacts' || event.type === 'roster')) return stir(wire, parts, 'welcome')",
+      "if (!wire.listeners.size && (event.type === 'pulse' || event.type === 'said' || event.type === 'artifacts')) return stir(wire, parts, 'welcome')",
+      "if (wire.listeners.size && (event.type === 'pulse' || event.type === 'said' || event.type === 'artifacts')) return stir(wire, parts, 'welcome')",
     ),
     invariant: 'what a lingering room wire hears with nobody listening is told to whoever joins next',
     name: 'wire.linger',

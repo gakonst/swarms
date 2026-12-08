@@ -8,7 +8,7 @@ const primaries = new WeakMap<Cloudflare.Env, Cloudflare.Env>()
 
 const sessions = new WeakMap<Cloudflare.Env, D1DatabaseSession>()
 
-const swarm = /^\/(api|v1)\/swarms(\/[^/]+(\/(feed|code|git\/[^/]+|live|artifacts|chat|chat\/live|chat\/\d+|hands|answer|updates|search|wait|machines|machines\/export|machines\/[^/]+\/(commands|commands\/\d+|commands\/\d+\/log|logs|export)|backers|team|branches|progress|ledger|deltas|tree|proofs|nodes\/[^/]+|nodes\/[^/]+\/updates))?)?$/
+const swarm = /^\/(api|v1)\/swarms(\/[^/]+(\/(feed|code|git\/[^/]+|live|artifacts|chat|chat\/live|chat\/\d+|hands|answer|updates|search|wait|machines|machines\/export|machines\/[^/]+\/(commands|commands\/\d+|commands\/\d+\/log|logs|export)|backers|branches|progress|ledger|deltas|tree|proofs|nodes\/[^/]+|nodes\/[^/]+\/updates))?)?$/
 
 const pages = /^\/(|join|ideas|new|about|docs|x|x\/s\/[^/]+|tg|tg\/s\/[^/]+|s\/[^/]+|s\/[^/]+\/(?:code|results|board|about|[ntc]\/[0-9a-z]+)|u\/[^/]+|oembed|og\/.+)$/
 

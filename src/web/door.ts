@@ -1,27 +1,18 @@
-import type { Me, Roster, Steering } from '../shared/Api.ts'
+import type { Me } from '../shared/Api.ts'
 import * as Rule from '../shared/Door.ts'
 import type { State as Wallet } from './wallet.ts'
 
-export type Gate =
-  'checking' | 'signed-out' | 'unnamed' | { at: 'not-member'; team: boolean } | { at: 'open'; from: 'backing' | 'team' | null; left: string | null }
+export type Gate = 'checking' | 'signed-out' | 'unnamed' | { at: 'not-member' } | { at: 'open'; from: 'backing' | null; left: string | null }
 
-export function seated(roster: Roster | undefined, address: string | undefined) {
-  return address ? roster?.seats.find((seat) => seat.address === address.toLowerCase()) : undefined
-}
-
-export function gate(wallet: Wallet, steering: Steering, roster: Roster | undefined, room?: { me: Me | null }): Gate {
+export function gate(wallet: Wallet, room?: { me: Me | null }): Gate {
   if (!wallet.session) return wallet.pending ? 'checking' : 'signed-out'
   if (wallet.account && !wallet.account.name) return 'unnamed'
-  const team = steering === 'team'
-  const seat = seated(roster, wallet.session.address)
-  const door = Rule.of(steering, { rider: !!room?.me?.member, seat: !!seat })
-  if (seat && door.steers === 'team') return { at: 'open', from: 'team', left: seat.left }
+  const door = Rule.of({ rider: !!room?.me?.member })
   if (room) {
     if (!room.me) return 'checking'
-    return door.posts ? { at: 'open', from: door.steers, left: door.steers ? room.me.available : null } : { at: 'not-member', team }
+    return door.posts ? { at: 'open', from: door.steers, left: door.steers ? room.me.available : null } : { at: 'not-member' }
   }
-  if (!team) return { at: 'open', from: 'backing', left: null }
-  return roster ? { at: 'not-member', team } : 'checking'
+  return { at: 'open', from: 'backing', left: null }
 }
 
 export type Fact = 'unsure' | 'out' | 'loading' | 'offline' | 'unnamed' | 'outsider' | 'in'

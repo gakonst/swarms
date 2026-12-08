@@ -1807,5 +1807,5 @@ html {
 .chat-thread-list .msg[data-flash='true'] {
   background: color-mix(in srgb, var(--accent) 14%, transparent);
   border-radius: 8px;
-  transition: background 0.4s var(--ease);
+  transition: background 0.25s var(--ease);
 }

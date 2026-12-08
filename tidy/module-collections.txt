@@ -1,7 +1,7 @@
 # No empty Map, Set or array at module scope: it grows per request for the life of the isolate.
-# path count why; 48 allowed. Counts only fall: pnpm tidy --update lowers them; raising one is a reviewed edit with its why.
+# path count why; 43 allowed. Counts only fall: pnpm tidy --update lowers them; raising one is a reviewed edit with its why.
 src/web/channels.ts 3 pre-existing; bound it in Limits or move it into the request or Durable Object
-src/web/fixtures.ts 12 pre-existing; bound it in Limits or move it into the request or Durable Object
+src/web/fixtures.ts 11 pre-existing; bound it in Limits or move it into the request or Durable Object
 src/web/Hello.tsx 1 pre-existing; bound it in Limits or move it into the request or Durable Object
 src/web/local.ts 7 pre-existing; bound it in Limits or move it into the request or Durable Object
 src/web/Markdown.tsx 1 pre-existing; bound it in Limits or move it into the request or Durable Object
@@ -11,7 +11,6 @@ src/web/pages.ts 1 pre-existing; bound it in Limits or move it into the request 
 src/web/pay.ts 5 pre-existing; bound it in Limits or move it into the request or Durable Object
 src/web/router.tsx 1 pre-existing; bound it in Limits or move it into the request or Durable Object
 src/web/Search.tsx 2 pre-existing; bound it in Limits or move it into the request or Durable Object
-src/web/Steering.tsx 4 pre-existing; bound it in Limits or move it into the request or Durable Object
 src/web/wallet.ts 1 pre-existing; bound it in Limits or move it into the request or Durable Object
 src/web/wire.ts 2 pre-existing; bound it in Limits or move it into the request or Durable Object
 src/worker/Posters.ts 1 pre-existing; bound it in Limits or move it into the request or Durable Object

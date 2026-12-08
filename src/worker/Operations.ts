@@ -11,7 +11,6 @@ import type {
   Thought,
   Branch,
   Branches,
-  Roster,
   Artifact,
   Unavailable,
   Config,
@@ -98,7 +97,6 @@ import * as Search from './Search.ts'
 import * as Sessions from './Sessions.ts'
 import * as Timing from './Timing.ts'
 import * as Store from './Store.ts'
-import * as Team from './Team.ts'
 import * as Join from './Join.ts'
 import * as Site from '../shared/Site.ts'
 import * as Peers from './Peers.ts'
@@ -195,31 +193,6 @@ const exchanges = z
     (thread) => Btw.size(thread) <= Btw.maxThreadBytes,
     `A side thread is at most ${Btw.maxThreadBytes} bytes of questions and answers; drop its oldest exchanges.`,
   )
-
-const wallet = z
-  .string()
-  .trim()
-  .refine((value) => isAddress(value), 'A wallet address, 0x and 40 hex digits.')
-  .transform((value) => value.toLowerCase() as Address)
-
-const someone = z
-  .string()
-  .trim()
-  .refine((value) => isAddress(value) || !Mention.invalid(value.replace(/^@/, '')), 'A wallet address, or a username such as @ada.')
-  .transform((value) => (isAddress(value) ? (value.toLowerCase() as Address) : value.replace(/^@/, '').toLowerCase()))
-
-const steerings = z
-  .enum(['open', 'team'])
-  .describe(
-    'Who steers the swarm. team: only its team, whoever started it signed in and the people they add; every other backer still funds it and chats in its room. open: every backer, with their own money.',
-  )
-
-const allowance = z
-  .number()
-  .min(0)
-  .max(Limits.Operations.allowanceMostUsd)
-  .nullable()
-  .describe("USD per 30 days of the swarm's money this member may put behind ideas; null means no limit, or the team's default.")
 
 const thread = exchanges.default([]).describe('The earlier side questions and their answers in this /btw thread, oldest first.')
 
@@ -372,11 +345,6 @@ export const schema = {
       ),
     title: z.string().trim().min(1).max(Limits.Operations.titleChars).describe('A short name for the swarm.'),
     nickname: alias.optional(),
-    steering: steerings
-      .optional()
-      .describe(
-        'Who steers the swarm. team, the default when signed in: only you and the people you add with POST /v1/swarms/:id/team/members; every other backer still funds it and chats in its room. open, the default otherwise: every backer, with their own money. A team swarm started without a session belongs to whoever sends its first ride.',
-      ),
     template: z
       .enum(Setup.templates)
       .default(Setup.fallback)
@@ -437,18 +405,6 @@ export const schema = {
       .default('both')
       .describe('Agent swarms only. ' + crewWords),
   }),
-  seat: z.object({
-    budget: allowance.optional(),
-    member: someone.describe('The wallet or username to let steer the swarm.'),
-    role: z.enum(['admin', 'member']).default('member').describe('An admin also manages who steers.'),
-    swarm: id,
-  }),
-  steering: z.object({
-    memberBudget: allowance.optional(),
-    steering: steerings.optional(),
-    swarm: id,
-  }),
-  unseat: z.object({ member: wallet, swarm: id }),
   branches: z.object({ swarm: id }),
   stop: z.object({
     branch: subagentId.describe('The branch to stop.'),
@@ -458,9 +414,7 @@ export const schema = {
     amount: decimal
       .refine((value) => units(value) >= Mention.smallestSteer, `A branch is funded with at least ${Memo.decimal(Mention.smallestSteer)}.`)
       .refine((value) => units(value) <= Limits.Operations.steerMostUnits, 'A branch is funded with at most 100.')
-      .describe(
-        "How many dollars go behind the branch: of the caller's backing not yet behind a note, or of the swarm's money within their team budget when only its team steers.",
-      ),
+      .describe("How many dollars go behind the branch: of the caller's backing not yet behind a note."),
     branch: subagentId.describe("The branch, the id of one of the subagents the swarm's agent started itself, from GET /v1/swarms/:id/branches."),
     key: idempotency,
     message: z
@@ -985,7 +939,6 @@ export async function create(env: Cloudflare.Env, input: Input<'create'>, creato
       'unauthorized',
       "An Antigravity swarm runs on its creator's Antigravity plan: sign in with Tempo ID to start one, and connect your Antigravity on /me/ai.",
     )
-  const policy = parsed.value.steering ?? (creator ? 'team' : 'open')
   const swarm = { goal: parsed.value.goal, id: identifier(), title: parsed.value.title }
   if (!tree && (parsed.value.seed.length || parsed.value.statement))
     return Problem.fail(Limits.Http.invalid, 'invalid_request', 'seed and statement go with form tree.')
@@ -998,7 +951,6 @@ export async function create(env: Cloudflare.Env, input: Input<'create'>, creato
     nickname: named,
     problem: parsed.value.problem ?? null,
     setup: JSON.stringify(setup),
-    steering: policy,
   }).catch((error: unknown) => {
     if (error instanceof Store.Taken) return 'taken' as const
     throw error
@@ -1522,7 +1474,7 @@ export async function say(env: Cloudflare.Env, input: Input<'say'>, address?: Ad
     return Problem.fail(Limits.Http.gone, 'gone', 'Tree swarms have no steering notes: steer a node with POST /v1/swarms/:id/nodes/:nid/steer.')
   const seated = await poster(env, request.swarm, address)
   if (!seated.ok) return seated
-  const { author, door, members, row, seat } = seated.value
+  const { author, door, members, row } = seated.value
   const long = Texts.beyond('The message', request.text, await stub(env, row.id).textLimit().catch(unlimited), Limits.Sqlite.valueBytes)
   if (long) return Problem.fail(Limits.Http.invalid, 'invalid_request', long)
 
@@ -1531,8 +1483,7 @@ export async function say(env: Cloudflare.Env, input: Input<'say'>, address?: Ad
     return Problem.fail(Limits.Http.invalid, 'invalid_request', '@swarm goes in the room, not in a thread: post it as its own message.')
   if (request.topic !== undefined && (request.parent !== undefined || request.steer !== undefined || request.btw))
     return Problem.fail(Limits.Http.invalid, 'invalid_request', 'A topic goes alone: no parent, steer or btw with it.')
-  if (steering && !door.steers)
-    return Problem.fail(Limits.Http.forbidden, 'not_member', "Only this swarm's team steers it. Its admins add who may: ask one of them in the room.")
+  if (steering && !door.steers) return Problem.fail(Limits.Http.forbidden, 'not_member', 'Ride this swarm first: money or a lent machine lets you steer it.')
   if (!steering && request.steer !== undefined) return Problem.fail(Limits.Http.invalid, 'invalid_request', 'steer goes with a message that mentions @swarm.')
   if (request.btw && (!steering || Mention.idea(request.text) !== Btw.note(request.btw, request.artifact)))
     return Problem.fail(Limits.Http.invalid, 'invalid_request', `A /collapse is @swarm followed by "${Btw.note(request.btw, request.artifact)}".`)
@@ -1554,40 +1505,24 @@ export async function say(env: Cloudflare.Env, input: Input<'say'>, address?: Ad
       return Problem.fail(
         Limits.Http.invalid,
         'invalid_request',
-        seat
-          ? `@swarm steers the swarm with its money: send steer, how much of your team budget (${dollars(seat.left)} left) goes behind this idea.`
-          : `@swarm steers the swarm with money: send steer, how much of your ${dollars(author?.available ?? '0')} not yet behind a note goes behind this idea.`,
+        `@swarm steers the swarm with money: send steer, how much of your ${dollars(author?.available ?? '0')} not yet behind a note goes behind this idea.`,
       )
     const amount = units(request.steer)
     const noteId = await Store.noteId(request.btw ? `${note}\n${Btw.conversation(request.btw)}` : note)
-    const placed = seat
-      ? await Store.allot(env, {
-          amount,
-          contributor: address,
-          id: identifier(),
-          limit: seat.limit === null ? null : Memo.units(seat.limit),
-          note,
-          note_id: noteId,
-          since: Date.now() - Team.period,
-          swarm: row.id,
-        })
-      : await Store.steer(env, { amount, contributor: address, id: identifier(), note, note_id: noteId, swarm: row.id })
+    const placed = await Store.steer(env, { amount, contributor: address, id: identifier(), note, note_id: noteId, swarm: row.id })
     if (!placed)
       return Problem.fail(
         Limits.Http.conflict,
         'insufficient_balance',
-        seat
-          ? `Your team budget has ${dollars(seat.left)} left in these 30 days, less than ${dollars(Memo.decimal(amount))}.`
-          : `You have ${dollars(author?.available ?? '0')} of backing not yet behind a note, less than ${dollars(Memo.decimal(amount))}. Put new money behind this idea instead.`,
+        `You have ${dollars(author?.available ?? '0')} of backing not yet behind a note, less than ${dollars(Memo.decimal(amount))}. Put new money behind this idea instead.`,
       )
-    if (seat) retold(env, row)
-    else backing = amount
+    backing = amount
     await logged(Search.note(env, row.id, noteId, note))
     steer = { amount: Memo.decimal(amount), note, noteId, ...(request.btw ? { context: Btw.collapse(request.btw, request.artifact) } : {}) }
   }
 
   if (request.topic !== undefined) {
-    const answers = row.steering === 'team' ? !!seat : members.some((member) => member.address === address && units(member.backed) >= Mention.smallestSteer)
+    const answers = members.some((member) => member.address === address && units(member.backed) >= Mention.smallestSteer)
     const posted = await stub(env, row.id)
       .sayIn({ answers, author: address, mentions: mentioned(members, request.text), steer: null, swarm: row.id, text: request.text, topic: request.topic })
       .catch(updating)
@@ -1629,16 +1564,13 @@ async function poster(env: Cloudflare.Env, swarm: string, address: Address) {
   const row = found.row
   let members = found.members
   let author = members.find((member) => member.address === address)
-  const steers = await Team.steerer(env, row, address, members)
-  if (!steers.ok) return steers
-  const seat = steers.value
-  if (!author && !seat && (await lender(env, row.id, address))) {
+  if (!author && (await lender(env, row.id, address))) {
     members = await Store.members(env, row.id)
     author = members.find((member) => member.address === address)
   }
-  const door = Door.of(row.steering, { rider: !!author, seat: !!seat })
+  const door = Door.of({ rider: !!author })
   if (!door.posts) return Problem.fail(Limits.Http.forbidden, 'not_member', 'Ride this swarm first: money or a lent machine lets you post in its room.')
-  return Problem.ok({ author, door, members, row, seat })
+  return Problem.ok({ author, door, members, row })
 }
 
 export async function react(env: Cloudflare.Env, input: Input<'react'>, address?: Address): Promise<Problem.Result<Reacted>> {
@@ -1794,12 +1726,7 @@ async function steerable(env: Cloudflare.Env, input: { address: Address | undefi
   const [row, account] = await Promise.all([Store.find(env, input.swarm), Store.account(env, input.address)])
   if (!row) return missing()
   if (!account.name) return unnamed()
-  const steers = await Team.steerer(env, row, input.address)
-  if (!steers.ok) return steers
-  const seat = steers.value
-  if (row.steering === 'team' && !seat)
-    return Problem.fail(Limits.Http.forbidden, 'not_member', "Only this swarm's team directs its money. Its admins add who may: ask one of them in the room.")
-  return Problem.ok({ account, address: input.address, row, seat })
+  return Problem.ok({ account, address: input.address, row })
 }
 
 const shownSeconds = Limits.Operations.shownSeconds
@@ -1814,8 +1741,7 @@ export async function branches(env: Cloudflare.Env, input: Input<'branches'>): P
   const gone = await legacy(env, parsed.value.swarm, false)
   if (!gone.ok) return gone
   const id = parsed.value.swarm
-  const held = Team.cached(id)?.steering
-  const steering = held ? Promise.resolve(held) : Store.steering(env, id)
+  const present = Store.exists(env, id)
 
   let failed: Problem.Result<never> | undefined
   const listing = Edge.cached(
@@ -1823,8 +1749,8 @@ export async function branches(env: Cloudflare.Env, input: Input<'branches'>): P
     `branches/${id}`,
     shownSeconds,
     async () => {
-      const early = held || Store.seen(id) ? reached(stub(env, id).subagents(id)) : undefined
-      if (!early && !(await steering)) {
+      const early = Store.seen(id) ? reached(stub(env, id).subagents(id)) : undefined
+      if (!early && !(await present)) {
         failed = missing()
         throw new Error('missing')
       }
@@ -1836,10 +1762,10 @@ export async function branches(env: Cloudflare.Env, input: Input<'branches'>): P
     shownStale,
     shownPatience,
   ).catch(() => undefined)
-  const [policy, list] = await Promise.all([steering, listing])
-  if (!policy) return missing()
+  const [exists, list] = await Promise.all([present, listing])
+  if (!exists) return missing()
   if (!list) return failed ?? Problem.fail(Limits.Http.upstream, 'upstream_failed', "Could not list the swarm's subagents; try again in a few seconds.")
-  return Problem.ok({ branches: list, steering: policy })
+  return Problem.ok({ branches: list })
 }
 
 async function fresh(env: Cloudflare.Env, row: Store.Row, ids: readonly number[], fallback: readonly Branch[]) {
@@ -1856,7 +1782,7 @@ export async function fund(env: Cloudflare.Env, input: Input<'fund'>, address?: 
   const request = parsed.value
   const allowed = await steerable(env, { address, swarm: request.swarm })
   if (!allowed.ok) return allowed
-  const { account, row, seat } = allowed.value
+  const { account, row } = allowed.value
 
   const found = await directed(env, row, reached(stub(env, row.id).subagents(row.id, true)))
   if (!found.ok) return found
@@ -1872,7 +1798,7 @@ export async function fund(env: Cloudflare.Env, input: Input<'fund'>, address?: 
     )
   if (ended(target)) return Problem.fail(Limits.Http.conflict, 'conflict', `${target.who} is stopped; fund another branch.`)
   const author = found.value.members.find((member) => member.address === allowed.value.address)
-  if (!seat && !author) return Problem.fail(Limits.Http.forbidden, 'not_member', 'Ride this swarm first: money or a lent machine lets you direct its money.')
+  if (!author) return Problem.fail(Limits.Http.forbidden, 'not_member', 'Ride this swarm first: money or a lent machine lets you direct its money.')
 
   const amount = units(request.amount)
   const identity = request.key ? Payment.id('fund', row.id + ':' + target.id, allowed.value.address, request.key) : identifier()
@@ -1887,19 +1813,14 @@ export async function fund(env: Cloudflare.Env, input: Input<'fund'>, address?: 
     note_id: `branch:${target.id}`,
     swarm: row.id,
   }
-  const first = seat
-    ? await Store.allot(env, { ...entry, limit: seat.limit === null ? null : Memo.units(seat.limit), since: Date.now() - Team.period })
-    : await Store.steer(env, entry)
+  const first = await Store.steer(env, entry)
   const placed = first || (!!request.key && (await Store.placed(env, row.id, identity, allowed.value.address)))
   if (!placed)
     return Problem.fail(
       Limits.Http.conflict,
       'insufficient_balance',
-      seat
-        ? `Your team budget has ${dollars(seat.left)} left in these 30 days, less than ${dollars(Memo.decimal(amount))}, or ${target.who} was just stopped.`
-        : `You have ${dollars(author?.available ?? '0')} of backing not yet behind a note or branch, less than ${dollars(Memo.decimal(amount))}, or ${target.who} was just stopped. Put new money behind this branch instead.`,
+      `You have ${dollars(author?.available ?? '0')} of backing not yet behind a note or branch, less than ${dollars(Memo.decimal(amount))}, or ${target.who} was just stopped. Put new money behind this branch instead.`,
     )
-  if (seat) retold(env, row)
   const placing = Payment.placement(first, [identity])
 
   const capped = target.budget !== null
@@ -1974,7 +1895,7 @@ export async function stop(env: Cloudflare.Env, input: Input<'stop'>, address?: 
     target.budget === null ? (target.spent === null ? 0n : units(target.spent)) : (found.value.money.bases.get(target.id) ?? units(target.budget) - funded)
   const stake = funded + (pool > 0n ? pool : 0n)
   const mine = units(target.funders.find((funder) => funder.address === address.toLowerCase())?.amount ?? '0')
-  const allowed = mine * 2n > stake ? Problem.ok(true) : await Team.admin(env, row, address).then(Problem.ok, Team.unlisted)
+  const allowed = Problem.ok(mine * 2n > stake || (await isOwner(env, row, address)))
   if (!allowed.ok) return allowed
   if (!allowed.value)
     return Problem.fail(
@@ -2007,12 +1928,12 @@ export async function move(env: Cloudflare.Env, input: Input<'move'>, address?: 
   if (request.branch === request.to) return Problem.fail(Limits.Http.invalid, 'invalid_request', 'Move money to another branch.')
   const allowed = await steerable(env, { address, swarm: request.swarm })
   if (!allowed.ok) return allowed
-  const { account, row, seat } = allowed.value
+  const { account, row } = allowed.value
 
   const found = await directed(env, row, reached(stub(env, row.id).subagents(row.id, true)))
   if (!found.ok) return found
   await swept(env, row.id, found.value)
-  if (!seat && !found.value.members.some((member) => member.address === allowed.value.address))
+  if (!found.value.members.some((member) => member.address === allowed.value.address))
     return Problem.fail(Limits.Http.forbidden, 'not_member', 'Ride this swarm first: money or a lent machine lets you direct its money.')
   const agent = found.value.agent
   const source = found.value.list.find((branch) => branch.id === request.branch && branch.parent === null)
@@ -2097,11 +2018,7 @@ export async function btw(env: Cloudflare.Env, input: Input<'btw'>, address?: Ad
   if (!found) return missing()
   if (!account.name) return unnamed()
   const row = found.row
-  const steers = await Team.steerer(env, row, address, found.members)
-  if (!steers.ok) return steers
-  if (row.steering === 'team' && !steers.value)
-    return Problem.fail(Limits.Http.forbidden, 'not_member', "Only this swarm's team asks it side questions, as only its team steers it.")
-  if (row.steering !== 'team' && !found.members.some((member) => member.address === address && units(member.backed) >= Mention.smallestSteer))
+  if (!found.members.some((member) => member.address === address && units(member.backed) >= Mention.smallestSteer))
     return Problem.fail(
       Limits.Http.forbidden,
       'not_member',
@@ -2130,151 +2047,14 @@ export async function btw(env: Cloudflare.Env, input: Input<'btw'>, address?: Ad
   return Problem.ok({ answer: answered.value, question: request.question })
 }
 
-export async function team(env: Cloudflare.Env, input: Input<'swarm'>): Promise<Problem.Result<Roster>> {
-  const parsed = parse(schema.swarm, input)
-  if (!parsed.ok) return parsed
-  const held = Team.cached(parsed.value.swarm)
-  if (held) return Problem.ok(held)
-  const found = await Store.rostered(env, parsed.value.swarm)
-  if (!found) return missing()
-  return Team.roster(env, found.row, found.members).then(Problem.ok, (error: unknown) =>
-    Problem.fail(Limits.Http.upstream, 'upstream_failed', String(error instanceof Error ? error.message : error)),
-  )
-}
-
-async function governed(env: Cloudflare.Env, swarm: string, address: Address | undefined): Promise<Problem.Result<Store.Row>> {
-  if (!address) return Problem.fail(Limits.Http.unauthorized, 'unauthorized', 'Sign in with Tempo ID to manage who steers a swarm.')
-  const row = await Store.find(env, swarm)
-  if (!row) return missing()
-  const admin = await Team.admin(env, row, address).then(Problem.ok, Team.unlisted)
-  if (!admin.ok) return admin
-  if (!admin.value)
-    return Problem.fail(
-      Limits.Http.forbidden,
-      'access_denied',
-      "Only this swarm's admins choose who steers it: whoever started it signed in, or else its biggest backer, and the admins they add.",
-    )
-  return Problem.ok(row)
-}
-
-export async function steer(env: Cloudflare.Env, input: Input<'steering'>, address?: Address): Promise<Problem.Result<Roster>> {
-  const parsed = parse(schema.steering, input)
-  if (!parsed.ok) return parsed
-  const gone = await legacy(env, parsed.value.swarm, true)
-  if (!gone.ok) return gone
-  const request = parsed.value
-  if (request.steering === undefined && request.memberBudget === undefined)
-    return Problem.fail(Limits.Http.invalid, 'invalid_request', 'Send steering, memberBudget or both.')
-  const governing = await governed(env, request.swarm, address)
-  if (!governing.ok) return governing
-  const pinned = request.memberBudget === undefined && governing.value.creator !== null
-  const teamed = pinned ? Problem.ok(governing.value) : await Team.ensure(env, governing.value, address as Address)
-  if (!teamed.ok) return teamed
-  const row = teamed.value
-
-  if (request.memberBudget !== undefined) {
-    const set = await Runtime.allowance(env, row.team as string, request.memberBudget)
-    if (!set.ok) return Problem.fail(Limits.Http.upstream, 'upstream_failed', `The gateway did not set the team's budget: ${set.detail}`)
-  }
-  if (request.steering) await Store.update(env, row.id, { steering: request.steering })
-  Team.forget(row.id)
-  const fresh = await Store.find(env, row.id)
-  return told(
-    env,
-    row.id,
-    await Team.roster(env, fresh ?? row).then(Problem.ok, (error: unknown) =>
-      Problem.fail(Limits.Http.upstream, 'upstream_failed', String(error instanceof Error ? error.message : error)),
-    ),
-  )
-}
-
-function told(env: Cloudflare.Env, swarm: string, result: Problem.Result<Roster>) {
-  if (result.ok)
-    waitUntil(
-      stub(env, swarm)
-        .rostered(result.value)
-        .catch(() => undefined),
-    )
-  return result
-}
-
-function retold(env: Cloudflare.Env, row: Store.Row) {
-  Team.forget(row.id)
-  waitUntil(
-    Team.roster(env, row)
-      .then((roster) => stub(env, row.id).rostered(roster))
-      .catch(() => undefined),
-  )
-}
-
-export async function seat(env: Cloudflare.Env, input: Input<'seat'>, address?: Address): Promise<Problem.Result<Roster>> {
-  const parsed = parse(schema.seat, input)
-  if (!parsed.ok) return parsed
-  const request = parsed.value
-  const governing = await governed(env, request.swarm, address)
-  if (!governing.ok) return governing
-  const member = isAddress(request.member) ? request.member : await Store.named(env, request.member)
-  if (!member) return Problem.fail(Limits.Http.missing, 'not_found', `No one is called @${request.member}.`)
-  const operator = await Runtime.wallet(env)
-  if (!operator) return Problem.fail(Limits.Http.upstream, 'unavailable', "The gateway did not answer, so the swarm's team cannot change right now.")
-  if (member.toLowerCase() === operator)
-    return Problem.fail(Limits.Http.invalid, 'invalid_request', "That wallet holds every swarm's team for Swarms and steers none of them.")
-  const teamed = await Team.ensure(env, governing.value, address as Address)
-  if (!teamed.ok) return teamed
-  const row = teamed.value
-
-  const added = await Runtime.enlist(env, row.team as string, {
-    ...(request.budget !== undefined ? { budget: request.budget } : {}),
-    member,
-    role: request.role,
-  })
-  if (!added.ok)
-    return Problem.fail(
-      added.status === Limits.Http.conflict ? Limits.Http.conflict : Limits.Http.upstream,
-      added.status === Limits.Http.conflict ? 'conflict' : 'upstream_failed',
-      `The gateway did not add ${member} to the swarm's team: ${added.detail}`,
-    )
-  Team.forget(row.id)
-  return told(
-    env,
-    row.id,
-    await Team.roster(env, row).then(Problem.ok, (error: unknown) =>
-      Problem.fail(Limits.Http.upstream, 'upstream_failed', String(error instanceof Error ? error.message : error)),
-    ),
-  )
-}
-
-export async function unseat(env: Cloudflare.Env, input: Input<'unseat'>, address?: Address): Promise<Problem.Result<Roster>> {
-  const parsed = parse(schema.unseat, input)
-  if (!parsed.ok) return parsed
-  const request = parsed.value
-  if (!address) return Problem.fail(Limits.Http.unauthorized, 'unauthorized', "Sign in with Tempo ID to leave or manage a swarm's team.")
-  const row = await Store.find(env, request.swarm)
-  if (!row) return missing()
-  if (!row.team)
-    return row.creator?.toLowerCase() === request.member
-      ? Problem.fail(Limits.Http.conflict, 'conflict', "The swarm's last admin stays: add another admin first.")
-      : Problem.fail(Limits.Http.missing, 'not_found', "No one else is on this swarm's team.")
-  const roster = await Team.roster(env, row).catch(() => undefined)
-  if (!roster) return Problem.fail(Limits.Http.upstream, 'upstream_failed', "The gateway did not list the swarm's team.")
-  const self = request.member === address.toLowerCase()
-  if (!self && !roster.admins.includes(address.toLowerCase() as Address))
-    return Problem.fail(Limits.Http.forbidden, 'access_denied', "Only this swarm's admins remove others from its team; anyone may leave it.")
-  if (roster.admins.length === 1 && roster.admins[0] === request.member)
-    return Problem.fail(Limits.Http.conflict, 'conflict', "The swarm's last admin stays: add another admin first.")
-  if (!roster.seats.some((seat) => seat.address === request.member))
-    return Problem.fail(Limits.Http.missing, 'not_found', `${request.member} is not on this swarm's team.`)
-
-  const removed = await Runtime.dismiss(env, row.team, request.member)
-  if (!removed.ok) return Problem.fail(Limits.Http.upstream, 'upstream_failed', `The gateway did not remove ${request.member}: ${removed.detail}`)
-  Team.forget(row.id)
-  return told(
-    env,
-    row.id,
-    await Team.roster(env, row).then(Problem.ok, (error: unknown) =>
-      Problem.fail(Limits.Http.upstream, 'upstream_failed', String(error instanceof Error ? error.message : error)),
-    ),
-  )
+async function isOwner(env: Cloudflare.Env, row: Store.Row, address: Address) {
+  const who = address.toLowerCase()
+  if (row.creator) return row.creator.toLowerCase() === who
+  const members = await Store.members(env, row.id)
+  const top = members
+    .filter((member) => Memo.units(member.backed) > 0n)
+    .reduce<Member | undefined>((best, member) => (!best || Memo.units(member.backed) > Memo.units(best.backed) ? member : best), undefined)
+  return top?.address.toLowerCase() === who
 }
 
 export async function chatter(env: Cloudflare.Env, input: Input<'swarm'>, request: Request): Promise<Problem.Result<Response>> {
@@ -2481,9 +2261,7 @@ export async function contribute(env: Cloudflare.Env, input: Input<'contribution
   }
   const asked = request.note || null
   const tagged = asked && credited.value.deposits.some((deposit) => deposit.tag.toLowerCase() === Credit.tag(row.id, asked).toLowerCase()) ? asked : null
-  const steers = tagged ? await Team.steerer(env, row, first.from) : Problem.ok(undefined)
-  if (!steers.ok) return steers
-  const text = tagged && (row.steering !== 'team' || steers.value) ? tagged : null
+  const text = tagged
   const noteId = text ? await Store.noteId(text) : null
   let written: Store.Gift | null
   let recovered = false
@@ -2539,7 +2317,7 @@ export async function contribute(env: Cloudflare.Env, input: Input<'contribution
       token: first.token,
     })
     if (text && noteId) await logged(Search.note(env, row.id, noteId, text))
-    if (!row.creator) retold(env, row.steering === 'team' && !existing ? { ...row, creator: (await Store.claim(env, row.id, first.from)) ?? null } : row)
+    if (!row.creator && !existing) await Store.claim(env, row.id, first.from)
   }
 
   const [gift, updated] = await Promise.all([written ?? Store.gift(env, request.hash), Store.find(env, row.id)])
@@ -2795,7 +2573,7 @@ export async function nodeEnd(env: Cloudflare.Env, input: Input<'nodeEnd'>, addr
   if (!address) return Problem.fail(Limits.Http.unauthorized, 'unauthorized', 'Sign in with Tempo ID to end a node.')
   const row = await treeRow(env, parsed.value.swarm, true)
   if (!row.ok) return row
-  const admin = await Team.admin(env, row.value, address).catch(() => false)
+  const admin = await isOwner(env, row.value, address).catch(() => false)
   return answered(await stub(env, row.value.id).treeEnd(row.value.id, { admin: !!admin, contributor: address, nid: parsed.value.node, why: parsed.value.why }))
 }
 
@@ -2805,8 +2583,8 @@ export async function triage(env: Cloudflare.Env, input: Input<'triage'>, addres
   if (!address) return Problem.fail(Limits.Http.unauthorized, 'unauthorized', 'Sign in with Tempo ID as an admin of the swarm.')
   const row = await treeRow(env, parsed.value.swarm, true)
   if (!row.ok) return row
-  if (!(await Team.admin(env, row.value, address).catch(() => false)))
-    return Problem.fail(Limits.Http.forbidden, 'access_denied', "Only the swarm's admins take triage actions by hand.")
+  if (!(await isOwner(env, row.value, address).catch(() => false)))
+    return Problem.fail(Limits.Http.forbidden, 'access_denied', "Only the swarm's starter takes triage actions by hand.")
   const action = Triage.action(parsed.value.action)
   if (!action)
     return Problem.fail(
@@ -2823,8 +2601,8 @@ export async function review(env: Cloudflare.Env, input: Input<'node'>, address?
   if (!address) return Problem.fail(Limits.Http.unauthorized, 'unauthorized', 'Sign in with Tempo ID as an admin of the swarm.')
   const row = await treeRow(env, parsed.value.swarm, true)
   if (!row.ok) return row
-  if (!(await Team.admin(env, row.value, address).catch(() => false)))
-    return Problem.fail(Limits.Http.forbidden, 'access_denied', "Only the swarm's admins sign off a seeded statement.")
+  if (!(await isOwner(env, row.value, address).catch(() => false)))
+    return Problem.fail(Limits.Http.forbidden, 'access_denied', "Only the swarm's starter signs off a seeded statement.")
   const done = answered(await stub(env, row.value.id).treeReview(row.value.id, parsed.value.node, address.toLowerCase()))
   return done.ok ? Problem.ok({ reviewed: done.value }) : done
 }
@@ -2869,9 +2647,8 @@ async function owned(
     )
   const operator = await Runtime.wallet(env)
   if (operator && address.toLowerCase() === operator.toLowerCase()) return Problem.ok(null)
-  const admin = await Team.admin(env, row, address).then(Problem.ok, Team.unlisted)
-  if (!admin.ok) return admin
-  return admin.value ? Problem.ok(null) : Problem.fail(Limits.Http.forbidden, 'access_denied', refused)
+  const admin = await isOwner(env, row, address)
+  return admin ? Problem.ok(null) : Problem.fail(Limits.Http.forbidden, 'access_denied', refused)
 }
 
 export async function nickname(env: Cloudflare.Env, input: Input<'nickname'>, address?: Address, operated = false): Promise<Problem.Result<Summary>> {
@@ -3148,15 +2925,6 @@ async function crewed(env: Cloudflare.Env, swarm: string, address?: Address): Pr
   if (row.archived_at) return Problem.fail(Limits.Http.gone, 'gone', 'This swarm is archived and read-only.')
   if (row.form === 'tree') return Problem.fail(Limits.Http.conflict, 'conflict', 'Tree swarms have no Board, so they take no connected agents.')
   if (!account.name) return unnamed()
-  if (row.steering !== 'team') return Problem.ok(row)
-  const seat = await Team.steerer(env, row, address)
-  if (!seat.ok) return seat
-  if (!seat.value)
-    return Problem.fail(
-      Limits.Http.forbidden,
-      'not_member',
-      "Only this swarm's team connects agents to it. Its admins add who may: ask one of them in the room.",
-    )
   return Problem.ok(row)
 }
 

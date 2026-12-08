@@ -189,7 +189,7 @@ async function gather(env: Cloudflare.Env, url: URL, calling: Calling): Promise<
     const found = read?.ok ? read.value.artifacts.find(Surface.is) : undefined
     return found ? within(Artifacts.read(env, id, found.slug, found.entry).catch(() => undefined), Limits.Page.quickMs) : undefined
   })
-  const [detail, room, updates, shelf, branched, progressed, snapshot, surface, team] = await Promise.all([
+  const [detail, room, updates, shelf, branched, progressed, snapshot, surface] = await Promise.all([
     detailing,
     rooming,
     within(Operations.updates(env, { limit: Limits.Page.firstUpdates, swarm: id }), Limits.Page.slowMs),
@@ -198,7 +198,6 @@ async function gather(env: Cloudflare.Env, url: URL, calling: Calling): Promise<
     within(Operations.progress(env, { swarm: id }), Limits.Page.slowMs),
     tail === '/code' ? within(Operations.code(env, { swarm: id }), Limits.Page.slowMs) : undefined,
     laid,
-    within(Operations.team(env, { swarm: id }), Limits.Page.slowMs),
   ])
   await listing
   if (!detail) return { data, head: Share.share(site, Share.listing('home', [])), status: Limits.Http.ok, whole: false }
@@ -214,7 +213,6 @@ async function gather(env: Cloudflare.Env, url: URL, calling: Calling): Promise<
   if (branched?.ok) data[`branches:${id}`] = branched.value
   if (progressed?.ok) data[`progress:${id}`] = progressed.value
   if (snapshot?.ok && snapshot.value.snapshot) data[`code:${id}`] = snapshot.value.snapshot
-  if (team?.ok) data[`team:${id}`] = team.value
   return {
     data,
     head: Share.share(site, Share.swarm(detail.value)),

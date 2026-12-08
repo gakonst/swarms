@@ -1087,7 +1087,6 @@ async function archived(seed: string): Promise<Outcome> {
       setup: null,
       spent: 0,
       status: random.pick(lifecycles),
-      steering: 'open',
       title: 'swarm ' + steps,
       updated_at: steps,
       waiting: random.chance(0.5) ? 'tempo' : null,

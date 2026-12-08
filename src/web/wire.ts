@@ -89,7 +89,7 @@ function heard(wire: Wire, event: Chatter | { type: 'open' | 'closed' }) {
   if (event.type === 'said') Local.said(wire.id, event.message)
   if (event.type === 'reacted') Local.touched<Said>(wire.id, event.id, (message) => ({ ...message, reactions: event.reactions }))
   if (event.type === 'replies') Local.touched<Said>(wire.id, event.id, (message) => ({ ...message, replies: event.replies }))
-  if (!wire.listeners.size && (event.type === 'pulse' || event.type === 'said' || event.type === 'artifacts' || event.type === 'roster')) return stir(wire, parts, 'welcome')
+  if (!wire.listeners.size && (event.type === 'pulse' || event.type === 'said' || event.type === 'artifacts')) return stir(wire, parts, 'welcome')
   dispatch(wire, event)
   if (event.type === 'changed') stir(wire, event.parts, 'changed')
 }
@@ -249,8 +249,8 @@ export function useSwarms() {
 }
 
 export function summed(detail: Detail): Summary {
-  const { answer, archivedAt, form, balance, contributors, cover, createdAt, goal, id, machines, nickname, pool, problem, remaining, setup, spent, status, steering, title, updatedAt, why } = detail
-  return { answer, archivedAt, form, balance, contributors, cover, createdAt, goal, id, machines, nickname, pool, problem, remaining, setup, spent, status, steering, title, updatedAt, why, ...(detail.ai !== undefined ? { ai: detail.ai } : {}), ...(detail.picture !== undefined ? { picture: detail.picture } : {}), ...(detail.waiting !== undefined ? { waiting: detail.waiting } : {}) }
+  const { answer, archivedAt, creator, form, balance, contributors, cover, createdAt, goal, id, machines, nickname, pool, problem, remaining, setup, spent, status, title, updatedAt, why } = detail
+  return { answer, archivedAt, ...(creator !== undefined ? { creator } : {}), form, balance, contributors, cover, createdAt, goal, id, machines, nickname, pool, problem, remaining, setup, spent, status, title, updatedAt, why, ...(detail.ai !== undefined ? { ai: detail.ai } : {}), ...(detail.picture !== undefined ? { picture: detail.picture } : {}), ...(detail.waiting !== undefined ? { waiting: detail.waiting } : {}) }
 }
 
 const listed = ['archivedAt', 'balance', 'contributors', 'nickname', 'remaining', 'spent', 'status', 'title', 'updatedAt'] as const

@@ -43,11 +43,9 @@ import type {
   Replied,
   Replies,
   Room,
-  Roster,
   Said,
   Shouted,
   Status,
-  Steering,
   Suggested,
   Suggestion,
   Summary,
@@ -214,7 +212,6 @@ function build(input: {
   spent: string
   status: Status
   steered?: readonly string[]
-  steering?: Steering
   title: string
   updates: readonly (readonly [number, string, string])[]
 }): Live {
@@ -283,7 +280,6 @@ function build(input: {
     spent: input.spent,
     status: input.status,
     steered: new Set(input.steered ?? []),
-    steering: input.steering ?? (scene.has('helm') ? 'team' : 'open'),
     steers: [],
     title: input.title,
     updatedAt: feed.at(-1)?.at ?? at(input.age),
@@ -486,7 +482,6 @@ const fixtures: Live[] = [
     status: 'running',
     owner: people[2],
     steered: ['Measure cost per GiB, not just throughput'],
-    steering: 'team',
     title: 'Parse a terabyte of JSON for under a dollar',
   }),
   build({
@@ -1057,7 +1052,7 @@ function summary(swarm: Live): Summary {
     setup: swarm.setup,
     spent: swarm.spent,
     status: swarm.archivedAt ? 'archived' : driven(swarm) ? 'paused' : swarm.status,
-    steering: swarm.steering,
+    creator: swarm.owner,
     title: swarm.title,
     updatedAt: swarm.updatedAt,
     waiting: !swarm.archivedAt && why(swarm) === 'provider' ? 'e2b' : null,
@@ -1256,12 +1251,7 @@ export function live(key: string, after: number, listener: (event: LiveEvent | {
   }
 }
 
-export function create(
-  input: { goal: string; nickname?: string; problem?: string; steering?: Steering; title: string } & Partial<Setup.Choice>,
-  who: `0x${string}` | undefined,
-) {
-  const steering = input.steering ?? (who ? 'team' : 'open')
-  if (steering === 'team' && !who) return Promise.reject(fail(Limits.Http.unauthorized, 'unauthorized', 'Sign in with Tempo ID to steer the swarm you start.'))
+export function create(input: { goal: string; nickname?: string; problem?: string; title: string } & Partial<Setup.Choice>, who: `0x${string}` | undefined) {
   const key = id(`${input.title}:${Date.now()}`)
   const swarm = build({
     age: 0,
@@ -1273,7 +1263,6 @@ export function create(
     lines: [['status', 'Created. The first contribution starts its agent.']],
     spent: '0',
     status: 'funding',
-    steering,
     title: input.title,
     updates: [],
   })
@@ -1306,7 +1295,7 @@ export async function contribute(key: string, input: { hash: string; note?: stri
   }
   const paid = sent.get(hash)
   const token = paid?.token ?? 'usdce'
-  const steers = swarm.steering !== 'team' || rostered(swarm).seats.some((found) => found.address === visitor.toLowerCase())
+  const steers = true
   const contribution: Contribution = {
     amount: decimal(paid?.amount ?? Limits.FixtureMoney.giftUnits),
     at: Date.now(),
@@ -2277,10 +2266,8 @@ export async function say(
   if (!who) throw fail(Limits.Http.unauthorized, 'unauthorized', 'Sign in with Tempo ID to post in a room.')
   if (!names.has(who.toLowerCase())) throw fail(Limits.Http.forbidden, 'username_required', 'Pick a username first.')
   const self = me(swarm, who) as Me
-  const seated = swarm.steering === 'team' ? rostered(swarm).seats.find((found) => found.address === who.toLowerCase()) : undefined
   const owns = swarm.owner.toLowerCase() === who.toLowerCase()
-  if (!self?.member && !seated && !owns)
-    throw fail(Limits.Http.forbidden, 'not_member', 'Ride this swarm first: money or a lent machine lets you post in its room.')
+  if (!self?.member && !owns) throw fail(Limits.Http.forbidden, 'not_member', 'Ride this swarm first: money or a lent machine lets you post in its room.')
   const text = input.text.trim()
   if (input.topic !== undefined) {
     const root = swarm.chat.find((item) => item.node === Drive.node && item.parent === undefined)
@@ -2332,14 +2319,12 @@ export async function say(
     })
     return delay(Limits.Fixture.postMs, { me: self, message: reply })
   }
-  if (swarm.steering === 'team' && Mention.steers(text) && !seated)
-    throw fail(Limits.Http.forbidden, 'not_member', "Only this swarm's team steers it. Its admins add who may: ask one of them in the room.")
   let steer: Said['steer'] = null
   if (Mention.steers(text)) {
     const note = Mention.idea(text)
     if (note.length < Limits.Operations.steerLeastChars) throw fail(Limits.Http.invalid, 'invalid_request', 'Say what the swarm should do after @swarm.')
     if (!input.steer) throw fail(Limits.Http.invalid, 'invalid_request', '@swarm steers the swarm with money: say how much of your backing goes behind it.')
-    if (seated ? units(input.steer) > units(seated.left) : units(input.steer) > units(self.available))
+    if (units(input.steer) > units(self.available))
       throw fail(
         Limits.Http.conflict,
         'insufficient_balance',
@@ -2373,10 +2358,7 @@ export async function btw(
   if (!who) throw fail(Limits.Http.unauthorized, 'unauthorized', 'Sign in with Tempo ID to ask the swarm side questions.')
   if (!names.has(who.toLowerCase())) throw fail(Limits.Http.forbidden, 'username_required', 'Pick a username first.')
   const asker = me(swarm, who)
-  if (
-    !(asker?.member && units(asker.backed) >= Limits.Operations.transferLeastUnits) &&
-    !(swarm.steering === 'team' && rostered(swarm).seats.some((found) => found.address === who.toLowerCase()))
-  )
+  if (!(asker?.member && units(asker.backed) >= Limits.Operations.transferLeastUnits) && true)
     throw fail(Limits.Http.forbidden, 'not_member', "Side questions are paid from the swarm's money, so they take at least $0.01 of your own sent to it.")
   const branch = input.branch === undefined ? undefined : grown(swarm).find((found) => found.id === input.branch)
   const answer = `${branch ? `${branch.role}, from what it has done on its branch` : `From what it has done so far on "${swarm.title}"`}: ${input.thread.length ? 'building on your earlier questions, ' : ''}it would answer "${input.question.trim()}" from its last update without stopping its work.`
@@ -2527,28 +2509,14 @@ export function lobby(listener: (event: Lobby | { type: 'open' | 'closed' }) => 
   }
 }
 
-const rosters = new Map<string, Roster>()
-
-const team0 = '0x00000000000000000000000000000000000000aa'
-
-function rostered(swarm: Live): Roster {
-  const found = rosters.get(swarm.id)
-  if (found) return { ...found, steering: swarm.steering }
-  const owner = swarm.owner.toLowerCase() as `0x${string}`
-  const seats =
-    swarm.steering === 'team' ? [{ address: owner, handle: called(owner), left: swarm.balance, limit: null, role: 'admin' as const, spent: '0.000000' }] : []
-  return { admins: [owner], memberBudget: null, seats, steering: swarm.steering, team: null }
-}
-
 export async function edit(
   key: string,
   who: `0x${string}` | undefined,
   edits: { nickname?: string | null; picture?: Summary['picture']; title?: string },
 ): Promise<Summary> {
   const swarm = seed(await find(key))
-  if (!who) throw fail(Limits.Http.unauthorized, 'unauthorized', "Sign in with Tempo ID as one of the swarm's admins.")
-  if (!rostered(swarm).admins.includes(who.toLowerCase() as `0x${string}`))
-    throw fail(Limits.Http.forbidden, 'access_denied', "Only the swarm's admins and the operator name it.")
+  if (!who) throw fail(Limits.Http.unauthorized, 'unauthorized', "Sign in with Tempo ID as the swarm's starter.")
+  if (swarm.owner.toLowerCase() !== who.toLowerCase()) throw fail(Limits.Http.forbidden, 'access_denied', "Only the swarm's starter and the operator name it.")
   if (edits.nickname && fixtures.some((other) => other.id !== swarm.id && other.nickname === edits.nickname))
     throw fail(Limits.Http.conflict, 'conflict', 'Another swarm is called ' + edits.nickname + '.')
   if (edits.title !== undefined) swarm.title = edits.title.trim()
@@ -2559,76 +2527,6 @@ export async function edit(
 
 export async function paint(key: string, who: `0x${string}` | undefined, image: Blob): Promise<Summary> {
   return edit(key, who, { picture: { url: URL.createObjectURL(image) } })
-}
-
-export async function team(key: string): Promise<Roster> {
-  const swarm = seed(await find(key))
-  return delay(Limits.Fixture.readMs, rostered(swarm))
-}
-
-function governed(swarm: Live, who: `0x${string}` | undefined) {
-  if (!who) throw fail(Limits.Http.unauthorized, 'unauthorized', 'Sign in with Tempo ID to manage who steers a swarm.')
-  if (!rostered(swarm).admins.includes(who.toLowerCase() as `0x${string}`))
-    throw fail(Limits.Http.forbidden, 'access_denied', "Only this swarm's admins choose who steers it.")
-}
-
-function regrouped(swarm: Live, next: Roster) {
-  rosters.set(swarm.id, next)
-  tell(swarm.id, { roster: next, type: 'roster' })
-  return delay(Limits.Fixture.postMs, next)
-}
-
-export async function govern(key: string, input: { memberBudget?: number | null; steering?: Steering }, who: `0x${string}` | undefined): Promise<Roster> {
-  const swarm = seed(await find(key))
-  governed(swarm, who)
-  if (input.steering) swarm.steering = input.steering
-  pulsed(key, swarm)
-  const current = rostered(swarm)
-  if (input.memberBudget === undefined) {
-    tell(key, { roster: current, type: 'roster' })
-    return delay(Limits.Fixture.postMs, current)
-  }
-  return regrouped(swarm, {
-    ...current,
-    memberBudget: input.memberBudget === null ? null : decimal(units(String(input.memberBudget))),
-    team: current.team ?? team0,
-  })
-}
-
-export async function seat(
-  key: string,
-  input: { budget?: number | null; member: string; role: 'admin' | 'member' },
-  who: `0x${string}` | undefined,
-): Promise<Roster> {
-  const swarm = seed(await find(key))
-  governed(swarm, who)
-  const asked = input.member.trim().replace(/^@/, '').toLowerCase()
-  const address = (/^0x[0-9a-f]{40}$/.test(asked) ? asked : [...names].find(([, name]) => name === asked)?.[0]) as `0x${string}` | undefined
-  if (!address) throw fail(Limits.Http.missing, 'not_found', `No one is called @${asked}.`)
-  const current = rostered(swarm)
-  const limit = input.budget === undefined || input.budget === null ? current.memberBudget : decimal(units(String(input.budget)))
-  const seats = [
-    ...current.seats.filter((found) => found.address !== address),
-    { address, handle: called(address), left: limit ?? swarm.balance, limit, role: input.role, spent: '0.000000' },
-  ]
-  return regrouped(swarm, {
-    ...current,
-    admins: seats.filter((found) => found.role === 'admin').map((found) => found.address),
-    seats,
-    team: current.team ?? team0,
-  })
-}
-
-export async function unseat(key: string, member: string, who: `0x${string}` | undefined): Promise<Roster> {
-  const swarm = seed(await find(key))
-  const current = rosters.get(key)
-  if (!who) throw fail(Limits.Http.unauthorized, 'unauthorized', "Sign in with Tempo ID to leave or manage a swarm's team.")
-  if (!current)
-    throw member.toLowerCase() === swarm.owner.toLowerCase()
-      ? fail(Limits.Http.conflict, 'conflict', "The swarm's last admin stays: add another admin first.")
-      : fail(Limits.Http.missing, 'not_found', "No one else is on this swarm's team.")
-  const seats = current.seats.filter((found) => found.address !== member.toLowerCase())
-  return regrouped(swarm, { ...current, admins: seats.filter((found) => found.role === 'admin').map((found) => found.address), seats })
 }
 
 type Sprout = readonly [number, number | null, string, string, Branch['state'], string | null, string | null]
@@ -2712,26 +2610,22 @@ function grown(swarm: Live): Branch[] {
 
 export async function branches(key: string): Promise<Branches> {
   const swarm = seed(await find(key))
-  return delay(Limits.Fixture.readMs, { branches: grown(swarm), steering: swarm.steering })
+  return delay(Limits.Fixture.readMs, { branches: grown(swarm) })
 }
 
-function directing(swarm: Live, who: `0x${string}` | undefined) {
+function directing(who: `0x${string}` | undefined) {
   if (!who) throw fail(Limits.Http.unauthorized, 'unauthorized', "Sign in with Tempo ID to direct a swarm's money.")
   if (!names.has(who.toLowerCase())) throw fail(Limits.Http.forbidden, 'username_required', 'Pick a username first.')
-  const seated = swarm.steering === 'team' ? rostered(swarm).seats.find((found) => found.address === who.toLowerCase()) : undefined
-  if (swarm.steering === 'team' && !seated)
-    throw fail(Limits.Http.forbidden, 'not_member', "Only this swarm's team directs its money. Its admins add who may: ask one of them in the room.")
-  return seated
 }
 
 export async function stop(key: string, branch: number, who: `0x${string}` | undefined): Promise<Branch> {
   const swarm = seed(await find(key))
-  directing(swarm, who)
+  directing(who)
   const target = grown(swarm).find((found) => found.id === branch && found.parent === null)
   if (!target) throw fail(Limits.Http.missing, 'not_found', `This swarm has no branch ${branch}.`)
   const funded = target.funders.reduce((sum, funder) => sum + units(funder.amount), 0n)
   const mine = units(target.funders.find((funder) => funder.address === who?.toLowerCase())?.amount ?? '0')
-  if (!(funded > 0n && mine * 2n > funded) && !rostered(swarm).admins.includes(who?.toLowerCase() as `0x${string}`))
+  if (!(funded > 0n && mine * 2n > funded) && swarm.owner.toLowerCase() !== who?.toLowerCase())
     throw fail(Limits.Http.forbidden, 'access_denied', `Only whoever holds more than half of the money behind ${target.role}, or the swarm's admins, stop it.`)
   halted.add(`${swarm.id}:${branch}`)
   const left = target.budget === null ? funded : target.left === null ? 0n : units(target.left)
@@ -2753,12 +2647,12 @@ export async function fund(
   who: `0x${string}` | undefined,
 ): Promise<Branch> {
   const swarm = seed(await find(key))
-  const seated = directing(swarm, who)
+  directing(who)
   const target = grown(swarm).find((found) => found.id === branch && found.parent === null)
   if (!target) throw fail(Limits.Http.missing, 'not_found', `This swarm has no branch ${branch}.`)
   const self = me(swarm, who)
   const amount = units(input.amount)
-  if (!seated && (!self?.member || amount > units(self.available)))
+  if (!self?.member || amount > units(self.available))
     throw fail(
       Limits.Http.conflict,
       'insufficient_balance',
@@ -2794,7 +2688,7 @@ export async function fund(
 
 export async function move(key: string, branch: number, input: { amount: string; to: number }, who: `0x${string}` | undefined): Promise<Branch[]> {
   const swarm = seed(await find(key))
-  directing(swarm, who)
+  directing(who)
   const list = grown(swarm)
   const source = list.find((found) => found.id === branch && found.parent === null)
   const target = list.find((found) => found.id === input.to && found.parent === null)

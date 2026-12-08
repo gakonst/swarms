@@ -42,7 +42,6 @@ src/web/Picture.tsx
 src/web/Reactions.tsx
 src/web/Repo.tsx
 src/web/Results.tsx
-src/web/Steering.tsx
 src/web/Traces.tsx
 src/web/Tree.tsx
 src/web/TreePage.tsx
@@ -92,10 +91,8 @@ src/worker/machines/Ride.ts
 src/worker/machines/Tree.ts
 src/worker/site.ts
 test/board.ts
-test/dispatch.ts
 test/e2e/chrome.ts
 test/e2e/cli.test.ts
-test/e2e/endpoints.ts
 test/e2e/fund.test.ts
 test/e2e/instant.test.ts
 test/e2e/mcp.test.ts

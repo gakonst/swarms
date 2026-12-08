@@ -41,15 +41,11 @@ export type Row = {
   sponsor_left: number
   sponsor_spent: number
   status: Summary['status']
-  steering: Steering
-  team: `0x${string}` | null
   title: string
   updated_at: number
   waiting?: Summary['waiting']
   why: Summary['why']
 }
-
-export type Steering = Summary['steering']
 
 export type Gift = {
   amount: string
@@ -64,7 +60,7 @@ export type Gift = {
 }
 
 export type Fields = Partial<
-  Pick<Row, 'answer' | 'machines' | 'pool_left' | 'pool_spent' | 'repo' | 'rounds' | 'setup' | 'sponsor_left' | 'sponsor_spent' | 'status' | 'steering' | 'waiting' | 'why'>
+  Pick<Row, 'answer' | 'machines' | 'pool_left' | 'pool_spent' | 'repo' | 'rounds' | 'setup' | 'sponsor_left' | 'sponsor_spent' | 'status' | 'waiting' | 'why'>
 >
 
 export const reserve = Limits.Store.reserve
@@ -146,7 +142,7 @@ export function summary(row: Row): Summary {
     setup: setup(row),
     spent: Memo.decimal(BigInt(row.spent)),
     status: archived ? 'archived' : row.status,
-    steering: row.steering ?? 'open',
+    creator: row.creator ?? null,
     title: row.title,
     updatedAt: row.updated_at,
     waiting: archived ? null : (((row.status === 'paused' || row.status === 'funding') && (row.why === 'money' || row.why === 'provider')) || (row.status === 'running' && row.why === 'stuck') ? (row.waiting ?? null) : null),
@@ -245,12 +241,6 @@ async function fresh<T>(env: Cloudflare.Env, read: (db: D1Database) => Promise<T
   return value === null && Replica.replicated(env) ? read(Replica.primary(env).DB) : value
 }
 
-export async function steering(env: Cloudflare.Env, id: string) {
-  const row = await fresh(env, (db) => db.prepare('select steering from swarms where id = ?').bind(id).first<{ steering: Steering }>())
-  if (row) known.set(id, true)
-  return row?.steering ?? null
-}
-
 const repos = new Held<string>(limits.repos)
 
 export async function repo(env: Cloudflare.Env, id: string) {
@@ -264,13 +254,13 @@ export async function repo(env: Cloudflare.Env, id: string) {
 
 export async function insert(
   env: Cloudflare.Env,
-  input: Pick<Row, 'creator' | 'goal' | 'id' | 'problem' | 'steering' | 'title'> & Partial<Pick<Row, 'setup' | 'form'>> & { nickname?: string | undefined },
+  input: Pick<Row, 'creator' | 'goal' | 'id' | 'problem' | 'title'> & Partial<Pick<Row, 'setup' | 'form'>> & { nickname?: string | undefined },
 ) {
   const now = Date.now()
   absent.delete(input.id)
   const swarm = env.DB.prepare(
-    'insert into swarms (id, title, goal, problem, creator, steering, created_at, updated_at, setup, form) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) returning *, 0 as balance, pool_spent + sponsor_spent + spent_before as spent, 0 - (pool_spent + sponsor_spent + spent_before) as remaining, 0 as contributors, ? as nickname',
-  ).bind(input.id, input.title, input.goal, input.problem, input.creator, input.steering, now, now, input.setup ?? null, input.form ?? 'agent', input.nickname ?? null)
+    "insert into swarms (id, title, goal, problem, creator, steering, created_at, updated_at, setup, form) values (?, ?, ?, ?, ?, 'open', ?, ?, ?, ?) returning *, 0 as balance, pool_spent + sponsor_spent + spent_before as spent, 0 - (pool_spent + sponsor_spent + spent_before) as remaining, 0 as contributors, ? as nickname",
+  ).bind(input.id, input.title, input.goal, input.problem, input.creator, now, now, input.setup ?? null, input.form ?? 'agent', input.nickname ?? null)
   const named = input.nickname
   const row = await (named ? env.DB.batch<Row>([freeing(env, named), swarm, claiming(env, named, input.id, now)]).then((results) => results[1]?.results[0] ?? null, taken) : swarm.first<Row>()).finally(() => wrote(input.id))
   if (row) known.set(row.id, true)
@@ -383,15 +373,6 @@ export async function claim(env: Cloudflare.Env, id: string, creator: `0x${strin
     .first<{ creator: `0x${string}` | null }>()
     .finally(() => wrote(id))
   return held?.creator
-}
-
-export async function teamed(env: Cloudflare.Env, id: string, team: `0x${string}`) {
-  const held = await env.DB.prepare(
-    'update swarms set team = coalesce(team, ?1), updated_at = case when team is null then ?2 else updated_at end where id = ?3 returning team',
-  )
-    .bind(team, Date.now(), id)
-    .first<{ team: `0x${string}` }>().finally(() => wrote(id))
-  return held?.team ?? null
 }
 
 export async function pictured(env: Cloudflare.Env, id: string, cover: string | null) {

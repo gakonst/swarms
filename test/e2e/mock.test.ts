@@ -315,7 +315,6 @@ test('the rest of the surface Swarms reads answers: models, key, backings, store
   assert.ok((await Gateway.terminate(world, 'x1', 'sbx_1')).ok)
   assert.ok((await Gateway.hands(world, 'x1')).ok)
   assert.ok((await Gateway.hand(world, 'x1', 'h1')).ok)
-  assert.ok((await Gateway.team(world, 't')).ok)
   const denied = await Gateway.me({ ...world, SWARMS_WALLET_SEED: 'wrong' } as Cloudflare.Env)
   assert.deepEqual([denied.ok, !denied.ok && denied.status], [false, 401])
 })

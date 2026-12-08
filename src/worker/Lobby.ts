@@ -32,7 +32,6 @@ function gist(summary: Summary) {
     summary.title,
     summary.goal,
     summary.problem,
-    summary.steering,
     summary.answer?.at ?? null,
     summary.answer?.done ?? null,
     summary.cover?.url ?? null,

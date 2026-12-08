@@ -8,7 +8,7 @@ import * as Shelf from './Shelf.ts'
 import { redact } from '../shared/Trail.ts'
 import * as Wallet from './Wallet.ts'
 
-export type { Backing, Credited, Deposit, Result, Standing, Teammate } from './Wallet.ts'
+export type { Backing, Credited, Deposit, Result, Standing } from './Wallet.ts'
 export type { Commit } from './Shelf.ts'
 export type { Logged } from './E2b.ts'
 
@@ -256,96 +256,6 @@ export function backings(env: Cloudflare.Env, swarm: string) {
       hook.fetch(new Request('https://runtime.internal/api/keys/backings', { headers: { 'gateway-app': app(swarm) } })),
     )
   return Wallet.backings(env, swarm)
-}
-
-export function team(env: Cloudflare.Env, name: string) {
-  const hook = mocked(env)
-  if (hook)
-    return safe<{ address: `0x${string}` }>(() =>
-      hook.fetch(
-        new Request('https://runtime.internal/v1/teams/create', {
-          body: JSON.stringify({ name }),
-          headers: { 'content-type': 'application/json' },
-          method: 'POST',
-        }),
-      ),
-    )
-  return Wallet.team(env, name)
-}
-
-export function disband(env: Cloudflare.Env, teamId: string) {
-  const hook = mocked(env)
-  if (hook)
-    return safe<unknown>(() =>
-      hook.fetch(
-        new Request('https://runtime.internal/v1/teams/delete', {
-          body: JSON.stringify({ team: teamId }),
-          headers: { 'content-type': 'application/json' },
-          method: 'POST',
-        }),
-      ),
-    )
-  return Wallet.disband(env, teamId)
-}
-
-export function teammates(env: Cloudflare.Env, teamId: string) {
-  const hook = mocked(env)
-  if (hook)
-    return safe<{ memberBudget: number | string | null; members: Wallet.Teammate[] }>(() =>
-      hook.fetch(
-        new Request('https://runtime.internal/v1/teams/members', {
-          body: JSON.stringify({ team: teamId }),
-          headers: { 'content-type': 'application/json' },
-          method: 'POST',
-        }),
-      ),
-    )
-  return Wallet.teammates(env, teamId)
-}
-
-export function enlist(env: Cloudflare.Env, teamId: string, input: { budget?: number | null; member: string; role: 'admin' | 'member' }) {
-  const hook = mocked(env)
-  if (hook)
-    return safe<unknown>(() =>
-      hook.fetch(
-        new Request('https://runtime.internal/v1/teams/add', {
-          body: JSON.stringify({ ...input, team: teamId }),
-          headers: { 'content-type': 'application/json' },
-          method: 'POST',
-        }),
-      ),
-    )
-  return Wallet.enlist(env, teamId, input)
-}
-
-export function dismiss(env: Cloudflare.Env, teamId: string, member: string) {
-  const hook = mocked(env)
-  if (hook)
-    return safe<unknown>(() =>
-      hook.fetch(
-        new Request('https://runtime.internal/v1/teams/remove', {
-          body: JSON.stringify({ member, team: teamId }),
-          headers: { 'content-type': 'application/json' },
-          method: 'POST',
-        }),
-      ),
-    )
-  return Wallet.dismiss(env, teamId, member)
-}
-
-export function allowance(env: Cloudflare.Env, teamId: string, memberBudget: number | null) {
-  const hook = mocked(env)
-  if (hook)
-    return safe<unknown>(() =>
-      hook.fetch(
-        new Request('https://runtime.internal/v1/teams/update', {
-          body: JSON.stringify({ memberBudget, team: teamId }),
-          headers: { 'content-type': 'application/json' },
-          method: 'POST',
-        }),
-      ),
-    )
-  return Wallet.allowance(env, teamId, memberBudget)
 }
 
 export async function agent(

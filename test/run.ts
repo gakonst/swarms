@@ -134,7 +134,7 @@ export function world(route: Route) {
       now += ms
     },
     async seed(amount = '1000000') {
-      await Store.insert(env, { creator: null, goal: 'g', id, problem: null, setup: null, steering: 'open', title: 'Test swarm' })
+      await Store.insert(env, { creator: null, goal: 'g', id, problem: null, setup: null, title: 'Test swarm' })
       if (amount !== '0') await this.give(amount)
       swarm.kv.put('id', id)
     },

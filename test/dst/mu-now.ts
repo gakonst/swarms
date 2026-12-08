@@ -44,7 +44,6 @@ function makeDetail(parts: Partial<Detail>): Detail {
     setup: null,
     spent: '2.474271',
     status: 'paused',
-    steering: 'open',
     title: 'Port libyaml to safe Rust',
     updatedAt: 1_700_000_000_000,
     updates: [],

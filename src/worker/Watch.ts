@@ -87,7 +87,7 @@ function money(signal: Signal) {
 }
 
 function anything(signal: Signal) {
-  return signal.type === 'pulse' || signal.type === 'artifacts' || signal.type === 'roster' || changed(signal) || stored(signal)
+  return signal.type === 'pulse' || signal.type === 'artifacts' || changed(signal) || stored(signal)
 }
 
 function numbers(values: unknown[]) {
@@ -181,8 +181,6 @@ function documents(head: string): ((signal: Signal) => boolean) | undefined {
       return money
     case 'artifacts':
       return (signal) => signal.type === 'artifacts' || changed(signal, 'artifacts', 'detail')
-    case 'team':
-      return (signal) => signal.type === 'roster' || changed(signal, 'members')
     case 'branches':
       return (signal) => signal.type === 'pulse' || changed(signal, 'branches')
     case 'hands':

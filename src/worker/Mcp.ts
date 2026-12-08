@@ -523,7 +523,7 @@ function create(env: Cloudflare.Env, read: Cloudflare.Env, origin: string, calle
     {
       annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: false, readOnlyHint: false },
       description: `Start a swarm with a title, a goal and a model template (frontier-anthropic by default, Fable 5.2 throughout; GET /v1/config lists every model's price). It costs nothing and waits in status funding until someone sends it money (swarm_contribute, or Fund on its page), and only funded swarms appear in swarms_list. template antigravity (or harness antigravity with a gemini- model) runs Gemini on the signed-in user's own Antigravity plan and never on credit: connect it first with swarm_byok connect antigravity, else the swarm pauses until it is connected. Returns the swarm; its page is ${origin}/<nickname> when given one, else ${origin}/s/<id>.`,
-      inputSchema: Operations.schema.create.omit({ steering: true }).shape,
+      inputSchema: Operations.schema.create.shape,
     },
     async (input) => reply(await Operations.create(env, input, Operations.planOnly(input) ? address : undefined)),
   )

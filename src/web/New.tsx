@@ -49,7 +49,7 @@ function runner(read: OwnAi | undefined) {
   return order.find((plan) => signing(read?.plans[plan], Date.now()).at === 'signed-in') ?? null
 }
 
-type Input = { crew: Crew; goal: string; nickname?: string; problem?: string; steering: 'team'; template?: Chosen; title: string }
+type Input = { crew: Crew; goal: string; nickname?: string; problem?: string; template?: Chosen; title: string }
 
 async function made(input: Input): Promise<Target> {
   const swarm = await named(input)
@@ -121,7 +121,6 @@ export function StartSheet(props: { ask?: string | undefined; config: Config | u
     return {
       crew: Start.crew(form),
       goal,
-      steering: 'team',
       title,
       ...(problem ? { problem } : {}),
       ...(props.name ? { nickname: props.name } : {}),

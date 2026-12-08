@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import type { Listing, Roster, Summary } from '../shared/Api.ts'
+import type { Listing, Summary } from '../shared/Api.ts'
 import * as Nickname from '../shared/Nickname.ts'
 import * as Pictures from '../shared/Picture.ts'
 import { Alert, explain } from './Alert.tsx'
@@ -8,7 +8,6 @@ import { message, useWallet } from './hooks.ts'
 import * as Api from './api.ts'
 import * as Local from './local.ts'
 import { Badge } from './Picture.tsx'
-import { useRoster } from './Steering.tsx'
 import * as Limits from '../shared/Limits.ts'
 
 const emojis = ['🧪', '🧠', '🔬', '🧮', '📐', '🧬', '🔐', '⚡', '🛰️', '🚀', '🤖', '📈', '🌍', '🦀', '🎯', '🔥'] as const
@@ -53,15 +52,14 @@ async function shrink(file: File): Promise<Blob> {
   throw new Error('The picture is too large even at 128 by 128.')
 }
 
-export function useAdmin(id: string, steering: Summary['steering']) {
+export function useAdmin(swarm: Pick<Summary, 'creator'>) {
   const me = useWallet().session?.address?.toLowerCase()
-  const roster: Roster | undefined = useRoster(id, steering)
-  return !!me && !!roster?.admins.some((admin) => admin.toLowerCase() === me)
+  return !!me && !!swarm.creator && swarm.creator.toLowerCase() === me
 }
 
 export function Edit(props: { swarm: Summary }) {
   const swarm = props.swarm
-  const admin = useAdmin(swarm.id, swarm.steering)
+  const admin = useAdmin(swarm)
   const [editing, setEditing] = useState<Editing>({ at: 'closed' })
   if (!admin || swarm.archivedAt) return null
   const open = () => setEditing({ at: 'open', draft: { look: { at: 'kept' }, nickname: swarm.nickname ?? '', title: swarm.title } })

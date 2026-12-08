@@ -13,7 +13,6 @@ import type {
   Note,
   Part,
   PoolView,
-  Roster,
   Said,
   Snapshot,
   Steer,
@@ -630,9 +629,7 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     return Phase.stuck(failure, Turns.sponsorless(failure?.message))
   }
 
-  rostered(roster: Roster) {
-    Chat.broadcast(this, { roster, type: 'roster' })
-  }
+  rostered() {}
 
   async revive() {
     const run = this.run()

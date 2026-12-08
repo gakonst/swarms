@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { Config, Detail, Me, Member, Room as RoomState, Said, Summary } from '../shared/Api.ts'
-import * as Nickname from '../shared/Nickname.ts'
+import type { Config, Detail, Me, Member, Room as RoomState, Said } from '../shared/Api.ts'
 import * as Site from '../shared/Site.ts'
 import * as Status from '../shared/Status.ts'
 import * as Api from './api.ts'
@@ -17,12 +16,10 @@ import { usePoll, useWallet } from './hooks.ts'
 import { Lost } from './Lost.tsx'
 import { Machines } from './Machines.tsx'
 import { Overlay } from './Overlay.tsx'
-import * as Names from './names.ts'
 import * as Now from './now.ts'
 import { Results } from './Results.tsx'
 import { Room } from './Room.tsx'
 import * as Pay from './pay.ts'
-import { Reins, steerer, useRoster } from './Steering.tsx'
 import { at, Explainer, Head, type Tab } from './Strip.tsx'
 import { back, Link, navigate, useBase, useQuery, useThread } from './router.tsx'
 import { AgentThread, ChatThread, ItemThread, PeerThread } from './Thread.tsx'
@@ -109,8 +106,7 @@ export function Swarm(props: {
     props.itemId !== undefined
       ? (detail.data?.board?.items.find((each) => each.id === props.itemId) ?? (pickedItem?.id === props.itemId ? pickedItem : undefined))
       : undefined
-  const roster = useRoster(id, detail.data?.steering ?? 'open')
-  const steers = steerer(roster?.steering ?? detail.data?.steering ?? 'open', roster, wallet.session?.address ?? wallet.address)
+  const steers = true
   const backable = !!detail.data && !detail.data.archivedAt
   const watch = usePrime(props.config, backable ? { id } : undefined, { ...prefill, note: steers ? note : '' })
 
@@ -198,12 +194,6 @@ export function Swarm(props: {
   const skipChip = now.cta?.action === 'ai' ? 'answer' : now.cta?.action === 'back' ? 'back' : now.cta?.action === 'lend' ? 'lend' : undefined
   const artifacts = shelf.data?.artifacts ?? []
   const viewing = opened ? artifacts.find((artifact) => artifact.slug === opened) : undefined
-  const named = (renamed: Summary) => {
-    setDetail((data) => data && { ...data, nickname: renamed.nickname })
-    if (swarm.nickname) Names.keep(swarm.nickname, { name: swarm.nickname, nickname: renamed.nickname, swarm: id })
-    if (renamed.nickname) Names.keep(renamed.nickname, { name: renamed.nickname, nickname: renamed.nickname, swarm: id })
-    navigate(`${Nickname.path(renamed)}${view === 'chat' ? '' : `/${view}`}${location.search}`, { keep: true, replace: true })
-  }
   const show = (next: Tab) => {
     if (next !== view || replying !== undefined) navigate(at(base, next), { keep: true, replace: true })
   }
@@ -316,7 +306,6 @@ export function Swarm(props: {
           {view === 'about' && (
             <>
               <Explainer swarm={swarm} />
-              {!archived && <Reins onNamed={named} swarm={swarm} />}
               {!archived && <Machines config={props.config} swarm={swarm} />}
             </>
           )}

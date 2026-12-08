@@ -172,7 +172,7 @@ async function plant(D: typeof DispatchModule, route: Parameters<typeof D.plante
   const Nodes = await import('../../src/worker/Nodes.ts')
   const w = world(route)
   D.github(w.env)
-  await Store.insert(w.env, { creator: null, form: 'tree', goal: 'g', id: D.id, problem: null, setup: null, steering: 'open', title: 'Tree' })
+  await Store.insert(w.env, { creator: null, form: 'tree', goal: 'g', id: D.id, problem: null, setup: null, title: 'Tree' })
   await w.swarm.plant({
     dispatcher: 'spawn',
     reviewed: false,

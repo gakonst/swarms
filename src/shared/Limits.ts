@@ -477,7 +477,7 @@ export const Wallet = {
   rpcTimeoutMs: 10_000,
   microDigits: 6,
   microScale: 1_000_000n,
-  teamIdBytes: 12,
+  feedbackIdBytes: 12,
   hexRadix: 16,
   padTopic: 64,
   addressSlice: 26,
@@ -860,12 +860,6 @@ export const Swarm = {
   tokenChars: 200,
   closeNoStatus: 1005,
   closeAbnormal: 1006,
-} as const
-
-export const Team = {
-  period: 30 * 86_400_000,
-  freshMs: 30_000,
-  nameMost: 64,
 } as const
 
 export const Triage = {
@@ -1345,7 +1339,6 @@ export const Held = {
   recent: { entries: 2000, ms: Store.recency },
   refreshes: { entries: 512, ms: 60_000 },
   repos: { entries: 1024, ms: 60_000 },
-  rosters: { entries: 512, ms: Team.freshMs },
   unconditional: { entries: 1024, ms: Operations.unconditionalMs },
   writes: { entries: 8192, ms: 3_600_000 },
 } as const

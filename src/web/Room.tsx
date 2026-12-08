@@ -4,7 +4,6 @@ import * as Answer from '../shared/Answer.ts'
 import * as Chatter from '../shared/Chatter.ts'
 import * as Crew from '../shared/Crew.ts'
 import * as Drive from '../shared/Drive.ts'
-import { units } from '../shared/Memo.ts'
 import * as Mention from '../shared/Mention.ts'
 import type * as Tree from '../shared/Tree.ts'
 import * as Limits from '../shared/Limits.ts'
@@ -27,14 +26,11 @@ import { Inline, Markdown } from './Markdown.tsx'
 import { Acts, Chips, flip, held, Picker, send } from './Reactions.tsx'
 import { Link, useBase } from './router.tsx'
 import * as Door from './door.ts'
-import { useRoster } from './Steering.tsx'
 import { Mark, word } from './Tree.tsx'
 import { Username } from './Username.tsx'
 import * as Wallet from './wallet.ts'
 import * as Wire from './wire.ts'
 import { Capped } from './capped.ts'
-
-const seatSteer = '1'
 
 const kept = new Capped<string, { members: readonly Member[]; messages: readonly Said[] }>(Limits.WebCache.roomsMost)
 
@@ -643,16 +639,11 @@ export const Room = memo(function Room(props: {
     element.setSelectionRange(element.value.length, element.value.length)
   }, [id, props.visible, ready])
 
-  const roster = useRoster(id, props.swarm.steering)
-  const called = new Map([
-    ...(roster?.seats ?? []).map((seat) => [seat.address, seat.handle] as const),
-    ...members.map((member) => [member.address, member.handle] as const),
-  ])
+  const called = new Map(members.map((member) => [member.address, member.handle] as const))
   const handleOf = (address: string) => called.get(address as `0x${string}`) ?? Mention.short(address)
   const handles = new Set(members.flatMap((member) => [member.handle, Mention.handle(member.address)]))
   const myNames = new Set(me ? [me.handle, Mention.handle(me.address)] : [])
-  const policy = roster?.steering ?? props.swarm.steering
-  const gate = Door.gate(wallet, policy, roster, { me })
+  const gate = Door.gate(wallet, { me })
   const seen = Door.fact(gate, { failed: !!failed, signed: !!wallet.session })
   const [door, setDoor] = useState(() => Door.start(seen))
   useLayoutEffect(() => setDoor((now) => Door.next(now, { fact: seen, type: 'saw' }) ?? now), [seen, feed])
@@ -706,8 +697,8 @@ export const Room = memo(function Room(props: {
   }
 
   const archived = !!props.swarm.archivedAt
-  const admins = new Set((roster?.admins ?? []).map((address) => address.toLowerCase()))
-  const role = (address: string) => (admins.has(address.toLowerCase()) ? 'starter' : null)
+  const starter = props.swarm.creator?.toLowerCase()
+  const role = (address: string) => (starter && address.toLowerCase() === starter ? 'starter' : null)
 
   const post = (body: string, steer?: Said['steer']) => {
     if (!mine) return false
@@ -719,11 +710,6 @@ export const Room = memo(function Room(props: {
     setCaret(0)
     Outbox.send(`room:${id}`, { after: last.current, author: mine.address, steer: steer ?? undefined, text: body })
     return true
-  }
-
-  const tell = (note: string, left: string | null) => {
-    const amount = left !== null && units(left) >= Mention.smallestSteer && units(left) < units(seatSteer) ? left : seatSteer
-    return post(`@swarm ${note}`, steered(amount, note))
   }
 
   const told = drafts.filter((draft) => draft.steer && draft.state === 'sent').length
@@ -755,7 +741,6 @@ export const Room = memo(function Room(props: {
     if (steering) {
       if (!helm) return setProblem({ text: 'Back it to steer it.' })
       if (idea.length < Limits.Operations.steerLeastChars) return setProblem({ text: 'Say what the AI should try.' })
-      if (typeof gate === 'object' && gate.at === 'open' && gate.from === 'team') return tell(idea, gate.left)
       setProblem(undefined)
       setText('')
       setCaret(0)

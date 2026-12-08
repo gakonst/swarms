@@ -1163,7 +1163,7 @@ function drive(sim: Sim, sw: SimSwarm) {
 }
 
 async function plant(sim: Sim, sw: SimSwarm) {
-  await Store.insert(sim.db.env, { creator: null, form: 'tree', goal: 'g', id: sw.id, problem: null, setup: null, steering: 'open', title: 'Load ' + sw.index })
+  await Store.insert(sim.db.env, { creator: null, form: 'tree', goal: 'g', id: sw.id, problem: null, setup: null, title: 'Load ' + sw.index })
   await sw.inc.swarm.plant({
     dispatcher: 'spawn',
     reviewed: true,

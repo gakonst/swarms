@@ -25,7 +25,7 @@ export type Failure = { code: Code; detail: string; status: Status }
 export type Result<value> = { ok: true; value: value } | ({ ok: false } & Failure)
 
 export const codes = {
-  access_denied: "Only the swarm's admins manage its team, and only whoever holds more than half of what is behind a branch, or an admin, stops it.",
+  access_denied: "Only the swarm's starter or operator manages it, and only whoever holds more than half of what is behind a branch, or the starter, stops it.",
   closed: "The swarm's creator runs it on hosted agents only, so it takes no connected agents.",
   conflict: 'The transaction is already counted, the name is taken, or the branch is already stopped.',
   gone: 'The swarm is archived and read-only, or it is a tree swarm, which has no branches, lent hands or steering notes: ride and steer its nodes instead.',
@@ -33,7 +33,7 @@ export const codes = {
   invalid_request: 'The input failed validation; detail says which field.',
   lease_lost: "A connected agent's lease on a Board item ran out, was handed back or the item was finished: drop the item and take the next one.",
   not_found: 'No swarm, branch or route has this id, or Tempo has no receipt for the transaction yet.',
-  not_member: "Only the swarm's backers (who sent it money or lent it a machine) and its team post in its room or ask it side questions, and on a team-steered swarm only its team steers it.",
+  not_member: "Only the swarm's backers (who sent it money or lent it a machine) post in its room, steer it or ask it side questions.",
   rate_limited: "Too many side questions from this backer in the last hour, or too many messages in a minute.",
   unauthorized: 'Sign in with Tempo ID at /v1/auth and send the session token as Authorization: Bearer <token>.',
   unavailable: 'The swarm could not be saved, the gateway cannot pay network fees right now and sent nothing, or it does not offer riders\' own AI yet.',
