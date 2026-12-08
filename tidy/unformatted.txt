@@ -75,7 +75,6 @@ src/worker/Paint.ts
 src/worker/Posters.ts
 src/worker/Problem.ts
 src/worker/Replica.ts
-src/worker/Rest.ts
 src/worker/Search.ts
 src/worker/Share.ts
 src/worker/Signin.ts

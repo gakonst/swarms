@@ -70,6 +70,8 @@ import * as Runner from './Runner.ts'
 import type * as Triage from './Triage.ts'
 import type * as Tree from '../shared/Tree.ts'
 import * as Limits from '../shared/Limits.ts'
+import * as Setup from '../shared/Setup.ts'
+import * as Wallet from './Wallet.ts'
 import * as Timing from './Timing.ts'
 
 export type Contributed = {
@@ -254,7 +256,7 @@ const rowMs = Limits.Swarm.rowMs
 
 const stillMs = Limits.Swarm.stillMs
 
-export const guards = { listed: true }
+export const guards = { listed: true, peerProgress: true }
 
 export class Swarm extends DurableObject<Cloudflare.Env> {
   declare ctx: DurableObjectState<{}>
@@ -277,6 +279,7 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
   polled = new Map<Follow.Cue, number>()
   waiters = new Set<() => void>()
   pending: Pending = { at: 0, parts: new Set(), pulse: undefined, timer: undefined }
+  flights: Pool.Flights = new Map()
   holders = new Map<string, { address: Address | undefined; at: number }>()
   beating: ReturnType<typeof setInterval> | undefined
 
@@ -366,8 +369,53 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
       this.changed('detail')
       Chat.announce(this, on ? Pool.joined(rider, Pool.count(this.kv)) : Pool.left(rider, Pool.count(this.kv)))
     }
+    if (on) Pool.clearCreditRest(this.kv)
     if (on || changed) await this.wake('money')
     return { changed, lenders: Pool.lenders(this.kv).map((one) => one.rider) }
+  }
+
+  async acquireResource(swarm: string, input: { exclude?: string[] | undefined; harness: Setup.Harness }): Promise<Pool.Acquired | null> {
+    this.kv.put('id', swarm)
+    const now = Date.now()
+    const row = await this.found(swarm)
+    const harness = input.harness
+    const plan = Setup.planOf(harness)
+    const candidates = row ? await Pool.readyRiders(this.kv, this.env, row, harness, now) : []
+    let creditEligible = false
+    if (row && (Setup.metered as readonly string[]).includes(harness)) {
+      const recordedLeft = BigInt(row.balance) - BigInt(row.spent)
+      const reserve = Store.reserveOf(row)
+      if (recordedLeft >= reserve) {
+        const wallet = await Wallet.credit(this.env, swarm).catch(() => undefined)
+        if (wallet && wallet.ok && Number.isFinite(Number(wallet.value.left))) {
+          const leftMicro = BigInt(Math.max(0, Math.round(Number(wallet.value.left) * Limits.Boundless.microScale)))
+          creditEligible = leftMicro >= reserve
+        } else {
+          creditEligible = true
+        }
+      }
+    }
+    const acquired = Pool.acquire(this.kv, this.flights, {
+      candidates,
+      creditEligible,
+      exclude: input.exclude ? new Set(input.exclude) : undefined,
+      now,
+      plan,
+    })
+    if (acquired) {
+      this.marked += 1
+      this.changed('detail')
+    }
+    return acquired
+  }
+
+  async settleResource(swarm: string, leaseId: string, outcome: Pool.SettleOutcome): Promise<void> {
+    this.kv.put('id', swarm)
+    const settled = Pool.settle(this.kv, this.flights, leaseId, outcome)
+    if (settled) {
+      this.marked += 1
+      this.changed('detail')
+    }
   }
 
   async hosted(swarm: string, _on = false) {
@@ -490,8 +538,10 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
   async project(row: Store.Row, fields: Store.Fields = {}) {
     const run = this.run()
     const stuck = Turns.stuck(this)
-    const projected = Phase.project(run, run.state === 'starting' || run.state === 'working' ? run.n : this.turned(), stuck)
-    const waiting = Phase.waiting(run, stuck, stuck && Turns.sponsorless(Follow.recalled(this)?.message))
+    const base = Phase.project(run, run.state === 'starting' || run.state === 'working' ? run.n : this.turned(), stuck)
+    const peerActive = guards.peerProgress && !row.archived_at && Drive.activePeers(this, Date.now()) > 0
+    const projected = peerActive && base.status !== 'running' ? { status: 'running' as const, why: null } : base
+    const waiting = peerActive ? null : Phase.waiting(run, stuck, stuck && Turns.sponsorless(Follow.recalled(this)?.message))
     const changed = (guards.listed && projected.status !== row.status) || projected.why !== (row.why ?? null) || waiting !== (row.waiting ?? null)
     if (changed || Object.keys(fields).length) {
       await Store.update(this.env, row.id, { ...(changed ? { ...projected, waiting } : {}), ...fields })
@@ -590,6 +640,7 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
   }
 
   async wake(reason: Phase.Reason) {
+    if (reason === 'money') Pool.clearCreditRest(this.kv)
     if (reason === 'note') {
       Pool.unrest(this.kv)
       this.kv.put('failure', null)
@@ -723,7 +774,7 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
       board: Drive.view(this),
       cause: this.cause(),
       lenders: Pool.lenders(this.kv).map((one) => one.rider),
-      lenderPool: Pool.view(this.kv, Date.now()),
+      lenderPool: Pool.view(this.kv, Date.now(), this.flights),
       code:
         id && repo
           ? {
@@ -955,9 +1006,12 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
       if (next !== null) await this.ctx.storage.setAlarm(next)
       return
     }
+    Drive.lapse(this, Date.now())
     const indexing = Feed.indexed(this)
     const stepped = await Turns.step(this).catch((error: unknown) => Turns.threw(this, error))
-    const next = indexing && this.run().state === 'paused' ? Math.min(stepped ?? Infinity, Date.now() + Feed.indexMs) : stepped
+    const leased = Drive.soonestLease(this)
+    const baseNext = indexing && this.run().state === 'paused' ? Math.min(stepped ?? Infinity, Date.now() + Feed.indexMs) : stepped
+    const next = leased !== null ? (baseNext === null ? leased : Math.min(baseNext, leased)) : baseNext
     if (next === null) return
     const pending = await this.ctx.storage.getAlarm()
     await this.ctx.storage.setAlarm(pending !== null && pending < next ? pending : next)
@@ -1167,16 +1221,49 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     return this.crewed(swarm, () => ({ crew: Drive.crew(this), peers: Peers.list(this, Date.now()) }))
   }
 
+  scheduleLeaseAlarm() {
+    const soon = Drive.soonestLease(this)
+    if (soon === null) return
+    this.ctx.waitUntil(
+      this.ctx.storage
+        .getAlarm()
+        .then((pending) => {
+          if (pending === null || soon < pending) return this.ctx.storage.setAlarm(soon)
+        })
+        .catch(() => undefined),
+    )
+  }
+
+  async syncPeerState(swarm: string, fields: Store.Fields = {}) {
+    const row = await this.found(swarm)
+    if (!row) return
+    await this.project(row, fields)
+    this.beacon(row)
+  }
+
   peerConnect(swarm: string, input: { model: string; name: string; owner: string }) {
-    return this.crewed(swarm, () => Peers.connect(this, input, Date.now()))
+    const result = this.crewed(swarm, () => Peers.connect(this, input, Date.now()))
+    if (result.ok) this.ctx.waitUntil(this.syncPeerState(swarm).catch(() => undefined))
+    return result
   }
 
   peerNext(swarm: string, input: { agent: number; most?: number; owner: string }) {
-    return this.crewed(swarm, () => Peers.next(this, input, Date.now()))
+    const result = this.crewed(swarm, () => Peers.next(this, input, Date.now()))
+    if (result.ok) {
+      if (result.value.item) {
+        this.scheduleLeaseAlarm()
+        this.ctx.waitUntil(this.syncPeerState(swarm).catch(() => undefined))
+      } else if (result.value.empty && Topics.hosts(Drive.crew(this))) {
+        this.ctx.waitUntil(this.wake('note').catch(() => undefined))
+      }
+    }
+    return result
   }
 
   peerBeat(swarm: string, input: Peers.Lease) {
-    return this.crewed(swarm, () => Peers.beat(this, input, Date.now()))
+    const result = this.crewed(swarm, () => Peers.beat(this, input, Date.now()))
+    if (result.ok) this.scheduleLeaseAlarm()
+    return result
   }
 
   peerSay(swarm: string, input: Peers.Lease & { text: string }) {
@@ -1184,15 +1271,30 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
   }
 
   peerSubmit(swarm: string, input: Peers.Lease & { next: string[]; result: string }) {
-    return this.crewed(swarm, () => Peers.submit(this, input, Date.now()))
+    const result = this.crewed(swarm, () => Peers.submit(this, input, Date.now()))
+    if (result.ok) {
+      Drive.peerProgress(this)
+      this.scheduleLeaseAlarm()
+      const excerpt = Answer.excerpt(redact(input.result))
+      this.ctx.waitUntil(this.syncPeerState(swarm, excerpt ? { answer: excerpt } : {}).catch(() => undefined))
+    }
+    return result
   }
 
   peerRelease(swarm: string, input: Peers.Lease & { note: string; reason: Peers.Reason }) {
-    return this.crewed(swarm, () => Peers.release(this, input, Date.now()))
+    const result = this.crewed(swarm, () => Peers.release(this, input, Date.now()))
+    if (result.ok && Topics.hosts(Drive.crew(this))) {
+      this.ctx.waitUntil(this.wake('note').catch(() => undefined))
+    }
+    return result
   }
 
   peerPropose(swarm: string, input: { agent: number; owner: string; titles: string[] }) {
-    return this.crewed(swarm, () => Peers.propose(this, input, Date.now()))
+    const result = this.crewed(swarm, () => Peers.propose(this, input, Date.now()))
+    if (result.ok && result.value.items.length > 0 && Topics.hosts(Drive.crew(this))) {
+      this.ctx.waitUntil(this.wake('note').catch(() => undefined))
+    }
+    return result
   }
 
   async converse(input: Spoken, said: Said, branch: number, root: number) {

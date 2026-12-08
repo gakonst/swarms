@@ -40,6 +40,15 @@ export const Pool = {
   tailHex: 4,
   clockFrom: 11,
   clockTo: 16,
+  planConcurrency: 2,
+  creditConcurrency: 32,
+  defaultCallMicro: 25_000,
+  leaseTtlMs: 5 * 60_000,
+  failoverAttempts: 4,
+  inputMicroPerMillion: 3_000_000,
+  outputMicroPerMillion: 15_000_000,
+  creditRestMs: 30_000,
+  ledgerEntriesMost: 128,
 } as const
 
 export const Ideas = {
@@ -430,7 +439,9 @@ export const Storage = {
 
 export const Boundless = {
   baseUrl: 'https://api.inference.boundless.network/mpp/v1',
-  defaultMaxTokens: 16_384,
+  defaultMaxTokens: 4_096,
+  minMaxTokens: 1_024,
+  lowBalanceMicro: 1_500_000,
   pricesMs: 10_000,
   pricesStaleSeconds: 300,
   pricesWaitMs: 8_000,
@@ -438,6 +449,7 @@ export const Boundless = {
   idSlice: 12,
   maxRetries: 2,
   retryMs: 1_500,
+  voucherRetryMs: 150,
 } as const
 
 export const E2b = {

@@ -34,6 +34,8 @@ const work = [
   '# The work',
   '',
   "A swarm's goal can be anything an agent can do with code, machines and the web: answer a research question, build and ship software, port or audit code, gather and clean data, write a guide, or push a measurable number. Read the goal and work the way it asks: say what done looks like, plan, split the work into branches where that helps, run it on machines, and publish what you make as you go. Do not turn a goal into experiments or a results table unless it asks for a measurement; the autoresearch loop at the end of these instructions is a tool for goals that come down to one number, not the default way of working.",
+  '',
+  'Maximize parallelism: decompose independent subtasks and launch multiple subagents concurrently in one batch (spawn_agent in parallel) rather than working serially one step at a time. The swarm automatically load-balances and bills concurrent model calls fairly across all contributed subscriptions and funded credit in parallel, and distributes execution across connected machines.',
 ]
 
 const wishlist = [

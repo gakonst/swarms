@@ -86,7 +86,13 @@ async function mppFetch(env: Cloudflare.Env, swarm: string, url: string, init: R
     methods: [tempo({ account: acc, channelStore, currencies: [Chain.tokens.usdce.address], ...(maxDeposit ? { maxDeposit } : {}) })],
     polyfill: false,
   })
-  return client.fetch(url, init)
+  try {
+    return await client.fetch(url, init)
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    const isPayment = /challenge|payment|402|insufficient|balance|funds|method found|maxDeposit|max.?deposit|deposit|voucher|channel/i.test(message)
+    return new Response(message, { status: isPayment ? Limits.Http.paymentRequired : Limits.Http.upstream })
+  }
 }
 
 function envdBase(row: SandboxRow) {

@@ -84,7 +84,7 @@ async function unhost(self: Swarm, row: Store.Row, detail: string | null) {
 }
 
 const billingError =
-  /\bHTTP 402\b|\b402 Payment Required\b|billing_error|payment_required|insufficient_funds|positive credit balance|cannot verify the active session|insufficient (?:credit|credits|balance|funds)|credit balance is too low|not enough credit/i
+  /\bHTTP 402\b|\b402 Payment Required\b|billing_error|payment_required|insufficient_funds|positive credit balance|cannot verify the active session|insufficient (?:credit|credits|balance|funds)|credit balance is too low|not enough credit|maxDeposit|exceeds local max.?deposit/i
 
 const upstreamError = /\bHTTP 50[234]\b|upstream_failed|service unavailable|bad gateway|gateway timeout|failed upstream/i
 
@@ -441,7 +441,24 @@ export async function advance(self: Swarm, found: Store.Row) {
   const told = agent.briefed
     ? next(self.tell(included), repo.state === 'ready' ? '' : repoLine, Persona.frozen(self.kv, Store.setup(row)).includes(Persona.roomless) ? room : '')
     : brief(money.row, self.tell(notes), repoLine, room)
-  const text = [told, handoff, ordered.text].filter(Boolean).join('\n\n')
+  const at = Date.now()
+  const readyLenders = Pool.lenders(self.kv).filter((one) => Pool.resting(self.kv, one.rider, at) === null).length
+  const connectedCount = (money.listed ?? self.kv.get<{ connected?: boolean }[]>('hands') ?? []).filter((hand) => hand.connected).length
+  const peerCount = Drive.activePeers(self, at)
+  const hasCredit = money.left >= Store.reserveOf(money.row)
+  const parallelParts = [
+    ...(readyLenders > 0 ? [readyLenders + ' lent ' + (readyLenders === 1 ? 'subscription' : 'subscriptions')] : []),
+    ...(hasCredit ? ['funded swarm credit'] : []),
+    ...(connectedCount > 0 ? [connectedCount + ' connected ' + (connectedCount === 1 ? 'machine' : 'machines')] : []),
+    ...(peerCount > 0 ? [peerCount + ' connected ' + (peerCount === 1 ? 'agent' : 'agents')] : []),
+  ]
+  const parallelCue =
+    parallelParts.length > 1 || readyLenders > 1 || connectedCount > 1
+      ? 'Parallel resources live right now: ' +
+        parallelParts.join(', ') +
+        '. Fan out independent subtasks concurrently via parallel spawn_agent calls so all contributed subscriptions, credit and machines run at full parallel throughput; model calls are automatically load-balanced and billed fairly across every contributor.'
+      : ''
+  const text = [told, handoff, ordered.text, parallelCue].filter(Boolean).join('\n\n')
   const tried = Phase.sent(run)
   const again = tried?.id === claim ? tried : undefined
   const start: Extract<Phase.Run, { state: 'starting' }> =

@@ -496,6 +496,37 @@ export function voice(self: Swarm, id: number) {
   return row ? { id, name: String(row.name) } : null
 }
 
+export function activePeers(self: Swarm, now: number): number {
+  const found = lifecycle(self)
+  if (found.state === 'unboarded') return 0
+  return Number(
+    self.ctx.storage.sql
+      .exec<{ n: number }>(
+        "SELECT COUNT(*) AS n FROM peers WHERE seen >= ? OR EXISTS (SELECT 1 FROM board_items WHERE holder = peers.id AND state = 'held' AND until > ?)",
+        now - Limits.Peers.awayMs,
+        now,
+      )
+      .one().n,
+  )
+}
+
+export function soonestLease(self: Swarm): number | null {
+  const found = lifecycle(self)
+  if (found.state === 'unboarded') return null
+  const row = self.ctx.storage.sql.exec<{ next: number | null }>("SELECT MIN(until) AS next FROM board_items WHERE state = 'held' AND until IS NOT NULL").one()
+  return row.next === null ? null : Number(row.next)
+}
+
+export function peerProgress(self: Swarm) {
+  const found = lifecycle(self)
+  if (found.state === 'unboarded') return
+  const fields = Machine.fields(found.board)
+  if (fields.halt?.why === 'stuck' || fields.misses > 0) {
+    const before = live(self)
+    Machine.write(store(self), before, { ...fields, halt: fields.halt?.why === 'stuck' ? null : fields.halt, misses: 0 }, live(self), Machine.rev(found))
+  }
+}
+
 export function lapse(self: Swarm, now: number) {
   const found = lifecycle(self)
   if (found.state === 'unboarded') return 0

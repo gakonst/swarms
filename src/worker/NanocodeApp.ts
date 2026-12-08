@@ -1,8 +1,8 @@
 import { App, HandRelay, PlanVault } from 'nanocode-ts/cloudflare'
 import type { Contracts } from 'nanocode-ts'
 import * as Limits from '../shared/Limits.ts'
-import * as Boundless from './Boundless.ts'
 import * as E2b from './E2b.ts'
+import * as FairEgress from './FairEgress.ts'
 import * as Shelf from './Shelf.ts'
 
 export type RuntimeEnv = Cloudflare.Env & {
@@ -30,7 +30,7 @@ export function options(): App.create.Options<RuntimeEnv> {
   return {
     authenticate: (request) => request.headers.get('x-swarm-scope'),
     durableSubagents: guards.durableSubagents,
-    egress: (env) => Boundless.egress(env),
+    egress: (env) => FairEgress.binding(env),
     ...(guards.hands ? { hands: 'attached' as const } : {}),
     harnesses: 'both',
     limits: () => ({ max_tokens: Limits.Boundless.defaultMaxTokens }),

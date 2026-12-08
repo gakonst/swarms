@@ -215,11 +215,22 @@ export type Live =
 
 export type PoolMember = {
   at: number
+  calls?: number
+  inFlight?: number
   resting: number | null
   rider: `0x${string}`
+  spentMicro?: number
+}
+
+export type PoolCredit = {
+  calls: number
+  inFlight: number
+  resting: number | null
+  spentMicro: number
 }
 
 export type PoolView = {
+  credit?: PoolCredit
   last: `0x${string}` | null
   members: PoolMember[]
 }

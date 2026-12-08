@@ -87,23 +87,79 @@ function channelKv(env: Cloudflare.Env, scope: string) {
   }
 }
 
-async function mppFetch(env: Cloudflare.Env, swarm: string, url: string, init: RequestInit) {
-  const acc = await Wallet.account(env, swarm)
-  if (!acc) return fetch(url, init)
-  const scope = swarm + ':boundless'
-  const maxDeposit = await Wallet.maxDepositFor(env, scope, acc.address, Chain.tokens.usdce.address)
+export function effectiveMaxTokens(requested: unknown, availableMicro?: bigint): number {
+  const raw = typeof requested === 'number' && Number.isFinite(requested) && requested > 0 ? Math.floor(requested) : Limits.Boundless.defaultMaxTokens
+  const capped = Math.min(raw, Limits.Boundless.defaultMaxTokens)
+  if (!guards.adaptiveMaxTokens || availableMicro === undefined) return capped
+  const threshold = BigInt(Limits.Boundless.lowBalanceMicro)
+  if (availableMicro >= threshold) return capped
+  if (availableMicro <= 0n) return Limits.Boundless.minMaxTokens
+  const span = capped - Limits.Boundless.minMaxTokens
+  if (span <= 0) return Limits.Boundless.minMaxTokens
+  const scaled = Limits.Boundless.minMaxTokens + Number((BigInt(span) * availableMicro) / threshold)
+  return Math.max(Limits.Boundless.minMaxTokens, Math.min(capped, scaled))
+}
+
+export function planModel(provider: string, model: string): string {
+  const stripped = model.startsWith('boundless/') ? model.slice('boundless/'.length) : model
+  const leaf = stripped.includes('/') ? stripped.slice(stripped.indexOf('/') + 1) : stripped
+  if (provider === 'claude') {
+    const dashed = leaf.replace(/(\d)\.(\d)/g, '$1-$2')
+    return dashed.startsWith('claude-') ? dashed : 'claude-opus-5-5'
+  }
+  if (provider === 'codex') {
+    return leaf.startsWith('gpt-') ? leaf : 'gpt-6.2-sol'
+  }
+  return leaf
+}
+
+function isPaymentMessage(message: string): boolean {
+  if (!guards.paymentClassifiesMaxDeposit) return /challenge|payment|402|insufficient|balance|funds|method found/i.test(message)
+  return /challenge|payment|402|insufficient|balance|funds|method found|maxDeposit|max.?deposit|deposit|voucher|channel/i.test(message)
+}
+
+async function mppAttempt(
+  env: Cloudflare.Env,
+  acc: NonNullable<Awaited<ReturnType<typeof Wallet.account>>>,
+  scope: string,
+  maxDeposit: string | undefined,
+  url: string,
+  init: RequestInit,
+): Promise<{ maxDepositHit: boolean; response: Response }> {
   const channelStore = createJsonChannelStore(channelKv(env, scope))
   const client = Mppx.create({
     methods: [tempo({ account: acc, channelStore, currencies: [Chain.tokens.usdce.address], ...(maxDeposit ? { maxDeposit } : {}) })],
     polyfill: false,
   })
   try {
-    return await client.fetch(url, init)
+    const response = await client.fetch(url, init)
+    return { maxDepositHit: false, response }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    const isPayment = /challenge|payment|402|insufficient|balance|funds|method found/i.test(message)
-    return new Response(message, { status: isPayment ? Limits.Http.paymentRequired : Limits.Http.upstream })
+    const maxDepositHit = /maxDeposit|max.?deposit/i.test(message)
+    const isPayment = isPaymentMessage(message)
+    return { maxDepositHit, response: new Response(message, { status: isPayment ? Limits.Http.paymentRequired : Limits.Http.upstream }) }
   }
+}
+
+async function mppFetch(env: Cloudflare.Env, swarm: string, url: string, init: RequestInit, downshift?: () => string | null, attempt = 0): Promise<Response> {
+  const acc = await Wallet.account(env, swarm)
+  if (!acc) return fetch(url, init)
+  const scope = swarm + ':boundless'
+  const maxDeposit = await Wallet.maxDepositFor(env, scope, acc.address, Chain.tokens.usdce.address)
+  const { maxDepositHit, response } = await mppAttempt(env, acc, scope, maxDeposit, url, init)
+  if (maxDepositHit && guards.adaptiveMaxTokens && downshift) {
+    const smaller = downshift()
+    if (smaller) {
+      const retried = await mppAttempt(env, acc, scope, maxDeposit, url, { ...init, body: smaller })
+      return retried.response
+    }
+  }
+  if (response.status === Limits.Http.paymentRequired && attempt < Limits.Boundless.maxRetries && maxDeposit && Number(maxDeposit) > 0 && !maxDepositHit) {
+    await new Promise((resolve) => setTimeout(resolve, Limits.Boundless.voucherRetryMs * (attempt + 1)))
+    return mppFetch(env, swarm, url, init, downshift, attempt + 1)
+  }
+  return response
 }
 
 async function fetchModels(env: Cloudflare.Env): Promise<Setup.Price[] | undefined> {
@@ -500,7 +556,7 @@ function streamChatToAnthropic(upstream: ReadableStream<Uint8Array>, model: stri
   return upstream.pipeThrough(transform)
 }
 
-export const guards = { codexStream: true, egressPayer: true, warmEndpoint: true }
+export const guards = { adaptiveMaxTokens: true, codexStream: true, egressPayer: true, paymentClassifiesMaxDeposit: true, warmEndpoint: true }
 
 function streamChatToResponses(upstream: ReadableStream<Uint8Array>, model: string) {
   const encoder = new TextEncoder()
@@ -712,12 +768,29 @@ export function egress(env: Cloudflare.Env) {
       const rawBody = (await request.json()) as Record<string, unknown>
       const requestedModel = String(rawBody['model'] ?? dispatch.model ?? Setup.fable)
       const chatPayload = provider === 'codex' ? responsesToChat(rawBody) : anthropicToChat(rawBody)
-      const upstream = await mppFetch(env, payer, baseUrl(env) + '/chat/completions', {
-        body: JSON.stringify(chatPayload),
-        headers: { 'content-type': 'application/json' },
-        method: 'POST',
-        signal: request.signal,
-      })
+      const credit = await Wallet.credit(env, payer).catch(() => undefined)
+      const availableMicro =
+        credit && credit.ok && Number.isFinite(Number(credit.value.left))
+          ? BigInt(Math.max(0, Math.round(Number(credit.value.left) * Limits.Boundless.microScale)))
+          : undefined
+      chatPayload.max_tokens = effectiveMaxTokens(chatPayload.max_tokens, availableMicro)
+      const downshift = () => {
+        if (chatPayload.max_tokens <= Limits.Boundless.minMaxTokens) return null
+        chatPayload.max_tokens = Limits.Boundless.minMaxTokens
+        return JSON.stringify(chatPayload)
+      }
+      const upstream = await mppFetch(
+        env,
+        payer,
+        baseUrl(env) + '/chat/completions',
+        {
+          body: JSON.stringify(chatPayload),
+          headers: { 'content-type': 'application/json' },
+          method: 'POST',
+          signal: request.signal,
+        },
+        downshift,
+      )
       if (!upstream.ok) {
         const text = await upstream.text().catch(() => '')
         const retryAfter = upstream.headers.get('retry-after')

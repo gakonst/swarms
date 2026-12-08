@@ -807,18 +807,59 @@ export function terminate(env: Cloudflare.Env, swarm: string, sandboxId: string)
   return E2b.terminate(env, swarm, sandboxId)
 }
 
+async function relayLive(env: Cloudflare.Env, swarm: string, name: string): Promise<boolean | null> {
+  const relays = (env as { HAND_RELAYS?: DurableObjectNamespace }).HAND_RELAYS
+  if (!relays) return null
+  try {
+    const stub = relays.get(relays.idFromName(swarm + ':' + name))
+    const response = await stub.fetch('https://hand-relay.internal/status')
+    if (!response.ok) return null
+    const body = (await response.json()) as { hands?: unknown[] }
+    return Array.isArray(body.hands) && body.hands.length > 0
+  } catch {
+    return null
+  }
+}
+
+export async function connectHand(env: Cloudflare.Env, swarm: string, name: string, request: Request): Promise<Response> {
+  const url = new URL(request.url)
+  const bearer = request.headers
+    .get('authorization')
+    ?.replace(/^Bearers+/i, '')
+    .trim()
+  const token = bearer || url.searchParams.get('token') || ''
+  if (!token) return Response.json({ error: 'missing hand token' }, { status: Limits.Http.unauthorized })
+  const row = await env.DB.prepare('SELECT token FROM swarm_hands WHERE swarm = ? AND name = ?').bind(swarm, name).first<{ token: string }>()
+  if (!row || row.token !== token) return Response.json({ error: 'invalid hand token' }, { status: Limits.Http.unauthorized })
+  const relays = (env as { HAND_RELAYS?: DurableObjectNamespace }).HAND_RELAYS
+  if (!relays) return Response.json({ error: 'hand relay unavailable' }, { status: Limits.Http.unavailable })
+  await env.DB.prepare('UPDATE swarm_hands SET connected = 1, updated_at = ? WHERE swarm = ? AND name = ?').bind(Date.now(), swarm, name).run()
+  const stub = relays.get(relays.idFromName(swarm + ':' + name))
+  const response = await stub.fetch(request)
+  if (response.status === Limits.Http.switching) {
+    const swarms = (env as { SWARMS?: DurableObjectNamespace }).SWARMS
+    if (swarms) {
+      const target = swarms.get(swarms.idFromName(swarm)) as unknown as { wake?: (reason: string) => Promise<void> }
+      if (typeof target.wake === 'function') void target.wake('money').catch(() => undefined)
+    }
+  }
+  return response
+}
+
 export async function hands(env: Cloudflare.Env, swarm: string): Promise<Wallet.Result<Hands>> {
   const hook = mocked(env)
   if (hook) return readResult<Hands>(await dispatch(env, swarm, '/v1/hands'))
   const rows = await env.DB.prepare('SELECT name, connected, cap_usd FROM swarm_hands WHERE swarm = ? ORDER BY updated_at DESC')
     .bind(swarm)
     .all<{ cap_usd: number | null; connected: number; name: string }>()
+  const list = rows.results ?? []
+  const live = await Promise.all(list.map((row) => relayLive(env, swarm, row.name)))
   return {
     ok: true,
     value: {
-      hands: (rows.results ?? []).map((row) => ({
+      hands: list.map((row, index) => ({
         ...(row.cap_usd !== null ? { cap_usd: row.cap_usd } : {}),
-        connected: row.connected !== 0,
+        connected: live[index] !== null ? Boolean(live[index]) : row.connected !== 0,
         name: row.name,
       })),
     },

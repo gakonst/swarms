@@ -16,6 +16,59 @@ type Read = { at: number; runs: Setup.Harness[] }
 
 type Kv = Pick<Swarm['kv'], 'delete' | 'get' | 'put'>
 
+const ledgerKey = 'pool:ledger'
+
+const creditRestKey = 'pool:creditRest'
+
+export const guards = {
+  fairBalance: true,
+  failover: true,
+  parallelSpread: true,
+}
+
+export type Resource = { kind: 'plan'; plan: Plan; rider: Address } | { kind: 'credit' }
+
+export type LedgerEntry = {
+  calls: number
+  costMicro: number
+  failures: number
+  lastAt: number
+  virtualCost: number
+}
+
+export type Ledger = Record<string, LedgerEntry>
+
+export type FlightLease = {
+  at: number
+  id: string
+  key: string
+  resource: Resource
+}
+
+export type Flights = Map<string, FlightLease>
+
+export type AcquireInput = {
+  candidates: readonly Address[]
+  creditEligible: boolean
+  exclude?: ReadonlySet<string> | undefined
+  now: number
+  plan: Plan
+}
+
+export type Acquired = {
+  lease: FlightLease
+  resource: Resource
+}
+
+export type SettleOutcome = {
+  costMicro?: number | undefined
+  creditExhausted?: boolean | undefined
+  now: number
+  ok: boolean
+  rateLimitedUntil?: number | undefined
+  revoked?: boolean | undefined
+}
+
 function lower(rider: string) {
   return rider.toLowerCase() as Address
 }
@@ -70,6 +123,7 @@ export function rest(kv: Kv, rider: string, until: number) {
 
 export function unrest(kv: Kv) {
   for (const one of lenders(kv)) kv.delete('pool:rest:' + lower(one.rider))
+  kv.delete(creditRestKey)
 }
 
 export function resting(kv: Kv, rider: string, now: number) {
@@ -81,13 +135,205 @@ export function used(kv: Kv, rider: string) {
   kv.put('pool:last', lower(rider))
 }
 
-export function view(kv: Kv, now: number): PoolView {
-  const members = lenders(kv).map((lender) => ({
-    at: lender.at,
-    resting: resting(kv, lender.rider, now),
-    rider: lender.rider,
-  }))
+export function resourceKey(resource: Resource): string {
+  return resource.kind === 'credit' ? 'credit' : 'plan:' + lower(resource.rider)
+}
+
+export function ledger(kv: Kv): Ledger {
+  const raw = kv.get<unknown>(ledgerKey)
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  return { ...(raw as Ledger) }
+}
+
+function saveLedger(kv: Kv, next: Ledger) {
+  const keys = Object.keys(next)
+  if (keys.length <= Limits.Pool.ledgerEntriesMost) {
+    kv.put(ledgerKey, next)
+    return
+  }
+  const keep = keys.sort((a, b) => (next[b]?.lastAt ?? 0) - (next[a]?.lastAt ?? 0)).slice(0, Limits.Pool.ledgerEntriesMost)
+  const trimmed: Ledger = {}
+  for (const key of keep) {
+    const entry = next[key]
+    if (entry) trimmed[key] = entry
+  }
+  kv.put(ledgerKey, trimmed)
+}
+
+export function creditResting(kv: Kv, now: number): number | null {
+  const until = kv.get<number>(creditRestKey)
+  return until !== undefined && until > now ? until : null
+}
+
+export function restCredit(kv: Kv, until: number) {
+  const current = kv.get<number>(creditRestKey) ?? 0
+  if (until > current) kv.put(creditRestKey, until)
+}
+
+export function clearCreditRest(kv: Kv) {
+  kv.delete(creditRestKey)
+}
+
+export function pruneFlights(flights: Flights, now: number) {
+  for (const [id, lease] of flights) {
+    if (now - lease.at >= Limits.Pool.leaseTtlMs) flights.delete(id)
+  }
+}
+
+export function inFlightCounts(flights: Flights, now: number): Map<string, number> {
+  pruneFlights(flights, now)
+  const counts = new Map<string, number>()
+  for (const lease of flights.values()) {
+    counts.set(lease.key, (counts.get(lease.key) ?? 0) + 1)
+  }
+  return counts
+}
+
+function baselineVirtual(entries: Ledger, keys: readonly string[]): number {
+  let min = Infinity
+  for (const key of keys) {
+    const existing = entries[key]
+    if (existing && existing.virtualCost < min) min = existing.virtualCost
+  }
+  return Number.isFinite(min) ? min : 0
+}
+
+export function estimateCostMicro(usage?: { input_tokens?: number; output_tokens?: number; prompt_tokens?: number; completion_tokens?: number }): number {
+  if (!usage) return Limits.Pool.defaultCallMicro
+  const input = usage.input_tokens ?? usage.prompt_tokens ?? 0
+  const output = usage.output_tokens ?? usage.completion_tokens ?? 0
+  if (input <= 0 && output <= 0) return Limits.Pool.defaultCallMicro
+  const micro = Math.round((input * Limits.Pool.inputMicroPerMillion + output * Limits.Pool.outputMicroPerMillion) / Limits.Boundless.microScale)
+  return Math.max(1, micro)
+}
+
+export function acquire(kv: Kv, flights: Flights, input: AcquireInput): Acquired | null {
+  const counts = inFlightCounts(flights, input.now)
+  const entries = ledger(kv)
+  const exclude = input.exclude
+  const ready = input.candidates
+    .map(lower)
+    .filter((rider, index, all) => all.indexOf(rider) === index)
+    .filter((rider) => resting(kv, rider, input.now) === null && !exclude?.has('plan:' + rider))
+  const creditReady = input.creditEligible && !exclude?.has('credit') && creditResting(kv, input.now) === null
+  const creditActive = counts.get('credit') ?? 0
+  const readyKeys = ready.map((rider) => 'plan:' + rider)
+  const base = baselineVirtual(entries, readyKeys)
+
+  let chosen: Resource | null = null
+  if (ready.length > 0) {
+    const scored = ready.map((rider, index) => {
+      const key = 'plan:' + rider
+      const entry = entries[key]
+      const active = counts.get(key) ?? 0
+      const vcost = (entry?.virtualCost ?? base) + (guards.parallelSpread ? active * Limits.Pool.defaultCallMicro : 0)
+      const calls = entry?.calls ?? 0
+      const lastAt = entry?.lastAt ?? 0
+      return { active, calls, index, key, lastAt, rider, vcost }
+    })
+    scored.sort((a, b) => {
+      if (guards.parallelSpread && a.active !== b.active) return a.active - b.active
+      if (guards.fairBalance && a.vcost !== b.vcost) return a.vcost - b.vcost
+      if (guards.fairBalance && a.calls !== b.calls) return a.calls - b.calls
+      if (guards.fairBalance && a.lastAt !== b.lastAt) return a.lastAt - b.lastAt
+      return a.index - b.index
+    })
+    const best = scored[0]!
+    if (guards.parallelSpread && creditReady && best.active >= Limits.Pool.planConcurrency && creditActive < Limits.Pool.creditConcurrency) {
+      chosen = { kind: 'credit' }
+    } else {
+      chosen = { kind: 'plan', plan: input.plan, rider: best.rider }
+    }
+  } else if (creditReady) {
+    chosen = { kind: 'credit' }
+  }
+
+  if (!chosen) return null
+  const key = resourceKey(chosen)
+  if (!entries[key]) {
+    entries[key] = {
+      calls: 0,
+      costMicro: 0,
+      failures: 0,
+      lastAt: 0,
+      virtualCost: chosen.kind === 'plan' ? base : 0,
+    }
+    saveLedger(kv, entries)
+  }
+  const id = crypto.randomUUID()
+  const lease: FlightLease = { at: input.now, id, key, resource: chosen }
+  flights.set(id, lease)
+  if (chosen.kind === 'plan') used(kv, chosen.rider)
+  return { lease, resource: chosen }
+}
+
+export function settle(kv: Kv, flights: Flights, leaseId: string, outcome: SettleOutcome): FlightLease | null {
+  const lease = flights.get(leaseId) ?? null
+  if (lease) flights.delete(leaseId)
+  if (!lease) return null
+  const entries = ledger(kv)
+  const existing = entries[lease.key] ?? { calls: 0, costMicro: 0, failures: 0, lastAt: 0, virtualCost: 0 }
+  if (outcome.ok) {
+    const charge = Math.max(1, Math.round(outcome.costMicro ?? Limits.Pool.defaultCallMicro))
+    entries[lease.key] = {
+      calls: existing.calls + 1,
+      costMicro: existing.costMicro + charge,
+      failures: existing.failures,
+      lastAt: outcome.now,
+      virtualCost: existing.virtualCost + charge,
+    }
+    saveLedger(kv, entries)
+    return lease
+  }
+  entries[lease.key] = {
+    ...existing,
+    failures: existing.failures + 1,
+    lastAt: outcome.now,
+  }
+  saveLedger(kv, entries)
+  if (lease.resource.kind === 'plan') {
+    if (outcome.rateLimitedUntil !== undefined) {
+      rest(kv, lease.resource.rider, outcome.rateLimitedUntil)
+    } else if (outcome.revoked) {
+      rest(kv, lease.resource.rider, outcome.now + Limits.Drive.revokedReadMs)
+      kv.delete('pool:read:' + lower(lease.resource.rider))
+    }
+  } else if (outcome.creditExhausted) {
+    restCredit(kv, outcome.now + Limits.Pool.creditRestMs)
+  }
+  return lease
+}
+
+export function view(kv: Kv, now: number, flights?: Flights): PoolView {
+  const entries = ledger(kv)
+  const counts = flights ? inFlightCounts(flights, now) : undefined
+  const members = lenders(kv).map((lender) => {
+    const key = 'plan:' + lower(lender.rider)
+    const stats = entries[key]
+    const active = counts?.get(key) ?? 0
+    return {
+      at: lender.at,
+      ...(stats ? { calls: stats.calls, spentMicro: stats.costMicro } : {}),
+      ...(active > 0 ? { inFlight: active } : {}),
+      resting: resting(kv, lender.rider, now),
+      rider: lender.rider,
+    }
+  })
+  const creditEntry = entries['credit']
+  const creditActive = counts?.get('credit') ?? 0
+  const creditRest = creditResting(kv, now)
+  const hasCreditStats = Boolean(creditEntry) || creditActive > 0 || creditRest !== null
   return {
+    ...(hasCreditStats
+      ? {
+          credit: {
+            calls: creditEntry?.calls ?? 0,
+            inFlight: creditActive,
+            resting: creditRest,
+            spentMicro: creditEntry?.costMicro ?? 0,
+          },
+        }
+      : {}),
     last: (kv.get<string>('pool:last') as Address | undefined) ?? null,
     members,
   }
@@ -118,6 +364,19 @@ async function runs(kv: Kv, env: Cloudflare.Env, rider: Address, now: number): P
   const found = Setup.harnesses.filter((harness) => Key.runsOn(access, harness))
   kv.put('pool:read:' + rider, { at: now, runs: found } satisfies Read)
   return found
+}
+
+export async function readyRiders(
+  kv: Kv,
+  env: Cloudflare.Env,
+  row: Pick<Store.Row, 'ai' | 'creator'>,
+  harness: Setup.Harness,
+  now: number,
+): Promise<Address[]> {
+  const order = rotated(riders(kv, row), kv.get<string>('pool:last'))
+  if (!order.length) return []
+  const read = await Promise.all(order.map((rider) => runs(kv, env, rider, now)))
+  return order.filter((rider, index) => read[index]?.includes(harness) && resting(kv, rider, now) === null)
 }
 
 export async function pick(kv: Kv, env: Cloudflare.Env, row: Pick<Store.Row, 'ai' | 'creator'>, harness: Setup.Harness, now: number): Promise<Picked> {
