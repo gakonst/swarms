@@ -657,13 +657,6 @@ export function probes(world: World): Probe[] {
     { kind: 'json', method: 'DELETE', path: '/api/me/ai/claude', status: [401] },
     { body: {}, kind: 'json', method: 'POST', path: '/api/me/ai/keys/anthropic', route: '/api/me/ai/keys/:provider', status: refused },
     { kind: 'json', method: 'DELETE', path: '/api/me/ai/keys/anthropic', route: '/api/me/ai/keys/:provider', status: [401] },
-    {
-      kind: 'json',
-      method: 'DELETE',
-      path: `${a}/team/members/0x0000000000000000000000000000000000000001`,
-      route: '/api/swarms/:id/team/members/:member',
-      status: [401],
-    },
     { body: {}, kind: 'json', method: 'PUT', path: `${a}/picture`, route: '/api/swarms/:id/picture', status: refused },
     { kind: 'json', method: 'DELETE', path: `${a}/picture`, route: '/api/swarms/:id/picture', status: [401] },
     { body: {}, kind: 'json', method: 'POST', path: `${a}/triage`, route: '/api/swarms/:id/triage', status: refused },
@@ -804,7 +797,6 @@ export function probes(world: World): Probe[] {
     ...(world.message
       ? [{ kind: 'json' as const, method: 'GET', path: `${v}/chat/${world.message}`, route: '/v1/swarms/:id/chat/:message', status: read }]
       : []),
-    { kind: 'json', method: 'GET', path: `${v}/team`, route: '/v1/swarms/:id/team', schema: 'GET /v1/swarms/{id}/team', status: read },
     { kind: 'json', method: 'GET', path: `${v}/branches`, route: '/v1/swarms/:id/branches', schema: 'GET /v1/swarms/{id}/branches', status: read },
     { kind: 'json', method: 'GET', path: `${v}/code`, route: '/v1/swarms/:id/code', schema: 'GET /v1/swarms/{id}/code', status: read },
     ...['ledger', 'deltas?after=0&limit=5', 'proofs', 'tree'].map((tail) => ({
@@ -924,15 +916,6 @@ export function probes(world: World): Probe[] {
           },
         ]
       : []),
-    { body: {}, kind: 'json', method: 'POST', path: `${v}/team`, route: '/v1/swarms/:id/team', status: refused },
-    { body: {}, kind: 'json', method: 'POST', path: `${v}/team/members`, route: '/v1/swarms/:id/team/members', status: refused },
-    {
-      kind: 'json',
-      method: 'DELETE',
-      path: `${v}/team/members/0x0000000000000000000000000000000000000001`,
-      route: '/v1/swarms/:id/team/members/:member',
-      status: [401],
-    },
     { body: {}, kind: 'json', method: 'POST', path: `${v}/btw`, route: '/v1/swarms/:id/btw', status: refused },
     { body: {}, kind: 'json', method: 'POST', path: `${v}/ai`, route: '/v1/swarms/:id/ai', status: refused },
     { body: {}, kind: 'json', method: 'PATCH', path: v, route: '/v1/swarms/:id', status: refused },

@@ -819,6 +819,7 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
 
   why(): Why | null {
     const paused = Phase.paused(this.run())
+    if (paused && guards.peerProgress && Drive.activePeers(this, Date.now()) > 0) return null
     return paused ? Phase.halt(paused) : Turns.stuck(this) ? 'stuck' : null
   }
 

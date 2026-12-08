@@ -1023,8 +1023,13 @@ export async function stamped(env: Cloudflare.Env, input: Input<'swarm'>, feed =
     hands: view.hands,
     notes: ledger.notes(new Set(view.steered)),
     reason: Store.reasoned(row, view.reason ?? null),
-    waiting: Standing.waiting({ ...Store.summary(row), failure: view.failure, reason: view.reason, why: view.why }),
-    why: view.why,
+    waiting: Standing.waiting({
+      ...Store.summary(row),
+      failure: view.failure,
+      reason: view.reason,
+      why: row.status === 'running' && view.why !== 'stuck' ? null : view.why,
+    }),
+    why: row.status === 'running' && view.why !== 'stuck' ? null : view.why,
     updates: view.updates.map(({ text: _text, ...update }) => update),
     working: view.working,
   }
@@ -1050,8 +1055,13 @@ export async function get(env: Cloudflare.Env, input: Input<'swarm'>): Promise<P
     hands: view.hands,
     notes: ledger.notes(new Set(view.steered)),
     reason: Store.reasoned(row, view.reason ?? null),
-    waiting: Standing.waiting({ ...Store.summary(row), failure: view.failure, reason: view.reason, why: view.why }),
-    why: view.why,
+    waiting: Standing.waiting({
+      ...Store.summary(row),
+      failure: view.failure,
+      reason: view.reason,
+      why: row.status === 'running' && view.why !== 'stuck' ? null : view.why,
+    }),
+    why: row.status === 'running' && view.why !== 'stuck' ? null : view.why,
     updates: view.updates.map(({ text, ...update }) => ({ ...update, excerpt: text })),
     working: view.working,
   })
