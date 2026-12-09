@@ -135,7 +135,7 @@ export function write(store: Store, before: Counts, fields: Fields, after: Count
   const to = derive(board, after)
   if (guards.legal && !next[now.state].includes(to.state)) throw new Refused('Illegal', now.state + ' -> ' + to.state)
   if (now.state !== 'unboarded') Assert.assert(board.root === now.board.root, 'A swarm keeps one Board thread.', { from: now.board.root, to: board.root })
-  Assert.assert(after.flying <= Limits.Drive.inFlightMost, flying, after)
+  Assert.assert(after.flying <= Limits.Drive.inFlightMost + Limits.Drive.parallelWorkersMost, flying, after)
   Assert.assert(board.cap === null || (board.cap >= 0 && board.cap <= Limits.Drive.capMost), 'A turn cap is bounded.', board.cap)
   Assert.assert(stored.safeParse(board).success, 'A Board is stored only in a shape it reads back.', board)
   store.put(board)

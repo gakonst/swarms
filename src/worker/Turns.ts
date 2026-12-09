@@ -302,9 +302,14 @@ export function hear(self: Swarm, run: Turning, told: Phase.Told) {
   self.kv.put('heard', { told: [...heard(self, run), told], turn: run.turn })
 }
 
-function said(steer: Work.Steer): Phase.Told {
-  const { note, weight } = JSON.parse(steer.body) as { note: string; weight: string }
-  return [note, weight]
+export function said(steer: Work.Steer): Phase.Told {
+  try {
+    const parsed = JSON.parse(steer.body) as { note?: unknown; weight?: unknown }
+    if (parsed && typeof parsed === 'object' && typeof parsed.note === 'string' && typeof parsed.weight === 'string') return [parsed.note, parsed.weight]
+  } catch {
+    undefined
+  }
+  return [steer.body, '0']
 }
 
 export async function pending(self: Swarm) {
@@ -867,7 +872,12 @@ async function ending(self: Swarm, row: Store.Row, n: number): Promise<number | 
   }
   if (status !== 'completed' && fresh.ai && aiRefused(message)) fresh = await unhost(self, fresh, message)
   if (refused) {
-    await hold(self, fresh, owed(facts(), Date.now()), Run.rev(closing))
+    const pause = owed(facts(), Date.now())
+    if (pause.why === 'money' && pause.wake === null) {
+      const restWake = Pool.soonestRest(self.kv, Date.now())
+      if (restWake !== null) pause.wake = restWake
+    }
+    await hold(self, fresh, pause, Run.rev(closing))
     return null
   }
   const stalled = status !== 'completed' && guards.rotateStalled && stalledStreak(self) >= Limits.Session.stallsToRotate
@@ -1139,7 +1149,8 @@ export async function settle(self: Swarm, row: Store.Row, run: Run.At<'paused'>)
   const drive = Phase.driven(run.pause)
   if (drive) return driven(self, row, run, drive)
   const now = Date.now()
-  if (!Phase.unread(run, now)) return Phase.waking(run, now)
+  const planReady = !Phase.outaged(run.pause) && run.pause.why === 'money' && Pool.hasReadyLender(self.kv, now)
+  if (!planReady && !Phase.unread(run, now)) return Phase.waking(run, now)
   if (now < run.at + settleMs) return run.at + settleMs
   if (run.settled === undefined && now < run.at + calmMs && !(await quiet(self, row))) return now + Clock.minuteMs
   const money = await Money.refresh(self, row, { credit: true, hands: run.settled === undefined })
@@ -1170,8 +1181,20 @@ export async function settle(self: Swarm, row: Store.Row, run: Run.At<'paused'>)
     self.set({ from: run.pause, since: null, state: 'waiting', until: Date.now() }, Run.rev(paused))
     return null
   }
+  if (!down && run.pause.why === 'money') {
+    const harness = Store.setup(money.row)?.harness ?? 'claude'
+    const readyRiders = await Pool.readyPlanRiders(self.kv, self.env, money.row, harness, Date.now())
+    if (readyRiders.length > 0) {
+      self.set({ from: run.pause, since: null, state: 'waiting', until: Date.now() }, Run.rev(paused))
+      return null
+    }
+  }
   self.set({ ...paused, settled: Date.now() }, Run.rev(paused))
-  return Phase.waking(run, Date.now())
+  const waking = Phase.waking(run, Date.now())
+  const restWake = !down && run.pause.why === 'money' ? Pool.soonestRest(self.kv, Date.now()) : null
+  if (waking === null) return restWake
+  if (restWake === null) return waking
+  return Math.min(waking, restWake)
 }
 
 async function choose(self: Swarm, row: Store.Row, left: bigint): Promise<Machine.Choice> {

@@ -54,7 +54,7 @@ type Input = { crew: Crew; goal: string; nickname?: string; problem?: string; te
 async function made(input: Input): Promise<Target> {
   const swarm = await named(input)
   if (input.template === 'frontier-anthropic' || input.template === 'frontier-openai') await Api.hostAi(swarm.id, true)
-  return { id: swarm.id, ...(swarm.nickname ? { nickname: swarm.nickname } : {}) }
+  return { id: swarm.id, ...(swarm.nickname ? { nickname: swarm.nickname } : {}), ...(swarm.wallet ? { wallet: swarm.wallet } : {}) }
 }
 
 function landing(name: string | undefined) {

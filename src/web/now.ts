@@ -137,19 +137,18 @@ export function runsOn(swarm: Pick<Detail, 'board' | 'lenderPool' | 'lenders' | 
     const total = view.members.length
     const ready = view.members.filter((member) => member.resting === null || member.resting <= now).length
     if (total > 1) {
-      const summaryText =
-        ready > 0 ? String(total) + ' ' + plan + ' plans rotating (' + String(ready) + ' ready)' : 'All ' + String(total) + ' ' + plan + ' plans resting'
+      const summaryText = ready > 0 ? String(total) + ' accounts rotating (' + String(ready) + ' ready)' : 'All ' + String(total) + ' accounts resting'
       return left > 0 ? summaryText + ' · ' + purse : summaryText
     }
     const only = view.members[0]!
     if (only.resting !== null && only.resting > now) {
-      const solo = '1 ' + plan + ' plan (limit resets ' + clock(only.resting) + ')'
+      const solo = '1 connected account (limit resets ' + clock(only.resting) + ')'
       return left > 0 ? solo + ' · ' + purse : solo
     }
-    return left > 0 ? '1 ' + plan + ' plan · ' + purse : '1 ' + plan + ' plan · $0 for tools'
+    return left > 0 ? '1 connected account · ' + purse : '1 connected account · $0 for tools'
   }
   if (lenders > 0) {
-    const pool = lenders === 1 ? '1 ' + plan + ' plan' : String(lenders) + ' ' + plan + ' plans'
+    const pool = lenders === 1 ? '1 connected account' : String(lenders) + ' connected accounts'
     return left > 0 ? pool + ' · ' + purse : pool + ' · $0 for tools'
   }
   return purse
@@ -243,7 +242,7 @@ export function describe(swarm: Detail, ctx: Context = {}): Now {
     const totalLenders = Math.max(lenders.length, poolSlots.length)
     const headline =
       totalLenders > 1
-        ? 'All ' + String(totalLenders) + ' lent ' + limitedPlan + ' plans hit their usage limits — earliest resets at ' + clock(halt.until) + '.' + tail
+        ? 'All ' + String(totalLenders) + ' lent accounts hit their usage limits — earliest resets at ' + clock(halt.until) + '.' + tail
         : limitedPlan +
           ' hit its usage limit — resets at ' +
           clock(halt.until) +

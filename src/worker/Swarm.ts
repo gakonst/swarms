@@ -743,7 +743,14 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
       (Phase.due(run, now) ||
         (Drive.items(this, Limits.Drive.shownItems).some((item) => item.source === 'human' && item.state === 'open') &&
           /fresh sessions in the last|session became unusable/i.test(Phase.reason(run.pause))))
-    if (run.state === 'paused' ? !Phase.unread(run, now) && !stuckRecoverable : run.state === 'new' ? !id : now - (this.kv.get<number>('healed') ?? 0) < healMs)
+    const planRecoverable = run.state === 'paused' && run.pause.why === 'money' && !Phase.outaged(run.pause) && Pool.hasReadyLender(this.kv, now)
+    if (
+      run.state === 'paused'
+        ? !Phase.unread(run, now) && !stuckRecoverable && !planRecoverable
+        : run.state === 'new'
+          ? !id
+          : now - (this.kv.get<number>('healed') ?? 0) < healMs
+    )
       return
     const alarm = await this.ctx.storage.getAlarm()
     if (alarm !== null && (run.state !== 'paused' || alarm <= now + Clock.minuteMs)) return

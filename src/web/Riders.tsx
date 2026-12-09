@@ -85,7 +85,6 @@ export function Riders(props: {
   const hands = lent.data?.hands ?? []
   const data = Activity.roster(swarm, props.members, hands, now)
   const itemsById = new Map((swarm.board?.items ?? []).map((item) => [item.id, item]))
-  const plan = Activity.planLabel(swarm)
   const lending = !!me && (swarm.lenders ?? []).some((one) => one.toLowerCase() === me)
   const archived = !!swarm.archivedAt
   const canLend = !archived && !!props.onLend && props.config?.ownAi !== false && !Setup.planned(swarm.setup)
@@ -109,7 +108,7 @@ export function Riders(props: {
           <span>{data.totals.riders === 1 ? 'contributor' : 'contributors'}</span>
         </div>
         <div className="riders-stat">
-          <small>{plan} plans</small>
+          <small>AI accounts</small>
           <b>{data.totals.plansTotal}</b>
           <span>
             {data.totals.plansTotal > 0
@@ -139,7 +138,7 @@ export function Riders(props: {
         <div className="riders-actions">
           {canLend && (
             <button className="riders-act" data-primary={!lending || undefined} onClick={() => props.onLend?.(lending ? 'unlend' : 'lend')} type="button">
-              {lending ? 'Manage my ' + plan + ' plan' : 'Lend my ' + plan + ' plan'}
+              {lending ? 'Take your account back' : 'Lend your account'}
             </button>
           )}
           {props.onConnect && (

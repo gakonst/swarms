@@ -663,7 +663,6 @@ async function lendChatgpt(seed: string): Promise<Outcome> {
   const other = '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' as `0x${string}`
   const now = 1_700_000_000_000
   kv.put('pool:read:' + rider, { at: now, runs: [] })
-  kv.put('pool:rest:' + rider, now + 60_000)
 
   const changed = Pool.lend(kv, rider, true, now)
   if (!changed) fail(named.lendChatgpt, 'Pool.lend returned false for new lender')
@@ -697,14 +696,14 @@ async function lendChatgpt(seed: string): Promise<Outcome> {
   }
 
   steps++
-  let captured: { body: Record<string, unknown>; endpoint: string; provider: string; rider: string } | undefined
+  let captured: { body: Record<string, unknown>; endpoint: string; headers: [string, string][]; provider: string; rider: string } | undefined
   const egress = FairEgress.binding(plansEnv, {
     acquire: async () => ({
       lease: { at: now, id: 'lease-1', key: 'plan:' + rider, resource: { kind: 'plan', plan: 'codex', rider } },
       resource: { kind: 'plan', plan: 'codex', rider },
     }),
-    sendPlan: async ({ body, endpoint, provider, rider: r }) => {
-      captured = { body: JSON.parse(new TextDecoder().decode(body)) as Record<string, unknown>, endpoint, provider, rider: r }
+    sendPlan: async ({ body, endpoint, headers, provider, rider: r }) => {
+      captured = { body: JSON.parse(new TextDecoder().decode(body)) as Record<string, unknown>, endpoint, headers, provider, rider: r }
       const sse =
         'data: ' +
         JSON.stringify({ delta: 'Hello from ChatGPT!', type: 'response.output_text.delta' }) +
@@ -729,7 +728,12 @@ async function lendChatgpt(seed: string): Promise<Outcome> {
       'x-nanocode-model': JSON.stringify({
         authority: { account_id: 'swarm-test1' },
         endpoint: 'https://api.anthropic.com/v1/messages?beta=true',
-        headers: [['content-type', 'application/json']],
+        headers: [
+          ['content-type', 'application/json'],
+          ['anthropic-version', '2023-06-01'],
+          ['anthropic-beta', 'oauth-2025-04-20'],
+          ['accept', 'application/json'],
+        ],
         model: 'boundless/anthropic/claude-opus-5.5',
         provider: 'claude',
       }),
@@ -738,15 +742,42 @@ async function lendChatgpt(seed: string): Promise<Outcome> {
   })
   const resp = await egress.fetch(req)
   const text = await resp.text()
+  const headerMap = new Map((captured?.headers ?? []).map(([k, v]) => [k.toLowerCase(), v]))
+  const leakedAnthropic = [...headerMap.keys()].some((k) => k.startsWith('anthropic-'))
   if (
     !resp.ok ||
     captured?.provider !== 'codex' ||
     captured?.endpoint !== 'https://chatgpt.com/backend-api/codex/responses' ||
     captured?.rider !== rider ||
+    leakedAnthropic ||
+    headerMap.get('accept') !== 'text/event-stream' ||
+    headerMap.get('originator') !== 'codex_cli_rs' ||
     !text.includes('Hello from ChatGPT!') ||
     !text.includes('event: message_stop')
   ) {
     fail(named.lendChatgpt, 'FairEgress cross-provider ChatGPT routing failed: ' + JSON.stringify({ captured, status: resp.status, text }))
+  }
+
+  steps++
+  Pool.rest(kv, rider, now + 60_000)
+  if (Pool.soonestRest(kv, now) !== now + 60_000 || Pool.hasReadyLender(kv, now)) {
+    fail(named.lendChatgpt, 'resting lender was not tracked by soonestRest/hasReadyLender')
+  }
+  if (!Pool.hasReadyLender(kv, now + 60_001)) {
+    fail(named.lendChatgpt, 'lender whose rest expired was not reported ready')
+  }
+  kv.put('pool:read:' + rider, { at: now, runs: [] })
+  Pool.lend(kv, rider, true, now + 1)
+  if (kv.get('pool:read:' + rider) !== undefined) {
+    fail(named.lendChatgpt, 're-lending an already-lent rider did not clear stale pool:read cache')
+  }
+
+  steps++
+  const Turns = await load<typeof import('../../src/worker/Turns.ts')>('src/worker/Turns.ts')
+  const rawSteer = Turns.said({ atMs: now, body: 'Board #105 plain text note', by: 'lead', seq: 1, to: null })
+  const jsonSteer = Turns.said({ atMs: now, body: JSON.stringify({ note: 'n1', weight: '100' }), by: 'lead', seq: 2, to: null })
+  if (rawSteer[0] !== 'Board #105 plain text note' || jsonSteer[0] !== 'n1' || jsonSteer[1] !== '100') {
+    fail(named.lendChatgpt, 'Turns.said failed on plain or JSON steer: ' + JSON.stringify({ jsonSteer, rawSteer }))
   }
 
   return { steps, violations }
@@ -847,7 +878,12 @@ export const canaries: Canary[] = [
     seeds,
   },
   {
-    flip: mutant('lend.chatgpt-pool-clear', 'src/worker/Pool.ts', '  forgetRead(kv, lower(rider))', "  if (!on) kv.delete('pool:read:' + lower(rider))"),
+    flip: mutant(
+      'lend.chatgpt-pool-clear',
+      'src/worker/Pool.ts',
+      "  kv.delete('pool:read:' + lower(rider))\n  return true",
+      "  if (!on) kv.delete('pool:read:' + lower(rider))\n  return true",
+    ),
     invariant: named.lendChatgpt,
     name: 'lend.chatgpt-pool-clear',
     scenario: 'lend_chatgpt',
@@ -862,6 +898,13 @@ export const canaries: Canary[] = [
     ),
     invariant: named.lendChatgpt,
     name: 'lend.chatgpt-spare',
+    scenario: 'lend_chatgpt',
+    seeds,
+  },
+  {
+    flip: mutant('lend.codex-headers', 'src/worker/FairEgress.ts', '  sanitizeCodexHeaders: true,', '  sanitizeCodexHeaders: false,'),
+    invariant: named.lendChatgpt,
+    name: 'lend.codex-headers',
     scenario: 'lend_chatgpt',
     seeds,
   },

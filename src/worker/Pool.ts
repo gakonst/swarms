@@ -112,11 +112,27 @@ export function lent(kv: Kv, rider: string) {
 export function lend(kv: Kv, rider: string, on: boolean, now: number) {
   const list = lenders(kv)
   const had = list.some((one) => one.rider === lower(rider))
-  if (on === had) return false
+  if (on === had) {
+    if (on) kv.delete('pool:read:' + lower(rider))
+    return false
+  }
   if (on && list.length >= Limits.Pool.lendersMost) return false
   kv.put('pool', on ? [...list, { at: now, rider: lower(rider) }] : list.filter((one) => one.rider !== lower(rider)))
-  forgetRead(kv, lower(rider))
+  kv.delete('pool:read:' + lower(rider))
   return true
+}
+
+export function soonestRest(kv: Kv, now: number): number | null {
+  let soonest: number | null = null
+  for (const one of lenders(kv)) {
+    const until = resting(kv, one.rider, now)
+    if (until !== null && (soonest === null || until < soonest)) soonest = until
+  }
+  return soonest
+}
+
+export function hasReadyLender(kv: Kv, now: number): boolean {
+  return lenders(kv).some((one) => usable(kv, one.rider) && resting(kv, one.rider, now) === null)
 }
 
 export function rest(kv: Kv, rider: string, until: number) {

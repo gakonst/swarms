@@ -10,6 +10,30 @@ export const guards = {
   failoverOnLimit: true,
   forwardDispatchHeaders: true,
   routeLentPlans: true,
+  sanitizeCodexHeaders: true,
+}
+
+export function sanitizeCodexHeaders(headers: readonly [string, string][]): [string, string][] {
+  const out: [string, string][] = []
+  let hasAccept = false
+  let hasContentType = false
+  let hasOriginator = false
+  for (const [name, value] of headers) {
+    const key = name.toLowerCase()
+    if (key.startsWith('anthropic-')) continue
+    if (key === 'accept') {
+      out.push(['accept', 'text/event-stream'])
+      hasAccept = true
+      continue
+    }
+    if (key === 'content-type') hasContentType = true
+    if (key === 'originator') hasOriginator = true
+    out.push([name, value])
+  }
+  if (!hasAccept) out.push(['accept', 'text/event-stream'])
+  if (!hasContentType) out.push(['content-type', 'application/json'])
+  if (!hasOriginator) out.push(['originator', 'codex_cli_rs'])
+  return out
 }
 
 export type PoolStub = {
@@ -78,7 +102,39 @@ function defaultSendPlan(env: Cloudflare.Env): NonNullable<Deps['sendPlan']> {
     }
     const account = durable(env, 'rider:' + rider.toLowerCase())
     const codexFetch = provider === 'codex' ? await getCodexFetch() : undefined
-    return PlanCoreEgress.send(account, { body, endpoint, headers, method: 'POST', provider }, { ...(codexFetch ? { fetch: codexFetch } : {}), signal })
+    try {
+      const response = await PlanCoreEgress.send(
+        account,
+        { body, endpoint, headers, method: 'POST', provider },
+        { ...(codexFetch ? { fetch: codexFetch } : {}), signal },
+      )
+      if (!response.ok) {
+        const preview = await response
+          .clone()
+          .text()
+          .catch(() => '')
+        console.error(
+          JSON.stringify({
+            egressPlanError: response.status,
+            preview: preview.slice(0, Limits.Provider.messageMost),
+            provider,
+            relayed: Boolean(codexFetch),
+            rider: rider.slice(0, Limits.Pool.shortHex),
+          }),
+        )
+      }
+      return response
+    } catch (error) {
+      console.error(
+        JSON.stringify({
+          egressPlanThrown: error instanceof Error ? error.message : String(error),
+          provider,
+          relayed: Boolean(codexFetch),
+          rider: rider.slice(0, Limits.Pool.shortHex),
+        }),
+      )
+      throw error
+    }
   }
 }
 
@@ -137,7 +193,10 @@ export function binding(env: Cloudflare.Env, deps: Deps = {}) {
           sendPlan({
             body: input.body,
             endpoint: input.endpoint,
-            headers: guards.forwardDispatchHeaders ? input.headers.map((entry): [string, string] => [entry[0], entry[1]]) : rawHeaders,
+            headers: (() => {
+              const forwarded = guards.forwardDispatchHeaders ? input.headers.map((entry): [string, string] => [entry[0], entry[1]]) : rawHeaders
+              return input.provider === 'codex' && guards.sanitizeCodexHeaders ? sanitizeCodexHeaders(forwarded) : forwarded
+            })(),
             provider: input.provider,
             rider: input.subject as `0x${string}`,
             signal: input.signal,

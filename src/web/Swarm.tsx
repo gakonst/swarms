@@ -111,7 +111,7 @@ export function Swarm(props: {
       : undefined
   const steers = true
   const backable = !!detail.data && !detail.data.archivedAt
-  const watch = usePrime(props.config, backable ? { id } : undefined, { ...prefill, note: steers ? note : '' })
+  const watch = usePrime(props.config, backable ? { id, wallet: detail.data?.wallet } : undefined, { ...prefill, note: steers ? note : '' })
 
   useEffect(() => {
     if (location.hash === '#room') navigate(base, { replace: true })

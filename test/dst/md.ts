@@ -292,7 +292,7 @@ async function skew(seed: string): Promise<Outcome> {
               url:
                 'data:text/javascript,' +
                 encodeURIComponent(
-                  'export class AgentSession {} export class HandRelay {} export class PlanVault {} export const runtime = { fetch: async () => new Response("", { status: 404 }) }',
+                  'export class AgentSession {} export class HandRelay {} export class PlanVault {} export class RelayContainer {} export const runtime = { fetch: async () => new Response("", { status: 404 }) }',
                 ),
             }
           : next(specifier, context),
