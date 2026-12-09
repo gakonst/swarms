@@ -625,14 +625,38 @@ async function holdings(config: Config, address: Address) {
 
 const feeCurrencies: readonly Currency[] = ['usdce', 'ousd', 'pathusd']
 
-function feeTokenOf(config: Config, fallback: Address) {
+export function machChannelFeeToken(config: Config, balances: Partial<Record<Currency, bigint>>, fallback: Address) {
+  let best: Address | undefined
+  let bestBalance = 0n
   for (const id of feeCurrencies) {
-    if ((state.balances[id] ?? 0n) > 0n) {
+    const held = balances[id] ?? 0n
+    if (held > bestBalance) {
       const found = config.tokens.find((item) => item.id === id)
-      if (found) return found.address
+      if (found) {
+        best = found.address
+        bestBalance = held
+      }
     }
   }
-  return fallback
+  return best ?? fallback
+}
+
+export function machChannelPlan(
+  config: Config,
+  amount: bigint,
+  channel: NonNullable<Config['machChannel']>,
+  balances: Partial<Record<Currency, bigint>>,
+  openData: Hex,
+) {
+  const feeToken = machChannelFeeToken(config, balances, channel.feeToken)
+  return {
+    calls: [{ data: openData, to: channel.escrow }],
+    feeToken,
+    limits: [
+      { limit: amount, token: channel.token },
+      { limit: '0.1' as const, token: feeToken },
+    ],
+  }
 }
 
 async function sendMachChannel(config: Config, input: Payment, channel: NonNullable<Config['machChannel']>) {
@@ -642,8 +666,13 @@ async function sendMachChannel(config: Config, input: Payment, channel: NonNulla
     import('viem'),
     import('viem/tempo'),
   ])
-  const feeToken = feeTokenOf(config, channel.feeToken)
   const salt = toHex(crypto.getRandomValues(new Uint8Array(Limits.OAuth.secretBytes)))
+  const openData = encodeFunctionData({
+    abi: Abis.tip20ChannelReserve,
+    args: [channel.payee, channel.operator, channel.token, input.amount, salt, input.to],
+    functionName: 'open',
+  })
+  const plan = machChannelPlan(config, input.amount, channel, state.balances, openData)
   const accounts = Accounts.create({
     chain: config.chainId,
     plugins: [dialog(), viem({ transport: http(config.rpc) })],
@@ -654,30 +683,14 @@ async function sendMachChannel(config: Config, input: Payment, channel: NonNulla
       .signIn({
         accessKey: {
           expiry: '10m',
-          limits: [
-            { limit: input.amount, spenders: [channel.escrow], token: channel.token },
-            { limit: '0.1', token: feeToken },
-          ],
+          limits: plan.limits,
         },
       })
       .catch(declined)
-    const approveData = encodeFunctionData({
-      abi: Abis.tip20,
-      args: [channel.escrow, input.amount],
-      functionName: 'approve',
-    })
-    const openData = encodeFunctionData({
-      abi: Abis.tip20ChannelReserve,
-      args: [channel.payee, channel.operator, channel.token, input.amount, salt, input.to],
-      functionName: 'open',
-    })
     const receipt = await accounts
       .sendTransactionSync({
-        calls: [
-          { data: approveData, to: channel.token },
-          { data: openData, to: channel.escrow },
-        ],
-        feeToken,
+        calls: plan.calls,
+        feeToken: plan.feeToken,
       })
       .catch(declined)
     if (!state.session && receipt.from) apply({ address: receipt.from, type: 'paid' })

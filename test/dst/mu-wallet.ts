@@ -1,3 +1,4 @@
+import { Permissions } from 'accounts'
 import type * as WalletModule from '../../src/web/wallet.ts'
 import { applied, mutant, reload } from './mh-kit.ts'
 import { checker, recorder, rng, type Checker, type Outcome } from './mi.ts'
@@ -136,6 +137,51 @@ async function wallet(seed: string): Promise<Outcome> {
         a.equal(Wallet.readFace(JSON.stringify({ balance: '5' })), undefined)
       },
     ],
+    [
+      'a MACH channel backing opens directly without a redundant approve and picks the largest fee token balance',
+      () => {
+        const usdce = '0x20C000000000000000000000b9537d11c60E8b50' as const
+        const ousd = '0x20c0000000000000000000006a37DA5C996874BE' as const
+        const pathusd = '0x20c0000000000000000000000000000000000000' as const
+        const mach = '0x20c000000000000000000000f37de3740ADec032' as const
+        const escrow = '0x4d50500000000000000000000000000000000000' as const
+        const channel = {
+          escrow,
+          feeToken: usdce,
+          operator: '0x515D66247528710Bd536FD46082e74C2C416E647' as const,
+          payee: '0x323075C60574080466691d9FE155e1bB80622f65' as const,
+          token: mach,
+        }
+        const config = {
+          chainId: 4217,
+          machChannel: channel,
+          tokens: [
+            { address: usdce, id: 'usdce' as const },
+            { address: ousd, id: 'ousd' as const },
+            { address: pathusd, id: 'pathusd' as const },
+            { address: mach, id: 'mach' as const },
+          ],
+        } as never
+        const amount = 1_000_000n
+        const plan = Wallet.machChannelPlan(config, amount, channel, { mach: 5_000_000n, ousd: 5_000_000n, usdce: 1n }, '0xedc53b00')
+        a.equal(plan.feeToken, ousd)
+        a.equal(plan.calls.length, 1)
+        a.equal(plan.calls[0]?.to, escrow)
+        const machCharged = plan.calls.reduce(
+          (sum, call) => sum + (call.to.toLowerCase() === mach.toLowerCase() || call.to.toLowerCase() === escrow ? amount : 0n),
+          0n,
+        )
+        const resolved = Permissions.resolve({ expiry: '10m', limits: plan.limits }, { chainId: 4217 })
+        const machLimit = resolved.limits?.find((entry) => entry.token.toLowerCase() === mach.toLowerCase())?.limit ?? 0n
+        a.equal(machCharged <= machLimit, true)
+        a.equal(
+          resolved.scopes?.some((scope) => scope.address.toLowerCase() === escrow && scope.selector === '0xedc53b00'),
+          true,
+        )
+        const fallback = Wallet.machChannelPlan(config, amount, channel, { mach: 5_000_000n }, '0xedc53b00')
+        a.equal(fallback.feeToken, usdce)
+      },
+    ],
   ]
   for (const [dstName, dstRun] of [...dstCases].sort(() => random.next() - 0.5)) {
     a.as(dstName)
@@ -174,6 +220,25 @@ export const canaries: { flip: () => () => void; invariant: string; name: string
     flip: mutant('wallet.older', 'src/web/wallet.ts', ', z.object(sessionFields)])', '])'),
     invariant: 'older unversioned stored shapes still read, and malformed ones do not',
     name: 'wallet.older',
+    scenario: 'wallet',
+    seeds: ['1', '2'],
+  },
+  {
+    flip: mutant(
+      'wallet.mach-no-approve',
+      'src/web/wallet.ts',
+      'calls: [{ data: openData, to: channel.escrow }]',
+      'calls: [{ data: openData, to: channel.token }, { data: openData, to: channel.escrow }]',
+    ),
+    invariant: 'a MACH channel backing opens directly without a redundant approve and picks the largest fee token balance',
+    name: 'wallet.mach-no-approve',
+    scenario: 'wallet',
+    seeds: ['1', '2'],
+  },
+  {
+    flip: mutant('wallet.mach-fee-token', 'src/web/wallet.ts', 'if (held > bestBalance)', 'if (held > 0n && !best)'),
+    invariant: 'a MACH channel backing opens directly without a redundant approve and picks the largest fee token balance',
+    name: 'wallet.mach-fee-token',
     scenario: 'wallet',
     seeds: ['1', '2'],
   },
