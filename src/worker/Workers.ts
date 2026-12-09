@@ -211,7 +211,7 @@ export async function poll(self: Swarm, row: Store.Row, now: number): Promise<nu
   if (changed) {
     self.marked += 1
     self.changed('detail')
-    if (lastExcerpt) await self.project(row, { answer: lastExcerpt })
+    if (lastExcerpt) await self.project(row, { answer: JSON.stringify({ at: now, done: false, text: lastExcerpt }) })
     await dispatch(self, row, now)
   }
   return runningCount(self) > 0 ? now + Limits.Drive.workerPollMs : null

@@ -562,6 +562,7 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
       row.status = projected.status
       row.why = projected.why
       row.waiting = waiting
+      if (fields.answer !== undefined) row.answer = fields.answer
     }
     return changed
   }
@@ -1299,7 +1300,8 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
       Drive.peerProgress(this)
       this.scheduleLeaseAlarm()
       const excerpt = Answer.excerpt(redact(input.result))
-      this.ctx.waitUntil(this.syncPeerState(swarm, excerpt ? { answer: excerpt } : {}).catch(() => undefined))
+      const answer = excerpt ? JSON.stringify({ at: Date.now(), done: false, text: excerpt }) : undefined
+      this.ctx.waitUntil(this.syncPeerState(swarm, answer ? { answer } : {}).catch(() => undefined))
     }
     return result
   }

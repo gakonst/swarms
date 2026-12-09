@@ -469,10 +469,15 @@ async function scenario(seed: string): Promise<Outcome> {
             })
             steps += 1
             if (!sub.ok) fail(inv.peerProgress, 'peerSubmit failed: ' + sub.detail)
-            await w.swarm.syncPeerState(swarmId, { answer: 'Verified peer work completes end to end.' })
+            await w.swarm.syncPeerState(swarmId, { answer: JSON.stringify({ at: now, done: false, text: 'Verified peer work completes end to end.' }) })
             const doneRow = await Store.find(w.env, swarmId)
-            if (!doneRow?.answer?.includes('Verified peer work')) {
+            const doneSummary = doneRow ? Store.summary(doneRow) : null
+            if (!doneSummary?.answer?.text.includes('Verified peer work')) {
               fail(inv.peerProgress, 'peer submit did not update swarm answer')
+            }
+            const legacySummary = doneRow ? Store.summary({ ...doneRow, answer: 'Plain text legacy answer' }) : null
+            if (legacySummary?.answer?.text !== 'Plain text legacy answer') {
+              fail(inv.peerProgress, 'Store.summary did not handle legacy plain-text answer')
             }
             const second = w.swarm.peerNext(swarmId, { agent: conn.value.id, most: 1, owner })
             if (second.ok && second.value.item) {
@@ -512,6 +517,9 @@ async function scenario(seed: string): Promise<Outcome> {
           if (req.method === 'POST' && u.pathname.endsWith('/turns')) {
             return Response.json({ request_id: 'turn_' + spawned, status: 'running' })
           }
+          if (req.method === 'GET' && u.pathname.includes('/turns/')) {
+            return Response.json({ ok: { message: 'Worker completed YAML module cleanly.\nDone: #1' }, status: 'completed' })
+          }
           if (u.pathname.includes('credit')) {
             return Response.json({ left: '5.000000', reserved: '0', spent: '0' })
           }
@@ -530,6 +538,12 @@ async function scenario(seed: string): Promise<Outcome> {
             steps += 1
             if (count < 4 || Workers.runningCount(ww.swarm) < 4) {
               fail(inv.parallelWorkers, 'expected 4 open items spawned in parallel worker threads, got ' + count)
+            }
+            await Workers.poll(ww.swarm, sRow, now + 1000)
+            const polledRow = await Store.find(ww.env, swarmId)
+            const polledSummary = polledRow ? Store.summary(polledRow) : null
+            if (!polledRow?.answer?.startsWith('{') || !polledSummary?.answer?.text.includes('Worker completed YAML module cleanly.')) {
+              fail(inv.parallelWorkers, 'Workers.poll did not persist JSON answer cleanly')
             }
           }
         } finally {

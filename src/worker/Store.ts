@@ -83,10 +83,17 @@ const totals = `select s.*,
   (select name from names where address = s.ai) as ai_name
   from swarms s`
 
-function answer(text: string | null): Answer | null {
+export function answer(text: string | null, at = 0): Answer | null {
   if (!text) return null
-  const parsed = JSON.parse(text) as Answer
-  return { at: parsed.at, done: parsed.done, text: parsed.text }
+  try {
+    const parsed = JSON.parse(text) as Partial<Answer> | null
+    if (typeof parsed === 'object' && parsed !== null && typeof parsed.text === 'string') {
+      return { at: typeof parsed.at === 'number' ? parsed.at : at, done: Boolean(parsed.done), text: parsed.text }
+    }
+  } catch {
+    return { at, done: false, text }
+  }
+  return { at, done: false, text }
 }
 
 export function cover(row: Pick<Row, 'cover'>): Cover | null {
@@ -124,7 +131,7 @@ export function summary(row: Row): Summary {
   const archived = guards.archived && !!row.archived_at
   return {
     ai: row.ai ? { address: row.ai, handle: row.ai_name ?? Mention.short(row.ai) } : null,
-    answer: answer(row.answer),
+    answer: answer(row.answer, row.updated_at),
     archivedAt: row.archived_at ?? null,
     form: row.form ?? 'agent',
     balance: Memo.decimal(BigInt(row.balance)),

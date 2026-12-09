@@ -1,11 +1,10 @@
-import { z } from 'zod'
 import type { Item } from '../shared/Drive.ts'
 import { clip, redact } from '../shared/Trail.ts'
 import * as Limits from '../shared/Limits.ts'
 import * as Drive from './Drive.ts'
 import * as Nanoversion from './Nanoversion.ts'
 import * as Repo from './Repo.ts'
-import type * as Store from './Store.ts'
+import * as Store from './Store.ts'
 import type { Swarm } from './Swarm.ts'
 
 export const said = 'Started a fresh agent session: the old one grew too large to reopen.'
@@ -13,8 +12,6 @@ export const said = 'Started a fresh agent session: the old one grew too large t
 export const marker = 'This is a fresh agent session for this swarm.'
 
 export const guards = { handoff: true }
-
-const update = z.object({ text: z.string() }).loose()
 
 const files = ['README.md', 'SUMMARY.md'] as const
 
@@ -51,9 +48,8 @@ async function code(self: Swarm, swarm: string, name: string) {
 }
 
 function last(row: Store.Row) {
-  if (!row.answer) return ''
-  const found = update.safeParse(JSON.parse(row.answer))
-  return found.success && found.data.text.trim() ? 'The last update:\n' + clip(found.data.text.trim(), Limits.Session.handoffUpdateChars) : ''
+  const found = Store.answer(row.answer, row.updated_at)
+  return found?.text.trim() ? 'The last update:\n' + clip(found.text.trim(), Limits.Session.handoffUpdateChars) : ''
 }
 
 export async function brief(self: Swarm, row: Store.Row, from: string, repo: { name: string; state: 'none' | 'ready' }) {
