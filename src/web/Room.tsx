@@ -169,8 +169,6 @@ type Entry = { at: number; said: Outbox.Shown } | { at: number; todo: Drive.Item
 
 const todoWords: Record<Drive.ItemState, string> = { dead: 'Dead end', done: 'Done', flying: 'Working', held: 'Taken', open: 'Next' }
 
-const peerWords: Record<Drive.PeerState, string> = { away: 'away', idle: 'idle', working: 'working' }
-
 const agentWords: Record<Crew.State, string> = { done: 'done', failed: 'failed', starved: 'out of money', stopped: 'stopped', working: 'working' }
 
 function rows(messages: readonly Outbox.Shown[], now: number, todos: readonly Drive.Item[] = [], hidden: (item: Said) => boolean = () => false): Row[] {
@@ -1563,36 +1561,6 @@ export const Room = memo(function Room(props: {
               </div>
             </div>
           ))}
-          {peers
-            .filter((one) => one.state === 'working')
-            .map((one) => (
-              <div className="msg msg-agent msg-peer" data-first="true" data-last="true" data-lit={props.peer === one.id || undefined} key={`p${one.id}`}>
-                <Avatar address={`peer:${one.id}`} handle={one.name} />
-                <div className="msg-col">
-                  <button
-                    className="msg-todo msg-agent-open"
-                    data-state={one.state === 'working' ? 'working' : 'done'}
-                    disabled={!props.onPeer}
-                    onClick={() => props.onPeer?.(one.id)}
-                    type="button"
-                  >
-                    <span className="msg-agent-who">
-                      <span className="msg-who">
-                        <b>{one.name}</b>
-                        <span>connected</span>
-                        <span>{one.model}</span>
-                        <span>{peerWords[one.state]}</span>
-                      </span>
-                    </span>
-                    <span className="msg-todo-title">
-                      {one.item !== null ? `On #${one.item}` : one.done ? `${one.done} ${one.done === 1 ? 'item' : 'items'} done` : 'Waiting for an open item'}
-                      {' · '}
-                      {named(one.owner)}
-                    </span>
-                  </button>
-                </div>
-              </div>
-            ))}
         </div>
         <NavigatorPill
           current={railIndex}
