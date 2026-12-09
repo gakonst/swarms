@@ -1,3 +1,4 @@
+import { Mpp } from 'nanocode-ts/plans'
 import { DurableObject } from 'cloudflare:workers'
 
 export class Channels extends DurableObject<Cloudflare.Env> {
@@ -31,36 +32,8 @@ export class Channels extends DurableObject<Cloudflare.Env> {
 
 export const guards = { deleteClears: true, monotonicChannel: true }
 
-function parseBig(raw: unknown): bigint | null {
-  if (typeof raw !== 'string' || !raw) return null
-  try {
-    return BigInt(raw)
-  } catch {
-    return null
-  }
-}
-
 export function mergeChannel(existing: string | null, incoming: string): string {
-  if (!existing) return incoming
-  try {
-    const prev = JSON.parse(existing) as Record<string, unknown>
-    const next = JSON.parse(incoming) as Record<string, unknown>
-    if (!prev || !next || typeof prev !== 'object' || typeof next !== 'object') return incoming
-    if (typeof prev['channelId'] !== 'string' || prev['channelId'] !== next['channelId']) return incoming
-    const prevCum = parseBig(prev['cumulativeAmount'])
-    const nextCum = parseBig(next['cumulativeAmount'])
-    const prevDep = parseBig(prev['deposit'])
-    const nextDep = parseBig(next['deposit'])
-    const bestCum = prevCum !== null && nextCum !== null ? (prevCum > nextCum ? prevCum : nextCum) : (nextCum ?? prevCum)
-    const bestDep = prevDep !== null && nextDep !== null ? (prevDep > nextDep ? prevDep : nextDep) : (nextDep ?? prevDep)
-    return JSON.stringify({
-      ...next,
-      ...(bestCum !== null ? { cumulativeAmount: String(bestCum) } : {}),
-      ...(bestDep !== null ? { deposit: String(bestDep) } : {}),
-    })
-  } catch {
-    return incoming
-  }
+  return Mpp.mergeChannel(existing, incoming)
 }
 
 export type StoreHandle = {

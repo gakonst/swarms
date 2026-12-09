@@ -1,3 +1,4 @@
+import { Mpp, Translate } from 'nanocode-ts/plans'
 import { createJsonChannelStore, Mppx, tempo } from 'mppx/client'
 import { Account as TempoAccount } from 'viem/tempo'
 import * as Memo from '../shared/Memo.ts'
@@ -90,34 +91,23 @@ function channelKv(env: Cloudflare.Env, scope: string) {
 }
 
 export function effectiveMaxTokens(requested: unknown, availableMicro?: bigint): number {
-  const raw = typeof requested === 'number' && Number.isFinite(requested) && requested > 0 ? Math.floor(requested) : Limits.Boundless.defaultMaxTokens
-  const capped = Math.min(raw, Limits.Boundless.defaultMaxTokens)
-  if (!guards.adaptiveMaxTokens || availableMicro === undefined) return capped
-  const threshold = BigInt(Limits.Boundless.lowBalanceMicro)
-  if (availableMicro >= threshold) return capped
-  if (availableMicro <= 0n) return Limits.Boundless.minMaxTokens
-  const span = capped - Limits.Boundless.minMaxTokens
-  if (span <= 0) return Limits.Boundless.minMaxTokens
-  const scaled = Limits.Boundless.minMaxTokens + Number((BigInt(span) * availableMicro) / threshold)
-  return Math.max(Limits.Boundless.minMaxTokens, Math.min(capped, scaled))
+  return Mpp.adaptiveMaxTokens({
+    availableMicro: guards.adaptiveMaxTokens ? availableMicro : undefined,
+    defaultMaxTokens: Limits.Boundless.defaultMaxTokens,
+    lowBalanceMicro: BigInt(Limits.Boundless.lowBalanceMicro),
+    minMaxTokens: Limits.Boundless.minMaxTokens,
+    requested,
+  })
 }
 
 export function planModel(provider: string, model: string): string {
-  const stripped = model.startsWith('boundless/') ? model.slice('boundless/'.length) : model
-  const leaf = stripped.includes('/') ? stripped.slice(stripped.indexOf('/') + 1) : stripped
-  if (provider === 'claude') {
-    const dashed = leaf.replace(/(\d)\.(\d)/g, '$1-$2')
-    return dashed.startsWith('claude-') ? dashed : 'claude-opus-5-5'
-  }
-  if (provider === 'codex') {
-    return leaf.startsWith('gpt-') ? leaf : 'gpt-6.2-sol'
-  }
-  return leaf
+  const plan = provider === 'codex' ? 'codex' : provider === 'antigravity' ? 'antigravity' : 'claude'
+  return Translate.planModel(model, { provider: plan })
 }
 
 function isPaymentMessage(message: string): boolean {
   if (!guards.paymentClassifiesMaxDeposit) return /challenge|payment|402|insufficient|balance|funds|method found/i.test(message)
-  return /challenge|payment|402|insufficient|balance|funds|method found|maxDeposit|max.?deposit|deposit|voucher|channel/i.test(message)
+  return Mpp.isPaymentError(message)
 }
 
 type PaymentPlan = {
