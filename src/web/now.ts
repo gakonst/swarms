@@ -202,9 +202,14 @@ export function describe(swarm: Detail, ctx: Context = {}): Now {
 
   if (stood.word === 'Working') {
     const active = (board?.items ?? []).find((item) => item.state === 'flying' || item.state === 'held')
-    const headline = active
-      ? 'Working on #' + String(active.id) + ': ' + clipped(active.title, Limits.WebNow.titleChars)
-      : 'AI is actively working on this swarm.'
+    const activeCount = (board?.items ?? []).filter((item) => item.state === 'flying' || item.state === 'held').length
+    const queued = board?.counts.open ?? 0
+    const headline =
+      active && activeCount > 1
+        ? String(activeCount) + ' threads running' + (queued > 0 ? ' · ' + String(queued) + ' queued' : '')
+        : active
+          ? 'Working on #' + String(active.id) + ': ' + clipped(active.title, Limits.WebNow.titleChars)
+          : 'AI is actively working on this swarm.'
     return {
       badge: 'Working',
       cta: { action: 'traces', label: 'Live trace' },

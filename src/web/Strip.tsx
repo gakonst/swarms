@@ -7,13 +7,14 @@ import { Inline, Markdown } from './Markdown.tsx'
 import * as Now from './now.ts'
 import { href } from './router.tsx'
 
-export type Tab = 'chat' | 'board' | 'results' | 'code' | 'traces' | 'about'
+export type Tab = 'chat' | 'board' | 'results' | 'code' | 'riders' | 'traces' | 'about'
 
 const tabs: readonly (readonly [Tab, string])[] = [
   ['chat', 'Chat'],
   ['board', 'Board'],
   ['results', 'Results'],
   ['code', 'Code'],
+  ['riders', 'Riders'],
   ['about', 'About'],
 ]
 
@@ -53,6 +54,7 @@ export type HeadNav = {
   base: string
   code?: boolean | undefined
   onShow: (view: Tab) => void
+  riders?: number | undefined
   view: Tab
 }
 
@@ -87,6 +89,7 @@ export function Head(props: {
         ['chat', 'Room', undefined],
         ['results', 'Results', nav.artifacts && nav.artifacts > 0 ? nav.artifacts : undefined],
         ...(nav.code ? ([['code', 'Code', undefined]] as const) : []),
+        ['riders', 'Riders', nav.riders && nav.riders > 0 ? nav.riders : undefined],
         ['traces', 'Traces', undefined],
         ['about', 'About', undefined],
       ]

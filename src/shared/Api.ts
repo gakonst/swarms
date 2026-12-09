@@ -186,7 +186,7 @@ export type Prepared = {
 
 export type Terms = { channels: string | null; charged: string | null; earned: string | null; price: string | null; requests: number }
 
-export type Lent = { at: number; connected: boolean; label: string; name: string } & Terms
+export type Lent = { at: number; connected: boolean; contributor?: string | null; label: string; name: string } & Terms
 
 export type Issued = {
   cli: string
@@ -239,6 +239,7 @@ export type Detail = Summary & {
   contributions: Contribution[]
   failure: Failure | null
   feed: Entry[]
+  handles?: Record<string, string>
   hands: Hand[]
   notes: Note[]
   reason: string | null

@@ -20,7 +20,8 @@ import { PromptRail, type RailItem } from './PromptRail.tsx'
 import { NavigatorPill } from './NavigatorPill.tsx'
 import './rail.css'
 import { code } from './pay.ts'
-import { ago, day, minute, spent } from './format.ts'
+import * as Activity from './activity.ts'
+import { ago, day, duration, minute, spent } from './format.ts'
 import { message as reason, useNow, useVisible, useWallet } from './hooks.ts'
 import { Inline, Markdown } from './Markdown.tsx'
 import { Acts, Chips, flip, held, Picker, send } from './Reactions.tsx'
@@ -371,6 +372,7 @@ export const Room = memo(function Room(props: {
   onItem?: ((item: Drive.Item) => void) | undefined
   onLead?: (() => void) | undefined
   onPeer?: ((id: number) => void) | undefined
+  onRiders?: (() => void) | undefined
   onReload?: (() => void) | undefined
   tray?: ((acts: { ai?: (() => void) | undefined; note: string; stuck: string | undefined }) => ReactNode) | undefined
   peer?: number | undefined
@@ -413,6 +415,7 @@ export const Room = memo(function Room(props: {
   const [closed, setClosed] = useState(false)
   const [all, setAll] = useState(false)
   const [detailOpen, setDetailOpen] = useState(false)
+  const [allThreads, setAllThreads] = useState(false)
   const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(() => new Set())
   const [problem, setProblem] = useState<{ text: string }>()
   const [fresh, setFresh] = useState(0)
@@ -639,8 +642,8 @@ export const Room = memo(function Room(props: {
     element.setSelectionRange(element.value.length, element.value.length)
   }, [id, props.visible, ready])
 
-  const called = new Map(members.map((member) => [member.address, member.handle] as const))
-  const handleOf = (address: string) => called.get(address as `0x${string}`) ?? Mention.short(address)
+  const called = Activity.handleMap(props.swarm, members)
+  const handleOf = (address: string) => called.get(address.toLowerCase()) ?? Mention.short(address)
   const handles = new Set(members.flatMap((member) => [member.handle, Mention.handle(member.address)]))
   const myNames = new Set(me ? [me.handle, Mention.handle(me.address)] : [])
   const gate = Door.gate(wallet, { me })
@@ -1000,10 +1003,22 @@ export const Room = memo(function Room(props: {
     return () => cancelAnimationFrame(frame)
   }, [props.focus, loaded, messages.length])
   const stuck = halt?.why === 'stuck' && !archived ? Drive.plain(Drive.reason(halt)).replace(/^Stuck, here's why:\s*/, '') : undefined
+  const active = Activity.activeThreads(props.swarm, props.agents)
+  const workerByItem = new Map((props.swarm.board?.workers ?? []).map((worker) => [worker.item, worker]))
+  const peerById = new Map(peers.map((peer) => [peer.id, peer]))
   const todoLabel = (item: Drive.Item) => {
-    if (item.source === 'human' && item.state === 'open') {
-      return statusNow.phase === 'working' || statusNow.phase === 'starting' ? 'Starting thread' : `Waiting (${statusNow.badge.toLowerCase()})`
+    const worker = workerByItem.get(item.id)
+    if (worker) return 'Worker thread · ' + duration(Math.max(0, now - worker.startedAt))
+    if (item.state === 'flying') return item.turn === null ? 'Worker thread' : 'Lead AI · working'
+    if (item.state === 'held' && item.holder) {
+      const peer = peerById.get(item.holder.agent)
+      const owner = peer ? ' (' + named(peer.owner) + ')' : ''
+      return 'Peer · ' + item.holder.name + owner
     }
+    if (item.source === 'human' && item.state === 'open') {
+      return statusNow.phase === 'working' || statusNow.phase === 'starting' ? 'Starting thread' : 'Waiting (' + statusNow.badge.toLowerCase() + ')'
+    }
+    if (item.state === 'open') return 'Queued'
     return todoWords[item.state]
   }
   const renderTodo = (row: Extract<Row, { kind: 'todo' }>) => {
@@ -1064,8 +1079,7 @@ export const Room = memo(function Room(props: {
             </span>
             <small className="msg-todo-tag">
               <b>{todoLabel(row.item)}</b>
-              {row.item.holder && ` · ${row.item.holder.name}`}
-              {row.item.why && ` · ${row.item.why}`}
+              {row.item.why && ' · ' + row.item.why}
             </small>
           </button>
           {count > 0 && (
@@ -1225,6 +1239,69 @@ export const Room = memo(function Room(props: {
                 >
                   {props.now.secondaryCta.label}
                 </button>
+              </div>
+            )}
+            {active.threads.length > 0 && (
+              <div aria-label="Running threads" className="nowbar-threads">
+                <div className="nowbar-threads-head">
+                  <span className="nowbar-threads-title">
+                    <b>{active.threads.length === 1 ? '1 thread running' : String(active.threads.length) + ' threads running'}</b>
+                    {active.queued > 0 && <span>· {active.queued} queued</span>}
+                    {active.done > 0 && <span>· {active.done} done</span>}
+                  </span>
+                  <span className="nowbar-threads-acts">
+                    {active.threads.length > Limits.WebRoom.runningThreadsMost && (
+                      <button className="nowbar-threads-link" onClick={() => setAllThreads((open) => !open)} type="button">
+                        {allThreads ? 'Show fewer' : 'Show all ' + String(active.threads.length)}
+                      </button>
+                    )}
+                    {props.onRiders && (
+                      <button className="nowbar-threads-link" onClick={props.onRiders} type="button">
+                        Riders →
+                      </button>
+                    )}
+                  </span>
+                </div>
+                <ul className="nowbar-threads-list">
+                  {(allThreads ? active.threads : active.threads.slice(0, Limits.WebRoom.runningThreadsMost)).map((entry) => (
+                    <li key={entry.kind + ':' + String(entry.id)}>
+                      <button
+                        className="thread-row"
+                        data-kind={entry.kind}
+                        onClick={() => {
+                          if (entry.kind === 'worker') props.onItem?.(entry.item)
+                          else if (entry.kind === 'lead') entry.item ? props.onItem?.(entry.item) : props.onLead?.()
+                          else if (entry.kind === 'peer') entry.item ? props.onItem?.(entry.item) : props.onPeer?.(entry.peer.id)
+                          else props.onAgent?.(entry.branch.id)
+                        }}
+                        type="button"
+                      >
+                        <i aria-hidden="true" className="thread-dot" />
+                        <span className="thread-kind">
+                          {entry.kind === 'peer' ? 'Peer · ' + entry.runner : entry.kind === 'branch' ? 'Subagent · ' + entry.runner : entry.runner}
+                        </span>
+                        {entry.kind === 'peer' && <span className="thread-who">{named(entry.owner)}</span>}
+                        <span className="thread-title">
+                          {entry.kind === 'worker' || (entry.kind === 'lead' && entry.id > 0) ? (
+                            <small>#{entry.id}</small>
+                          ) : entry.kind === 'peer' && entry.itemId !== null ? (
+                            <small>#{entry.itemId}</small>
+                          ) : null}
+                          <Inline text={entry.title} />
+                        </span>
+                        <span className="thread-meta">
+                          {entry.kind === 'branch'
+                            ? spent(String(entry.spent))
+                            : entry.kind === 'peer'
+                              ? entry.model
+                              : entry.startedAt
+                                ? duration(Math.max(0, now - entry.startedAt))
+                                : ''}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
               </div>
             )}
             {detailOpen && props.now.detail && <pre className="nowbar-detail">{props.now.detail}</pre>}
@@ -1486,34 +1563,36 @@ export const Room = memo(function Room(props: {
               </div>
             </div>
           ))}
-          {peers.map((one) => (
-            <div className="msg msg-agent msg-peer" data-first="true" data-last="true" data-lit={props.peer === one.id || undefined} key={`p${one.id}`}>
-              <Avatar address={`peer:${one.id}`} handle={one.name} />
-              <div className="msg-col">
-                <button
-                  className="msg-todo msg-agent-open"
-                  data-state={one.state === 'working' ? 'working' : 'done'}
-                  disabled={!props.onPeer}
-                  onClick={() => props.onPeer?.(one.id)}
-                  type="button"
-                >
-                  <span className="msg-agent-who">
-                    <span className="msg-who">
-                      <b>{one.name}</b>
-                      <span>connected</span>
-                      <span>{one.model}</span>
-                      <span>{peerWords[one.state]}</span>
+          {peers
+            .filter((one) => one.state === 'working')
+            .map((one) => (
+              <div className="msg msg-agent msg-peer" data-first="true" data-last="true" data-lit={props.peer === one.id || undefined} key={`p${one.id}`}>
+                <Avatar address={`peer:${one.id}`} handle={one.name} />
+                <div className="msg-col">
+                  <button
+                    className="msg-todo msg-agent-open"
+                    data-state={one.state === 'working' ? 'working' : 'done'}
+                    disabled={!props.onPeer}
+                    onClick={() => props.onPeer?.(one.id)}
+                    type="button"
+                  >
+                    <span className="msg-agent-who">
+                      <span className="msg-who">
+                        <b>{one.name}</b>
+                        <span>connected</span>
+                        <span>{one.model}</span>
+                        <span>{peerWords[one.state]}</span>
+                      </span>
                     </span>
-                  </span>
-                  <span className="msg-todo-title">
-                    {one.item !== null ? `On #${one.item}` : one.done ? `${one.done} ${one.done === 1 ? 'item' : 'items'} done` : 'Waiting for an open item'}
-                    {' · '}
-                    {named(one.owner)}
-                  </span>
-                </button>
+                    <span className="msg-todo-title">
+                      {one.item !== null ? `On #${one.item}` : one.done ? `${one.done} ${one.done === 1 ? 'item' : 'items'} done` : 'Waiting for an open item'}
+                      {' · '}
+                      {named(one.owner)}
+                    </span>
+                  </button>
+                </div>
               </div>
-            </div>
-          ))}
+            ))}
         </div>
         <NavigatorPill
           current={railIndex}

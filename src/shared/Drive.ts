@@ -26,6 +26,8 @@ export type PeerState = 'working' | 'idle' | 'away'
 
 export type Peer = { at: number; done: number; id: number; item: number | null; model: string; name: string; owner: string; seen: number; state: PeerState }
 
+export type Worker = { agent: string; item: number; startedAt: number }
+
 export type Item = {
   at: number
   by?: string
@@ -64,6 +66,7 @@ export type Board = Phase & {
   counts: Record<ItemState, number>
   crew?: Crew
   peers?: Peer[]
+  workers?: Worker[]
   items: Item[]
   plan: Plan | null
   root: number

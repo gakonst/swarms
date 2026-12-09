@@ -65,8 +65,9 @@ if (typeof window !== 'undefined') {
     if (route === '/docs') void import('./Docs.tsx').then((module) => preload('docs', module.Docs))
     if (route === '/faq') void import('./Faq.tsx').then((module) => preload('faq', module.Faq))
     const [, id, tail] =
-      /^\/s\/([^/?#]+)(\/chat|\/code|\/results|\/board|\/traces|\/about|\/[ntc]\/[^/?#]+|\/[ti]\/[0-9]+\/m\/[0-9]+|\/[mi]\/[0-9]+)?\/?(?:[?#]|$)/.exec(path) ??
-      []
+      /^\/s\/([^/?#]+)(\/chat|\/code|\/results|\/riders|\/board|\/traces|\/about|\/[ntc]\/[^/?#]+|\/[ti]\/[0-9]+\/m\/[0-9]+|\/[mi]\/[0-9]+)?\/?(?:[?#]|$)/.exec(
+        path,
+      ) ?? []
     const named = namedRoute(route)
     if (named)
       void warmSwarm()
@@ -167,9 +168,8 @@ const bare = new Set(['/board', '/oauth/authorize', '/cli/login'])
 export function App() {
   const path = usePath()
   const config = useConfig()
-  const matched = /^\/s\/([^/]+)((?:\/chat|\/code|\/results|\/board|\/traces|\/about)|\/[ntc]\/([^/]+)|\/[ti]\/[0-9]+\/m\/[0-9]+|\/[mi]\/[0-9]+)?\/?$/.exec(
-    path,
-  )
+  const matched =
+    /^\/s\/([^/]+)((?:\/chat|\/code|\/results|\/riders|\/board|\/traces|\/about)|\/[ntc]\/([^/]+)|\/[ti]\/[0-9]+\/m\/[0-9]+|\/[mi]\/[0-9]+)?\/?$/.exec(path)
   const named = matched ? undefined : namedRoute(path)
   const found = Names.useNamed(named?.name)
   const swarm = matched?.[1] ? decodeURIComponent(matched[1]) : typeof found === 'object' && found ? found.swarm : undefined
@@ -182,11 +182,13 @@ export function App() {
         ? 'code'
         : tail === '/results'
           ? 'results'
-          : tail === '/traces'
-            ? 'traces'
-            : tail === '/about'
-              ? 'about'
-              : 'chat'
+          : tail === '/riders'
+            ? 'riders'
+            : tail === '/traces'
+              ? 'traces'
+              : tail === '/about'
+                ? 'about'
+                : 'chat'
   const free = !!named && found === null
   const idea = free ? problems.find((each) => each.id === named?.name) : undefined
   const rider = /^\/u\/([^/]+)\/?$/.exec(path)?.[1]

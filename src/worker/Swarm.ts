@@ -785,7 +785,12 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     if (id && !this.kv.get<number>('archivedAt')) Drive.ensure(this)
     return {
       about: About.read(this),
-      board: Drive.view(this),
+      board: (() => {
+        const current = Drive.view(this)
+        if (!current) return null
+        const active = Workers.running(this).map((row) => ({ agent: row.agent, item: row.item, startedAt: row.started_at }))
+        return active.length ? { ...current, workers: active } : current
+      })(),
       cause: this.cause(),
       lenders: Pool.lenders(this.kv)
         .filter((one) => Pool.usable(this.kv, one.rider))

@@ -762,6 +762,27 @@ function boarded(view: Pick<View, 'board' | 'lenders' | 'lenderPool'>, host: `0x
   }
 }
 
+async function rosterHandles(
+  env: Cloudflare.Env,
+  row: Pick<Store.Row, 'ai' | 'creator'>,
+  view: Pick<View, 'board' | 'lenders' | 'lenderPool'>,
+  contributions: readonly { contributor: string }[],
+) {
+  const raw = new Set<`0x${string}`>()
+  const take = (value: string | null | undefined) => {
+    if (value && /^0x[0-9a-f]{40}$/i.test(value)) raw.add(value.toLowerCase() as `0x${string}`)
+  }
+  take(row.creator)
+  take(row.ai)
+  for (const one of view.lenders ?? []) take(one)
+  for (const one of view.lenderPool?.members ?? []) take(one.rider)
+  for (const one of view.board?.peers ?? []) take(one.owner)
+  for (const one of view.board?.items ?? []) take(one.by)
+  for (const one of contributions) take(one.contributor)
+  const found = await Store.handles(env, [...raw]).catch(() => new Map<string, string>())
+  return found.size ? Object.fromEntries(found) : undefined
+}
+
 function missing() {
   return Problem.fail(Limits.Http.missing, 'not_found', 'No swarm has this id.')
 }
@@ -1010,7 +1031,7 @@ export async function stamped(env: Cloudflare.Env, input: Input<'swarm'>, feed =
 
   const { ledger, row, view } = loaded
   resume(env, [Store.summary(row)])
-  const wallet = await Runtime.swarmWallet(env, row.id)
+  const [wallet, handles] = await Promise.all([Runtime.swarmWallet(env, row.id), rosterHandles(env, row, view, ledger.contributions)])
   const detail: Detail = {
     ...Store.summary(row),
     ...(wallet ? { wallet } : {}),
@@ -1020,6 +1041,7 @@ export async function stamped(env: Cloudflare.Env, input: Input<'swarm'>, feed =
     contributions: ledger.contributions,
     failure: view.failure ?? null,
     feed: view.feed,
+    ...(handles ? { handles } : {}),
     hands: view.hands,
     notes: ledger.notes(new Set(view.steered)),
     reason: Store.reasoned(row, view.reason ?? null),
@@ -1043,7 +1065,7 @@ export async function get(env: Cloudflare.Env, input: Input<'swarm'>): Promise<P
   if (!loaded) return missing()
 
   const { ledger, row, view } = loaded
-  const wallet = await Runtime.swarmWallet(env, row.id)
+  const [wallet, handles] = await Promise.all([Runtime.swarmWallet(env, row.id), rosterHandles(env, row, view, ledger.contributions)])
   return Problem.ok({
     ...Store.summary(row),
     ...(wallet ? { wallet } : {}),
@@ -1052,6 +1074,7 @@ export async function get(env: Cloudflare.Env, input: Input<'swarm'>): Promise<P
     code: coded(env, row, view.code),
     contributions: ledger.contributions,
     failure: view.failure ?? null,
+    ...(handles ? { handles } : {}),
     hands: view.hands,
     notes: ledger.notes(new Set(view.steered)),
     reason: Store.reasoned(row, view.reason ?? null),

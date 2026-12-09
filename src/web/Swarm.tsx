@@ -17,7 +17,10 @@ import { Lost } from './Lost.tsx'
 import { Machines } from './Machines.tsx'
 import { Overlay } from './Overlay.tsx'
 import * as Now from './now.ts'
+import * as Setup from '../shared/Setup.ts'
+import * as Activity from './activity.ts'
 import { Results } from './Results.tsx'
+import { Riders } from './Riders.tsx'
 import { Room } from './Room.tsx'
 import * as Pay from './pay.ts'
 import { at, Explainer, Head, type Tab } from './Strip.tsx'
@@ -213,7 +216,7 @@ export function Swarm(props: {
   return (
     <article className="swarm" data-view={view}>
       <Head
-        nav={{ artifacts: artifacts.length, base, code: !!swarm.code, onShow: show, view }}
+        nav={{ artifacts: artifacts.length, base, code: !!swarm.code, onShow: show, riders: Activity.roster(swarm, members, []).totals.riders, view }}
         now={now}
         onBack={archived || !hosted ? undefined : (anchor) => steer('', anchor)}
         swarm={swarm}
@@ -263,6 +266,7 @@ export function Swarm(props: {
             onMessages={heard}
             onReload={reload}
             onResults={() => show('results')}
+            onRiders={() => show('riders')}
             onThread={setReplying}
             tray={({ ai, note, stuck }) => (
               <Plus
@@ -303,6 +307,28 @@ export function Swarm(props: {
             />
           )}
           {view === 'code' && <Code repo={swarm.code} swarm={swarm.id} />}
+          {view === 'riders' && (
+            <Riders
+              config={props.config}
+              members={members}
+              onBack={hosted && !archived ? (anchor) => steer('', anchor) : undefined}
+              onConnect={welcomes && !archived ? () => setJoining(true) : undefined}
+              onItem={(picked) => {
+                setAgent(undefined)
+                setLeading(false)
+                setPeer(undefined)
+                setItem(picked)
+              }}
+              onLend={!archived && hosted && !Setup.planned(swarm.setup) ? (intent) => setLending(intent) : undefined}
+              onPeer={(next) => {
+                setAgent(undefined)
+                setItem(undefined)
+                setLeading(false)
+                setPeer(next)
+              }}
+              swarm={swarm}
+            />
+          )}
           {view === 'about' && (
             <>
               <Explainer swarm={swarm} />

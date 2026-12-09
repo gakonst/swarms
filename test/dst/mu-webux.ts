@@ -1,4 +1,6 @@
+import type * as NicknameModule from '../../src/shared/Nickname.ts'
 import type * as Tree from '../../src/shared/Tree.ts'
+import type * as ActivityModule from '../../src/web/activity.ts'
 import type * as FundingModule from '../../src/web/funding.ts'
 import type * as GroveModule from '../../src/web/grove.ts'
 import type * as NamesModule from '../../src/web/names.ts'
@@ -43,6 +45,8 @@ async function webux(seed: string): Promise<Outcome> {
   const Grove = await load<typeof GroveModule>('src/web/grove.ts')
   const Funding = await load<typeof FundingModule>('src/web/funding.ts')
   const Names = await load<typeof NamesModule>('src/web/names.ts')
+  const Activity = await load<typeof ActivityModule>('src/web/activity.ts')
+  const Nickname = await load<typeof NicknameModule>('src/shared/Nickname.ts')
   applied()
 
   const amounts = ['0.000000', '0.100000', '0.490000', '0.500000', '2.000000', '6.500000']
@@ -173,6 +177,102 @@ async function webux(seed: string): Promise<Outcome> {
           await Names.warm(name)
           a.equal(asked, failures + 1, 'a settled name is not asked again')
         }
+      },
+    ],
+    [
+      'running threads and riders roster show every active runner and resource',
+      () => {
+        const now = 1_700_000_000_000
+        const alice = '0x1111111111111111111111111111111111111111'
+        const bob = '0x2222222222222222222222222222222222222222'
+        const swarm = {
+          board: {
+            cap: 1,
+            counts: { dead: 0, done: 5, flying: 2, held: 1, open: 3 },
+            items: [
+              { at: now - 60_000, id: 10, key: 'k10', source: 'lead', state: 'flying', title: 'Parallel worker task', turn: null },
+              { at: now - 30_000, id: 11, key: 'k11', source: 'lead', state: 'flying', title: 'Lead coordination task', turn: 7 },
+              {
+                at: now - 20_000,
+                holder: { agent: 1, name: 'dev-box', until: now + 60_000 },
+                id: 12,
+                key: 'k12',
+                source: 'agent',
+                state: 'held',
+                title: 'Peer proof task',
+                turn: null,
+              },
+            ],
+            peers: [
+              { at: now - 60_000, done: 4, id: 1, item: 12, model: 'claude-opus-5-5', name: 'dev-box', owner: bob, seen: now - 5000, state: 'working' },
+              { at: now - 300_000, done: 1, id: 2, item: null, model: 'gpt-5', name: 'old-box', owner: alice, seen: now - 200_000, state: 'away' },
+            ],
+            plan: 'claude',
+            state: { at: now, state: 'working' },
+            turns: 10,
+            workers: [{ agent: 'worker:10', item: 10, startedAt: now - 45_000 }],
+          },
+          contributions: [{ amount: '12.000000', at: now - 90_000, contributor: alice, id: 'c1', note: null, tx: '0x1' }],
+          creator: alice,
+          handles: { [alice]: 'alice', [bob]: 'bob' },
+          lenderPool: {
+            last: alice,
+            members: [
+              { at: now - 80_000, calls: 42, inFlight: 2, resting: null, rider: alice, spentMicro: 2_500_000 },
+              { at: now - 70_000, calls: 10, inFlight: 0, resting: now + 60_000, rider: bob, spentMicro: 500_000 },
+            ],
+          },
+          lenders: [alice, bob],
+          setup: null,
+          status: 'running',
+          working: { since: now - 30_000 },
+        } as unknown as Parameters<typeof Activity.activeThreads>[0] & Parameters<typeof Activity.roster>[0]
+        const active = Activity.activeThreads(swarm, undefined)
+        a.equal(active.threads.length, 3, String(active.threads.length))
+        a.equal(active.threads[0]?.kind, 'worker', String(active.threads[0]?.kind))
+        a.equal(active.threads[1]?.kind, 'lead', String(active.threads[1]?.kind))
+        a.equal(active.threads[2]?.kind, 'peer', String(active.threads[2]?.kind))
+        a.equal(active.queued, 3, String(active.queued))
+        a.equal(active.done, 5, String(active.done))
+        const hands = [
+          {
+            at: now - 50_000,
+            channels: null,
+            charged: null,
+            connected: true,
+            contributor: bob,
+            earned: null,
+            label: 'gpu-1',
+            name: 'gpu-1-ab',
+            price: null,
+            requests: 4,
+          },
+          {
+            at: now - 40_000,
+            channels: null,
+            charged: null,
+            connected: false,
+            contributor: null,
+            earned: null,
+            label: 'shared-1',
+            name: 'shared-1-cd',
+            price: null,
+            requests: 0,
+          },
+        ]
+        const built = Activity.roster(swarm, [], hands, now)
+        a.equal(built.totals.riders, 2, String(built.totals.riders))
+        a.equal(built.totals.plansTotal, 2, String(built.totals.plansTotal))
+        a.equal(built.totals.plansReady, 1, String(built.totals.plansReady))
+        a.equal(built.totals.peersWorking, 1, String(built.totals.peersWorking))
+        a.equal(built.totals.handsOnline, 1, String(built.totals.handsOnline))
+        a.equal(built.unattributedHands.length, 1, String(built.unattributedHands.length))
+        a.equal(built.riders[0]?.handle, 'bob', String(built.riders[0]?.handle))
+        a.equal(built.riders[0]?.plan?.state, 'resting', String(built.riders[0]?.plan?.state))
+        a.equal(built.riders[0]?.hands.length, 1, String(built.riders[0]?.hands.length))
+        a.equal(built.riders[1]?.handle, 'alice', String(built.riders[1]?.handle))
+        a.equal(built.riders[1]?.plan?.state, 'active', String(built.riders[1]?.plan?.state))
+        a.deepEqual(Nickname.parse('/solve-p-np/riders'), { name: 'solve-p-np', tail: '/riders' })
       },
     ],
   ]

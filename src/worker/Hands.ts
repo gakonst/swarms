@@ -311,6 +311,6 @@ function usd(value: unknown) {
 export function lent(rows: readonly Row[], listed: readonly Runtime.Listed[] | undefined): Lent[] {
   return rows.map((row) => {
     const found = listed?.find((hand) => hand.name === row.name)
-    return { at: row.created_at, connected: !!found?.connected, label: row.label, name: row.name, ...terms(found) }
+    return { at: row.created_at, connected: !!found?.connected, contributor: row.contributor, label: row.label, name: row.name, ...terms(found) }
   })
 }
