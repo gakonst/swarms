@@ -6,7 +6,7 @@ import * as Timing from './Timing.ts'
 
 export { Channels } from './Channels.ts'
 export { Lobby } from './Lobby.ts'
-export { AgentSession, HandRelay, PlanVault } from './NanocodeApp.ts'
+export { AgentSession, HandRelay, PlanVault, RelayContainer } from './NanocodeApp.ts'
 export { Swarm } from './Swarm.ts'
 export { Vault } from './Vault.ts'
 

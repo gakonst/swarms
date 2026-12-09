@@ -1,4 +1,5 @@
 import { App, HandRelay, PlanVault } from 'nanocode-ts/cloudflare'
+import { RelayContainer } from 'nanocode-ts/plans/cloudflare/container'
 import type { Contracts } from 'nanocode-ts'
 import * as Limits from '../shared/Limits.ts'
 import * as E2b from './E2b.ts'
@@ -7,6 +8,8 @@ import * as Shelf from './Shelf.ts'
 
 export type RuntimeEnv = Cloudflare.Env & {
   HAND_RELAYS?: DurableObjectNamespace<HandRelay>
+  PLAN_RELAY?: DurableObjectNamespace<RelayContainer>
+  PLAN_SECRET?: string
   PLANS?: DurableObjectNamespace<PlanVault>
   SELF?: Fetcher
   SESSIONS: DurableObjectNamespace
@@ -36,6 +39,7 @@ export function options(): App.create.Options<RuntimeEnv> {
     limits: () => ({ max_tokens: Limits.Boundless.defaultMaxTokens }),
     plans: {
       account: (request) => request.headers.get('x-plan-subject') ?? '',
+      relay: (env) => env.PLAN_RELAY!,
       vault: (env) => env.PLANS!,
     },
     subagentBudgets: true,
@@ -60,4 +64,4 @@ export const runtime = createRuntime()
 
 export class AgentSession extends runtime.AgentSession {}
 
-export { HandRelay, PlanVault }
+export { HandRelay, PlanVault, RelayContainer }

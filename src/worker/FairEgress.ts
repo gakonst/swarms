@@ -57,7 +57,18 @@ function swarmStub(env: Cloudflare.Env, swarm: string): PoolStub | null {
 
 function defaultSendPlan(env: Cloudflare.Env): NonNullable<Deps['sendPlan']> {
   const plansNs = (env as { PLANS?: PlanCfEgress.Namespace }).PLANS
+  const relayNs = (env as { PLAN_RELAY?: DurableObjectNamespace }).PLAN_RELAY
+  const planSecret = (env as { PLAN_SECRET?: string }).PLAN_SECRET
   const durable = plansNs ? PlanCfEgress.durable(() => plansNs) : null
+  let codexFetchPromise: Promise<((input: RequestInfo | URL, init?: RequestInit) => Promise<Response>) | undefined> | undefined
+  const getCodexFetch = () => {
+    if (!relayNs || !planSecret) return Promise.resolve(undefined)
+    codexFetchPromise ??= import('nanocode-ts/plans/cloudflare/container').then(({ relay }) => {
+      const relayed = relay(relayNs as never, { name: 'codex-relay', secret: planSecret })
+      return (input: RequestInfo | URL, init?: RequestInit) => relayed.fetch(new Request(input, init))
+    })
+    return codexFetchPromise
+  }
   return async ({ body, endpoint, headers, provider, rider, signal }) => {
     if (!durable) {
       return new Response(JSON.stringify({ error: { message: 'plan vault not configured', type: 'api_error' }, type: 'error' }), {
@@ -66,7 +77,8 @@ function defaultSendPlan(env: Cloudflare.Env): NonNullable<Deps['sendPlan']> {
       })
     }
     const account = durable(env, 'rider:' + rider.toLowerCase())
-    return PlanCoreEgress.send(account, { body, endpoint, headers, method: 'POST', provider }, { signal })
+    const codexFetch = provider === 'codex' ? await getCodexFetch() : undefined
+    return PlanCoreEgress.send(account, { body, endpoint, headers, method: 'POST', provider }, { ...(codexFetch ? { fetch: codexFetch } : {}), signal })
   }
 }
 

@@ -43,7 +43,7 @@ async function seats(seed: string): Promise<Outcome> {
     const lenders = random.int(0, limits.lendersMost)
     const said = Tray.said({ left: random.int(0, 9), lenders, plan: 'Claude', repo: 3, short: random.chance(0.5) })
     for (const act of acts) if (!said[act]?.title.trim() || !said[act]?.sub.trim()) fail(named.said, act + ' has no words')
-    const counted = lenders ? said.lend.sub.startsWith(lenders + ' Claude') : said.lend.sub.startsWith('No Claude')
+    const counted = lenders ? said.lend.sub.startsWith(lenders + ' connected') : said.lend.sub.startsWith('No connected')
     if (!counted) fail(named.said, 'with ' + lenders + ' lenders the lend line says ' + said.lend.sub)
   }
   return { steps, violations }
@@ -128,7 +128,7 @@ export const canaries: Canary[] = [
     seeds,
   },
   {
-    flip: mutant('tray.count', 'src/web/tray.ts', '${at.lenders} ${at.plan}', '${at.plan}'),
+    flip: mutant('tray.count', 'src/web/tray.ts', '${at.lenders} connected', 'connected'),
     invariant: named.said,
     name: 'tray.count',
     scenario: 'tray_seats',

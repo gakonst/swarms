@@ -31,6 +31,14 @@
     { "binding": "SELF", "service": "swarms" },
     { "binding": "SITE", "service": "swarms-site" }
   ],
+  "containers": [
+    {
+      "class_name": "RelayContainer",
+      "image": "./node_modules/nanocode-ts/relay.Dockerfile",
+      "image_build_context": "./node_modules/nanocode-ts",
+      "max_instances": 4
+    }
+  ],
   "durable_objects": {
     "bindings": [
       { "name": "SWARMS", "class_name": "Swarm" },
@@ -38,13 +46,15 @@
       { "name": "SESSIONS", "class_name": "AgentSession" },
       { "name": "HAND_RELAYS", "class_name": "HandRelay" },
       { "name": "PLANS", "class_name": "PlanVault" },
+      { "name": "PLAN_RELAY", "class_name": "RelayContainer" },
       { "name": "CHANNELS", "class_name": "Channels" }
     ]
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["Swarm"] },
     { "tag": "v2", "new_sqlite_classes": ["Lobby"] },
-    { "tag": "v3", "new_sqlite_classes": ["AgentSession", "HandRelay", "PlanVault", "Channels"] }
+    { "tag": "v3", "new_sqlite_classes": ["AgentSession", "HandRelay", "PlanVault", "Channels"] },
+    { "tag": "v4", "new_sqlite_classes": ["RelayContainer"] }
   ]
 }
 

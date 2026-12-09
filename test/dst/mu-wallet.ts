@@ -163,7 +163,8 @@ async function wallet(seed: string): Promise<Outcome> {
           ],
         } as never
         const amount = 1_000_000n
-        const plan = Wallet.machChannelPlan(config, amount, channel, { mach: 5_000_000n, ousd: 5_000_000n, usdce: 1n }, '0xedc53b00')
+        const swarmWallet = '0xab85aC87b6f7885E05B3a710e1B97af56d251855' as const
+        const plan = Wallet.machChannelPlan(config, { amount, to: swarmWallet }, channel, { mach: 5_000_000n, ousd: 5_000_000n, usdce: 1n }, '0xedc53b00')
         a.equal(plan.feeToken, ousd)
         a.equal(plan.calls.length, 1)
         a.equal(plan.calls[0]?.to, escrow)
@@ -178,7 +179,7 @@ async function wallet(seed: string): Promise<Outcome> {
           resolved.scopes?.some((scope) => scope.address.toLowerCase() === escrow && scope.selector === '0xedc53b00'),
           true,
         )
-        const fallback = Wallet.machChannelPlan(config, amount, channel, { mach: 5_000_000n }, '0xedc53b00')
+        const fallback = Wallet.machChannelPlan(config, { amount, to: swarmWallet }, channel, { mach: 5_000_000n }, '0xedc53b00')
         a.equal(fallback.feeToken, usdce)
       },
     ],

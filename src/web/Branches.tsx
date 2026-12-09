@@ -38,7 +38,9 @@ export function Faces(props: { funders: readonly Tree.Funder[]; riders: number }
   if (!props.riders) return null
   return (
     <span aria-label={`${props.riders} rider${props.riders === 1 ? '' : 's'}`} className="faces" role="img">
-      {shown.map((funder) => <Avatar address={funder.who.address!} handle={funder.who.handle} key={funder.who.address} size="small" />)}
+      {shown.map((funder) => (
+        <Avatar address={funder.who.address!} handle={funder.who.handle} key={funder.who.address} size="small" />
+      ))}
       {rest > 0 && <b>+{rest}</b>}
     </span>
   )
@@ -50,7 +52,12 @@ export function Tally(props: { node: Tree.Node }) {
   if (!counts.proven && !counts['in flight'] && !counts['dead end']) return null
   return (
     <span aria-label={`${counts.proven} proven, ${counts['in flight']} in flight, ${counts['dead end']} dead ends`} className="tally" role="img">
-      {proven > 0 && <i data-kind="proven">{'+'.repeat(proven)}{counts.proven > proven ? ` ${counts.proven}` : ''}</i>}
+      {proven > 0 && (
+        <i data-kind="proven">
+          {'+'.repeat(proven)}
+          {counts.proven > proven ? ` ${counts.proven}` : ''}
+        </i>
+      )}
       {counts['in flight'] > 0 && <i data-kind="flight">{'•'.repeat(Math.min(counts['in flight'], Limits.WebBranches.flightMarks))}</i>}
       {counts['dead end'] > 0 && <i data-kind="dead">{'×'.repeat(Math.min(counts['dead end'], Limits.WebBranches.deadMarks))}</i>}
     </span>
@@ -59,7 +66,8 @@ export function Tally(props: { node: Tree.Node }) {
 
 function Line(props: { line: Tree.Line; now: number; spent: string }) {
   const line = props.line
-  const cost = line.spent !== null && line.budget !== null ? spent(line.spent) + ' of ' + usd(line.budget) : Number(props.spent) > 0 ? spent(props.spent) + ' spent' : ''
+  const cost =
+    line.spent !== null && line.budget !== null ? spent(line.spent) + ' of ' + usd(line.budget) : Number(props.spent) > 0 ? spent(props.spent) + ' spent' : ''
   const who = line.run !== null ? 'Run ' + line.run + (line.agent !== null ? ' · agent ' + line.agent : '') : ''
   return (
     <span className="bud-line" data-state={line.state}>
@@ -69,7 +77,11 @@ function Line(props: { line: Tree.Line; now: number; spent: string }) {
         {cost && <span className="bud-cost">{cost}</span>}
         {line.at !== null && line.at > 0 && <time>{ago(line.at, props.now)}</time>}
       </span>
-      {line.text && <span className="bud-text"><Inline text={line.text} /></span>}
+      {line.text && (
+        <span className="bud-text">
+          <Inline text={line.text} />
+        </span>
+      )}
     </span>
   )
 }
@@ -93,6 +105,7 @@ type Props = {
   selected: string
   shape: Shape
   swarm: string
+  wallet?: `0x${string}` | null | undefined
 }
 
 function Bud(props: Props & { depth: number; node: Tree.Node }) {
@@ -117,12 +130,27 @@ function Bud(props: Props & { depth: number; node: Tree.Node }) {
         <Inline text={node.title} />
       </a>
       <span className="bud-meta">
-        <span className="bud-money">{Number(node.money.subtree.pledged) > 0 && cash(node.money.subtree.pledged)}{coming && <i className="bud-coming" title={act.at === 'owed' ? 'Sent, not counted yet' : 'Counting'}>+{cash(coming)}</i>}</span>
+        <span className="bud-money">
+          {Number(node.money.subtree.pledged) > 0 && cash(node.money.subtree.pledged)}
+          {coming && (
+            <i className="bud-coming" title={act.at === 'owed' ? 'Sent, not counted yet' : 'Counting'}>
+              +{cash(coming)}
+            </i>
+          )}
+        </span>
         <Faces funders={node.funders} riders={node.riders} />
         {node.children.length > 0 && <Tally node={node} />}
         {folds && (
-          <button aria-controls={open ? `limbs-${node.id}` : undefined} aria-expanded={open} aria-label={open ? `Fold ${node.title}` : `Show the ${node.children.length} under ${node.title}`} className="bud-fold" onClick={() => props.onFold(node)} type="button">
-            <i aria-hidden="true" />{open ? 'Fold' : `${node.children.length} under it`}
+          <button
+            aria-controls={open ? `limbs-${node.id}` : undefined}
+            aria-expanded={open}
+            aria-label={open ? `Fold ${node.title}` : `Show the ${node.children.length} under ${node.title}`}
+            className="bud-fold"
+            onClick={() => props.onFold(node)}
+            type="button"
+          >
+            <i aria-hidden="true" />
+            {open ? 'Fold' : `${node.children.length} under it`}
           </button>
         )}
       </span>
@@ -160,7 +188,9 @@ function Limb(props: Props & { depth: number; id: string; index: number }) {
       <Bud {...props} node={node} />
       {(shown.length > 0 || proposing) && (
         <ol className="limbs" id={`limbs-${node.id}`}>
-          {shown.map((kid, index) => <Limb {...props} depth={props.depth + 1} id={kid.id} index={index} key={kid.id} />)}
+          {shown.map((kid, index) => (
+            <Limb {...props} depth={props.depth + 1} id={kid.id} index={index} key={kid.id} />
+          ))}
           {hidden.length > 0 && (
             <li className="limb limb-more">
               <button onClick={() => props.onMore(node.id, limit + step)} type="button">
@@ -177,14 +207,20 @@ function Limb(props: Props & { depth: number; id: string; index: number }) {
             <li className="limb limb-propose">
               {composing && (
                 <Overlay anchor={spot} className="compose-card" label="Add a sub-item" onClose={() => props.onCompose(undefined)}>
-                  <Compose config={props.config} onSent={() => props.onCompose(undefined)} parent={node} swarm={props.swarm} />
+                  <Compose config={props.config} onSent={() => props.onCompose(undefined)} parent={node} swarm={props.swarm} wallet={props.wallet} />
                 </Overlay>
               )}
-              <a aria-expanded={composing} aria-haspopup="dialog" href={href(props.propose(node.id))} ref={setSpot} onClick={(event) => {
-                if (!plain(event)) return
-                event.preventDefault()
-                props.onCompose(node.id)
-              }}>
+              <a
+                aria-expanded={composing}
+                aria-haspopup="dialog"
+                href={href(props.propose(node.id))}
+                ref={setSpot}
+                onClick={(event) => {
+                  if (!plain(event)) return
+                  event.preventDefault()
+                  props.onCompose(node.id)
+                }}
+              >
                 <i aria-hidden="true">+</i>Add a sub-item<span>$1+</span>
               </a>
             </li>

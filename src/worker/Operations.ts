@@ -1,5 +1,5 @@
 import { waitUntil } from 'cloudflare:workers'
-import { encodeFunctionData, isAddress } from 'viem'
+import { encodeFunctionData, isAddress, toHex } from 'viem'
 import type { Address, Hex } from 'viem'
 import { Abis } from 'viem/tempo'
 import { z } from 'zod'
@@ -990,8 +990,8 @@ export async function create(env: Cloudflare.Env, input: Input<'create'>, creato
     if (!planted.ok) return planted
   }
   if (!tree && parsed.value.crew !== 'both') await stub(env, row.id).peerCrew(row.id, parsed.value.crew).catch(updating)
-  await logged(Search.swarm(env, swarm))
-  return Problem.ok(Store.summary(row))
+  const [wallet] = await Promise.all([Runtime.swarmWallet(env, row.id), logged(Search.swarm(env, swarm))])
+  return Problem.ok({ ...Store.summary(row), ...(wallet ? { wallet } : {}) })
 }
 
 const firstFeed = Limits.Operations.firstFeed
@@ -2241,8 +2241,11 @@ export async function transfer(env: Cloudflare.Env, input: Input<'transfer'>, or
   const note = row.form === 'tree' ? (request.node && request.node !== Nodes.root ? 'n:' + request.node : null) : request.note || null
   const amount = request.amount === undefined ? null : units(request.amount)
   const memo = Credit.memo(owner, row.id, note)
+  if (request.token === 'mach' && !swarmWallet)
+    return Problem.fail(Limits.Http.upstream, 'unavailable', 'The swarm wallet is not ready for MACH channel funding.')
   const recipient = swarmWallet ?? Chain.recipient
   const token = request.token === 'mach' ? Chain.mach : Chain.tokens[request.token]
+  const channelSalt = request.token === 'mach' ? Credit.salt(toHex(crypto.getRandomValues(new Uint8Array(Limits.SharedCredit.tagBytes))), memo) : undefined
   const query = new URLSearchParams({
     fund: '',
     token: request.token,
@@ -2254,7 +2257,16 @@ export async function transfer(env: Cloudflare.Env, input: Input<'transfer'>, or
     call:
       amount === null
         ? null
-        : { data: encodeFunctionData({ abi: Abis.tip20, args: [recipient, amount, memo], functionName: 'transferWithMemo' }), to: token.address },
+        : request.token === 'mach' && channelSalt
+          ? {
+              data: encodeFunctionData({
+                abi: Abis.tip20ChannelReserve,
+                args: [Chain.boundlessPayee, Chain.boundlessOperator, Chain.mach.address, amount, channelSalt, recipient],
+                functionName: 'open',
+              }),
+              to: Chain.escrow,
+            }
+          : { data: encodeFunctionData({ abi: Abis.tip20, args: [recipient, amount, memo], functionName: 'transferWithMemo' }), to: token.address },
     link: row.form === 'tree' && request.node ? `${origin}${Nickname.path(row)}/t/${request.node}?${query}` : `${origin}${Nickname.path(row)}?${query}`,
     memo,
     memoText: `bytes16(keccak256("gateway:credit:${Credit.chainId}:${owner}:${Credit.app(row.id)}")) ++ bytes16(keccak256("${note ? `note:${row.id}:${note}` : `swarm:${row.id}`}"))`,
@@ -2288,10 +2300,7 @@ export async function contribute(env: Cloudflare.Env, input: Input<'contribution
   const total = credited.value.deposits.reduce((sum, deposit) => sum + Memo.units(deposit.amount), 0n)
   if (row.form === 'tree') {
     const asked = request.node && request.node !== Nodes.root ? request.node : null
-    const tagged =
-      asked && (!guards.tag || credited.value.deposits.some((deposit) => deposit.tag.toLowerCase() === Credit.tag(row.id, 'n:' + asked).toLowerCase()))
-        ? asked
-        : null
+    const tagged = asked && (!guards.tag || credited.value.deposits.some((deposit) => Credit.matchesTag(deposit.tag, row.id, 'n:' + asked))) ? asked : null
     const gift =
       existing ??
       (await Store.give(env, {
@@ -2316,7 +2325,7 @@ export async function contribute(env: Cloudflare.Env, input: Input<'contribution
     return Problem.ok({ contributed: { contribution: Store.contribution(gift), swarm: Store.summary(updated ?? row) }, created: !existing })
   }
   const asked = request.note || null
-  const tagged = asked && credited.value.deposits.some((deposit) => deposit.tag.toLowerCase() === Credit.tag(row.id, asked).toLowerCase()) ? asked : null
+  const tagged = asked && credited.value.deposits.some((deposit) => Credit.matchesTag(deposit.tag, row.id, asked)) ? asked : null
   const text = tagged
   const noteId = text ? await Store.noteId(text) : null
   let written: Store.Gift | null

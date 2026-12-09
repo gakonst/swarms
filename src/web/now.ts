@@ -174,8 +174,6 @@ export function describe(swarm: Detail, ctx: Context = {}): Now {
   const halt = board?.state === 'paused' ? board.halt : null
   const crew = board?.crew ?? 'both'
   const hosted = Drive.hosts(crew)
-  const harness = swarm.setup?.harness ?? 'claude'
-  const plan = planNames[harness]
   const lenders = swarm.lenders ?? []
   const me = ctx.me?.toLowerCase()
   const lending = !!me && lenders.some((one) => one.toLowerCase() === me)
@@ -257,11 +255,11 @@ export function describe(swarm: Detail, ctx: Context = {}): Now {
           tail
     const cta: Now['cta'] =
       !lending && canLend
-        ? { action: 'lend', label: 'Lend my ' + plan + ' to rotate' }
+        ? { action: 'lend', label: 'Lend your account to rotate' }
         : hosted
           ? { action: 'back', label: 'Back from $1' }
           : { action: 'connect', label: 'Connect agent' }
-    const secondaryCta: Now['secondaryCta'] = lending && canLend ? { action: 'unlend', label: 'Stop lending my ' + plan } : null
+    const secondaryCta: Now['secondaryCta'] = lending && canLend ? { action: 'unlend', label: 'Stop lending your account' } : null
     return {
       badge: 'Rate limited',
       cta,
@@ -282,7 +280,7 @@ export function describe(swarm: Detail, ctx: Context = {}): Now {
       halt.plan === 'antigravity'
         ? { action: 'own-ai', label: 'Connect Gemini' }
         : canLend
-          ? { action: 'lend', label: 'Lend my ' + plan }
+          ? { action: 'lend', label: 'Lend your account' }
           : hosted
             ? { action: 'back', label: 'Back from $1' }
             : null
@@ -334,15 +332,15 @@ export function describe(swarm: Detail, ctx: Context = {}): Now {
           ? hosted
             ? { action: 'back', label: 'Back from $1' }
             : { action: 'connect', label: 'Connect agent' }
-          : { action: 'lend', label: 'Lend my ' + plan + ' to rotate' }
+          : { action: 'lend', label: 'Lend your account to rotate' }
         : ctx.canSteer !== false
           ? { action: 'ai', label: 'Tell AI what to try' }
           : canLend && !lenders.length
-            ? { action: 'lend', label: 'Lend my ' + plan }
+            ? { action: 'lend', label: 'Lend your account' }
             : hosted
               ? { action: 'back', label: 'Back from $1' }
               : null
-    const secondaryCta: Now['secondaryCta'] = rate && canLend && lending ? { action: 'unlend', label: 'Stop lending my ' + plan } : null
+    const secondaryCta: Now['secondaryCta'] = rate && canLend && lending ? { action: 'unlend', label: 'Stop lending your account' } : null
     return {
       badge: 'Stuck',
       cta,
@@ -384,12 +382,12 @@ export function describe(swarm: Detail, ctx: Context = {}): Now {
     const headline = connected
       ? 'Not started yet. Connect your agent to pick up work.'
       : canLend
-        ? 'Not started yet. Lend your ' + plan + ' plan or back from $1 to kick it off.'
+        ? 'Not started yet. Lend your account or back from $1 to kick it off.'
         : 'Not started yet. Back from $1 to kick it off.'
     const cta: Now['cta'] = connected
       ? { action: 'connect', label: 'Connect agent' }
       : canLend
-        ? { action: 'lend', label: 'Lend my ' + plan }
+        ? { action: 'lend', label: 'Lend your account' }
         : hosted
           ? { action: 'back', label: 'Back from $1' }
           : null

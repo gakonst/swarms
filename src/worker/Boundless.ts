@@ -112,6 +112,7 @@ function isPaymentMessage(message: string): boolean {
 
 type PaymentPlan = {
   account: NonNullable<Parameters<typeof tempo>[0]>['account']
+  channelId?: `0x${string}`
   currencies: `0x${string}`[]
   mach: boolean
   maxDeposit?: string | undefined
@@ -120,11 +121,12 @@ type PaymentPlan = {
 export async function selectPayment(env: Cloudflare.Env, swarm: string): Promise<PaymentPlan | undefined> {
   const mach = guards.machChannel ? await Wallet.activeMachChannel(env, swarm) : undefined
   if (mach) {
-    const seed = (env as unknown as { SWARMS_WALLET_SEED?: string }).SWARMS_WALLET_SEED
+    const seed = await Wallet.seed(env)
     if (seed) {
       const key = await Wallet.deriveKey(seed, swarm)
       return {
         account: TempoAccount.fromSecp256k1(key, { access: mach.descriptor.payer }),
+        channelId: mach.channelId,
         currencies: [Chain.mach.address],
         mach: true,
         maxDeposit: Memo.decimal(BigInt(mach.deposit)),
@@ -160,7 +162,14 @@ async function mppAttempt(
   }
 }
 
-async function mppFetch(env: Cloudflare.Env, swarm: string, url: string, init: RequestInit, downshift?: () => string | null, attempt = 0): Promise<Response> {
+export async function mppFetch(
+  env: Cloudflare.Env,
+  swarm: string,
+  url: string,
+  init: RequestInit,
+  downshift?: () => string | null,
+  attempt = 0,
+): Promise<Response> {
   const plan = await selectPayment(env, swarm)
   if (!plan) return fetch(url, init)
   const scope = swarm + ':boundless'
@@ -169,7 +178,17 @@ async function mppFetch(env: Cloudflare.Env, swarm: string, url: string, init: R
     const smaller = downshift()
     if (smaller) {
       const retried = await mppAttempt(env, plan, scope, url, { ...init, body: smaller })
-      return retried.response
+      if (retried.response.ok) return retried.response
+    }
+  }
+  if (plan.mach && plan.channelId && response.status === Limits.Http.paymentRequired) {
+    const rotated = await Wallet.rotateMachChannel(env, swarm, plan.channelId)
+    if (rotated) {
+      const nextPlan = await selectPayment(env, swarm)
+      if (nextPlan?.mach) {
+        const next = await mppAttempt(env, nextPlan, scope, url, init)
+        if (next.response.ok) return next.response
+      }
     }
   }
   if (plan.mach && response.status === Limits.Http.paymentRequired) {

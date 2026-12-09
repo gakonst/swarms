@@ -643,36 +643,39 @@ export function machChannelFeeToken(config: Config, balances: Partial<Record<Cur
 
 export function machChannelPlan(
   config: Config,
-  amount: bigint,
+  input: Pick<Payment, 'amount' | 'to'>,
   channel: NonNullable<Config['machChannel']>,
   balances: Partial<Record<Currency, bigint>>,
   openData: Hex,
 ) {
+  if (!input.to || (config.credit && input.to.toLowerCase() === config.credit.recipient.toLowerCase()))
+    throw new Error('Nothing was sent or charged: this swarm wallet is unavailable.')
   const feeToken = machChannelFeeToken(config, balances, channel.feeToken)
   return {
     calls: [{ data: openData, to: channel.escrow }],
     feeToken,
     limits: [
-      { limit: amount, token: channel.token },
+      { limit: input.amount, token: channel.token },
       { limit: '0.1' as const, token: feeToken },
     ],
   }
 }
 
 async function sendMachChannel(config: Config, input: Payment, channel: NonNullable<Config['machChannel']>) {
-  const [{ Accounts, Store }, { dialog, viem }, { encodeFunctionData, http, toHex }, { Abis }] = await Promise.all([
+  const [{ Accounts, Store }, { dialog, viem }, { encodeFunctionData, http, toHex }, { Abis }, Credit] = await Promise.all([
     import('accounts'),
     import('accounts/plugins'),
     import('viem'),
     import('viem/tempo'),
+    import('../shared/Credit.ts'),
   ])
-  const salt = toHex(crypto.getRandomValues(new Uint8Array(Limits.OAuth.secretBytes)))
+  const salt = Credit.salt(toHex(crypto.getRandomValues(new Uint8Array(Limits.SharedCredit.tagBytes))), input.memo)
   const openData = encodeFunctionData({
     abi: Abis.tip20ChannelReserve,
     args: [channel.payee, channel.operator, channel.token, input.amount, salt, input.to],
     functionName: 'open',
   })
-  const plan = machChannelPlan(config, input.amount, channel, state.balances, openData)
+  const plan = machChannelPlan(config, input, channel, state.balances, openData)
   const accounts = Accounts.create({
     chain: config.chainId,
     plugins: [dialog(), viem({ transport: http(config.rpc) })],
@@ -691,8 +694,10 @@ async function sendMachChannel(config: Config, input: Payment, channel: NonNulla
       .sendTransactionSync({
         calls: plan.calls,
         feeToken: plan.feeToken,
+        throwOnReceiptRevert: true,
       })
       .catch(declined)
+    if (receipt.status === 'reverted') throw new Error('Transaction reverted.')
     if (!state.session && receipt.from) apply({ address: receipt.from, type: 'paid' })
     void refresh(config).catch(() => {})
     return receipt.transactionHash

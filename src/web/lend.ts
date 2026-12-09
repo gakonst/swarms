@@ -136,9 +136,10 @@ export type View = { act: Act | null; also: Act | null; body: string; eyebrow: s
 
 export function view(now: Open, plan: Lendable): View {
   const { plan: name, site, tiers } = names[plan]
+  const alt = plan === 'claude' ? 'ChatGPT' : 'Claude'
   const lends = intent(now) === 'lend'
-  const eyebrow = lends ? `Lend my ${name}` : `Take my ${name} back`
-  const after = lends ? 'Lending starts' : `Taking your ${name} back starts`
+  const eyebrow = lends ? 'Lend your account' : 'Take your account back'
+  const after = lends ? 'Lending starts' : 'Taking your account back starts'
   const shown = (tone: View['tone'], title: string, body: string, act: Act | null = null, also: Act | null = null): View => ({
     act,
     also,
@@ -152,23 +153,21 @@ export function view(now: Open, plan: Lendable): View {
       return lends
         ? shown(
             'ask',
-            `Sign in to lend your ${name}`,
-            `Lending lets this swarm run its model calls on your ${name} plan instead of backers' money. Take it back anytime.`,
+            'Sign in to lend your account',
+            "Lending lets this swarm run its model calls on your connected ChatGPT or Claude account instead of backers' money. Take it back anytime.",
             { event: 'sign-in', label: 'Sign in with passkey' },
           )
-        : shown('ask', `Sign in again to take your ${name} back`, `Your session ended. ${after} as soon as you're in.`, {
+        : shown('ask', 'Sign in again to take your account back', `Your session ended. ${after} as soon as you're in.`, {
             event: 'sign-in',
             label: 'Sign in with passkey',
           })
     case 'signing-in':
       return shown('busy', 'Waiting for your passkey…', `${after} as soon as you're in.`)
     case 'needs-plan':
-      return shown(
-        'ask',
-        `Connect your ${name} first`,
-        `This swarm runs on ${name}. Sign in to your ${name} plan (${tiers}) once, and lending starts by itself.`,
-        { event: 'connect', label: `Connect ${name}` },
-      )
+      return shown('ask', 'Connect an AI account first', `Connect your ${name} (${tiers}) or ${alt} account once, and lending starts by itself.`, {
+        event: 'connect',
+        label: `Connect ${name}`,
+      })
     case 'opening':
       return shown('busy', `Opening ${site}…`, `Sign in to ${site} in the window that opens.`)
     case 'pasting':
@@ -187,28 +186,28 @@ export function view(now: Open, plan: Lendable): View {
     case 'linking':
       return shown('busy', `Connecting your ${name}…`, 'Lending starts right after.')
     case 'lending':
-      return shown('busy', `Lending your ${name}…`, `Handing this swarm's model calls to your ${name} plan.`)
+      return shown('busy', 'Lending your account…', "Handing this swarm's model calls to your connected AI account.")
     case 'lent':
       return shown(
         'done',
-        `Your ${name} now runs this swarm.`,
-        "Its model calls use your plan, so backers' money goes to repos and machines. Take it back anytime.",
+        'Your account now runs this swarm.',
+        "Its model calls use your connected plan, so backers' money goes to repos and machines. Take it back anytime.",
         { event: 'close', label: 'Done' },
         { event: 'take-back', label: 'Take it back' },
       )
     case 'taking-back':
-      return shown('busy', `Taking your ${name} back…`, `This swarm stops using your ${name} plan.`)
+      return shown('busy', 'Taking your account back…', 'This swarm stops using your connected account.')
     case 'returned':
-      return shown('done', `Your ${name} is yours again.`, 'This swarm no longer runs on your plan. Lend it again anytime from the +.', {
+      return shown('done', 'Your account is yours again.', 'This swarm no longer runs on your account. Lend it again anytime from the +.', {
         event: 'close',
         label: 'Done',
       })
     case 'failed': {
       const titles: Record<Step, string> = {
         connect: `Your ${name} didn't connect.`,
-        lend: `Couldn't lend your ${name}.`,
+        lend: "Couldn't lend your account.",
         'sign-in': "Sign-in didn't finish.",
-        unlend: `Couldn't take your ${name} back.`,
+        unlend: "Couldn't take your account back.",
       }
       return shown('bad', titles[now.step], now.error, { event: 'retry', label: 'Try again' })
     }

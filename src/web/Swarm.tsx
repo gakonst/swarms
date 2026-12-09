@@ -403,7 +403,7 @@ export function Swarm(props: {
           <Box
             config={props.config}
             focus={focus}
-            known={{ id: swarm.id }}
+            known={{ id: swarm.id, wallet: swarm.wallet }}
             note={steers ? note : ''}
             onClose={() => setRiding(undefined)}
             onDone={reload}

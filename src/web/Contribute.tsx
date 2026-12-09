@@ -55,6 +55,7 @@ export function choose(amount: string, balances: Partial<Record<Currency, bigint
 
 async function payment(config: Config, target: Target, amount: bigint, note: string, token: Currency) {
   if (!config.credit) throw new Error('Paying is not available right now.')
+  if (token === 'mach' && config.machChannel && !target.wallet) throw new Error('Nothing was sent or charged: this swarm wallet is unavailable.')
   const { memo } = await import('../shared/Credit.ts')
   return {
     amount,

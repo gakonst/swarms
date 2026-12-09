@@ -16,8 +16,8 @@ export function actions(seat: Seat): Action[] {
 
 export function said(at: { left: number; lenders: number; plan: string; repo: number; short: boolean }): Record<Action, { sub: string; title: string }> {
   const runs = at.lenders
-    ? `${at.lenders} ${at.plan} ${at.lenders === 1 ? 'subscription runs' : 'subscriptions take turns running'} it.`
-    : `No ${at.plan} subscription runs it yet.`
+    ? `${at.lenders} connected ${at.lenders === 1 ? 'account runs' : 'accounts take turns running'} it.`
+    : 'No connected account runs it yet.'
   return {
     ai: { sub: 'Your next message tells the AI what to try next.', title: 'Steer the AI' },
     back: {
@@ -27,8 +27,8 @@ export function said(at: { left: number; lenders: number; plan: string; repo: nu
       title: 'Back it',
     },
     connect: { sub: 'Claude Code, Codex or any agent with a shell works the Board on your machine.', title: 'Connect your own agent' },
-    lend: { sub: `${runs} Yours runs its model calls on your plan, no money needed.`, title: `Lend my ${at.plan}` },
-    unlend: { sub: `${runs} Yours is one of them.`, title: `Take my ${at.plan} back` },
+    lend: { sub: `${runs} Yours runs its model calls on your plan, no money needed.`, title: 'Lend your account' },
+    unlend: { sub: `${runs} Yours is one of them.`, title: 'Take your account back' },
   }
 }
 
@@ -44,6 +44,6 @@ export function chips(at: { acts: readonly Action[]; hidden: ReadonlySet<Chip>; 
   return out.filter((chip) => !at.hidden.has(chip)).slice(0, Limits.WebSwarm.chips)
 }
 
-export function chipped(plan: string): Record<Chip, string> {
-  return { answer: 'Tell the AI what to do', back: 'Back it from $1', lend: `Lend my ${plan}` }
+export function chipped(_plan: string): Record<Chip, string> {
+  return { answer: 'Tell the AI what to do', back: 'Back it from $1', lend: 'Lend your account' }
 }

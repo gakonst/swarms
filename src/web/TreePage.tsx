@@ -40,13 +40,20 @@ function unfolded(data: TreeView | undefined, selected: string) {
   const told = here().searchParams.get('open')
   const byId = new Map((data?.nodes ?? []).map((node) => [node.id, node] as const))
   const trail: string[] = []
-  for (let node = byId.get(selected); node && node.id !== 'root' && trail.length < Limits.WebTreePage.trailMost; node = node.parent ? byId.get(node.parent) : undefined) trail.push(node.id)
+  for (
+    let node = byId.get(selected);
+    node && node.id !== 'root' && trail.length < Limits.WebTreePage.trailMost;
+    node = node.parent ? byId.get(node.parent) : undefined
+  )
+    trail.push(node.id)
   if (told !== null) return new Set(['root', ...told.split(',').filter(Boolean), ...trail])
   return new Set(['root', ...(byId.get('root')?.children ?? []), ...trail])
 }
 
 function query(pairs: readonly (readonly [string, string])[]) {
-  return pairs.map(([key, value]) => (value ? `${encodeURIComponent(key)}=${value.split(',').map(encodeURIComponent).join(',')}` : `${encodeURIComponent(key)}=`)).join('&')
+  return pairs
+    .map(([key, value]) => (value ? `${encodeURIComponent(key)}=${value.split(',').map(encodeURIComponent).join(',')}` : `${encodeURIComponent(key)}=`))
+    .join('&')
 }
 
 function carried(to: string) {
@@ -58,7 +65,11 @@ function carried(to: string) {
   return kept.length ? `${to}?${query(kept)}` : to
 }
 
-type Panel = { at: 'none' } | { anchor?: HTMLElement | undefined; at: 'riding'; nid: string } | { at: 'composing'; parent: string } | { anchor: HTMLElement | null; at: 'asking'; sent: () => void; text: string }
+type Panel =
+  | { at: 'none' }
+  | { anchor?: HTMLElement | undefined; at: 'riding'; nid: string }
+  | { at: 'composing'; parent: string }
+  | { anchor: HTMLElement | null; at: 'asking'; sent: () => void; text: string }
 
 const closed: Panel = { at: 'none' }
 
@@ -75,12 +86,21 @@ export function TreePage(props: { config: Config | undefined; detail: Detail; id
   const [filter, setFilter] = useState<Grove.Filter>(() => chosen(here().searchParams.get('filter')))
   const [detail, redetail] = usePoll(() => Api.swarm(id, false), null, id)
   Wire.useListed(detail.data)
-  const [tree, retree] = usePoll(() => Api.tree(id, { depth: 2 }), () => (Wire.state(id, 'room') === 'down' ? downMs : null), `tree:${id}`)
+  const [tree, retree] = usePoll(
+    () => Api.tree(id, { depth: 2 }),
+    () => (Wire.state(id, 'room') === 'down' ? downMs : null),
+    `tree:${id}`,
+  )
   const [grove, setGrove] = useState<Grove.Grove | undefined>(() => tree.data && Grove.grow(tree.data))
   const [node, review] = usePoll(() => Api.node(id, selected), null, `node:${id}:${selected}`)
   const [updates, reupdate] = usePoll(() => Api.nodeUpdates(id, selected), null, `updates:${id}:${selected}`)
   const wallet = useWallet()
-  const backing = node.data?.id === selected && node.data.status !== 'proven' && node.data.status !== 'dead end' && !!wallet.session && node.data.funders.some((funder) => funder.who.address === wallet.session?.address)
+  const backing =
+    node.data?.id === selected &&
+    node.data.status !== 'proven' &&
+    node.data.status !== 'dead end' &&
+    !!wallet.session &&
+    node.data.funders.some((funder) => funder.who.address === wallet.session?.address)
   const [burn, reburn] = usePoll(() => Api.burn(id), null, `burn:${id}`)
   const [proofs, reproof, setProofs] = usePoll(() => Api.proofs(id), null, `proofs:${id}`)
   const told = useRef(here().searchParams.has('open'))
@@ -117,7 +137,9 @@ export function TreePage(props: { config: Config | undefined; detail: Detail; id
       if (delta.event === 'funded') redetail()
       if (delta.event === 'proven' && delta.node.proof) {
         const check = delta.node.proof
-        setProofs((current: ProofsView | undefined) => ({ proofs: [{ check, node: delta.node.id, title: delta.node.title }, ...(current?.proofs ?? []).filter((each) => each.node !== delta.node.id)] }))
+        setProofs((current: ProofsView | undefined) => ({
+          proofs: [{ check, node: delta.node.id, title: delta.node.title }, ...(current?.proofs ?? []).filter((each) => each.node !== delta.node.id)],
+        }))
       }
     }
     if (signal.type === 'stir' && signal.cause === 'welcome' && Wire.stirred(signal, 'detail')) {
@@ -160,7 +182,8 @@ export function TreePage(props: { config: Config | undefined; detail: Detail; id
     scrolled.current = selected
     const outer = box.getBoundingClientRect()
     const inner = row.getBoundingClientRect()
-    if (inner.top < outer.top || inner.bottom > outer.bottom) box.scrollTop += inner.top - outer.top - Math.min(outer.height / Limits.WebTreePage.scrollShare, Limits.WebTreePage.scrollMostPx)
+    if (inner.top < outer.top || inner.bottom > outer.bottom)
+      box.scrollTop += inner.top - outer.top - Math.min(outer.height / Limits.WebTreePage.scrollShare, Limits.WebTreePage.scrollMostPx)
   })
 
   useEffect(() => {
@@ -218,7 +241,10 @@ export function TreePage(props: { config: Config | undefined; detail: Detail; id
         const parent = act.parent
         if (!parent) return
         setOpen((current) => (current.has(parent) ? current : new Set([...current, parent])))
-        void Api.tree(id, { depth: 1, root: parent }).then((got) => setGrove((current) => current && Grove.graft(current, got)), () => {})
+        void Api.tree(id, { depth: 1, root: parent }).then(
+          (got) => setGrove((current) => current && Grove.graft(current, got)),
+          () => {},
+        )
         if (chatted) return
         if (phone) navigate(path(made), { keep: true })
         else navigate(carried(path(made)), { keep: true, replace: true })
@@ -240,7 +266,11 @@ export function TreePage(props: { config: Config | undefined; detail: Detail; id
 
   const unfold = (node: Tree.Node) => {
     if (!node.children.length) return
-    if (grove && Grove.missing(grove.nodes, node.id)) void Api.tree(id, { depth: 2, root: node.id }).then((got) => setGrove((current) => current && Grove.graft(current, got)), () => {})
+    if (grove && Grove.missing(grove.nodes, node.id))
+      void Api.tree(id, { depth: 2, root: node.id }).then(
+        (got) => setGrove((current) => current && Grove.graft(current, got)),
+        () => {},
+      )
   }
 
   const fold = (node: Tree.Node) => {
@@ -276,11 +306,21 @@ export function TreePage(props: { config: Config | undefined; detail: Detail; id
   if (!grove)
     return tree.error ? (
       <Lost title="This tree did not load.">
-        <button className="lost-row" onClick={() => retree()} type="button">Try again <span aria-hidden="true">↻</span></button>
-        <Link className="lost-row" to="/ideas">All swarms <span aria-hidden="true">→</span></Link>
+        <button className="lost-row" onClick={() => retree()} type="button">
+          Try again <span aria-hidden="true">↻</span>
+        </button>
+        <Link className="lost-row" to="/ideas">
+          All swarms <span aria-hidden="true">→</span>
+        </Link>
       </Lost>
     ) : (
-      <section aria-busy="true" className="page lost"><span className="lost-orbit" aria-hidden="true"><i /><i /><i /></span></section>
+      <section aria-busy="true" className="page lost">
+        <span className="lost-orbit" aria-hidden="true">
+          <i />
+          <i />
+          <i />
+        </span>
+      </section>
     )
 
   const last = proofs.data?.proofs[0]
@@ -332,149 +372,229 @@ export function TreePage(props: { config: Config | undefined; detail: Detail; id
     </section>
   )
   return (
-    <article className="grove" data-view={view} data-zoom={zoomed || undefined} data-replying={replying !== undefined && !thread ? '' : undefined} data-thread={thread || undefined} data-opened={opened || undefined} data-wire={wired}>
+    <article
+      className="grove"
+      data-view={view}
+      data-zoom={zoomed || undefined}
+      data-replying={replying !== undefined && !thread ? '' : undefined}
+      data-thread={thread || undefined}
+      data-opened={opened || undefined}
+      data-wire={wired}
+    >
       <Head onBack={root ? ride : undefined} swarm={swarm}>
-        <button className="head-item" onClick={() => show('about')} role="menuitem" type="button">About</button>
-        <button className="head-item" onClick={share} role="menuitem" type="button">Share</button>
+        <button className="head-item" onClick={() => show('about')} role="menuitem" type="button">
+          About
+        </button>
+        <button className="head-item" onClick={share} role="menuitem" type="button">
+          Share
+        </button>
         <Edit swarm={swarm} />
-        <button className="head-item" onClick={() => show('board')} role="menuitem" type="button">{count ? 'Threads ' + count : 'Threads'}</button>
-        <button className="head-item" onClick={() => show('results')} role="menuitem" type="button">Results</button>
-        <button className="head-item" onClick={() => show('code')} role="menuitem" type="button">Code</button>
+        <button className="head-item" onClick={() => show('board')} role="menuitem" type="button">
+          {count ? 'Threads ' + count : 'Threads'}
+        </button>
+        <button className="head-item" onClick={() => show('results')} role="menuitem" type="button">
+          Results
+        </button>
+        <button className="head-item" onClick={() => show('code')} role="menuitem" type="button">
+          Code
+        </button>
       </Head>
       <div className="panel panel-chat">
-        <Room board={pinned} config={props.config} items={items} onArtifact={results} onBack={steer} onMessages={heard} onResults={results} onSwarm={root ? ask : undefined} onThread={setReplying} steer={false} swarm={swarm} thread={replying} visible />
+        <Room
+          board={pinned}
+          config={props.config}
+          items={items}
+          onArtifact={results}
+          onBack={steer}
+          onMessages={heard}
+          onResults={results}
+          onSwarm={root ? ask : undefined}
+          onThread={setReplying}
+          steer={false}
+          swarm={swarm}
+          thread={replying}
+          visible
+        />
       </div>
       <Divider label="Resize the chat and the artifacts" name="swarm" />
       <section aria-label="Artifacts" className="pane" data-open={opened || undefined}>
-      <Tabs base={base} board={count ? `Threads ${count}` : 'Threads'} onShow={show} open={opened ? { label: 'Thread', onClose: thread ? close : unthread } : undefined} view={view} zoom={{ on: zoomed, onToggle: zoom }} />
-      {(seen.has('board') || seen.has('chat')) && (
-        <div className="grove-body panel panel-board" hidden={view !== 'board' && view !== 'chat'}>
-          <section aria-label="Threads" className="grove-tree">
-            <Filters filter={filter} nodes={nodes} onFilter={filtered} />
-            <div className="grove-scroll" data-finding={(thread && !nodes[selected] && !node.error && settled !== selected) || undefined} ref={scroller}>
-              <Branches
-                composing={composing}
-                config={props.config}
-                filter={filter}
-                fresh={fresh}
-                landed={grove.landed}
-                more={more}
-                nodes={nodes}
-                now={now}
-                onCompose={(nid) => (nid ? setPanel({ at: 'composing', parent: nid }) : shut('composing'))}
-                onFold={fold}
-                onMore={(nid, count) => setMore((current) => ({ ...current, [nid]: count }))}
-                onPick={pick}
-                open={open}
-                path={path}
-                propose={propose}
-                selected={selected === 'root' ? '' : selected}
-                shape={scene.has('spine') ? 'spine' : 'tree'}
-                swarm={id}
-              />
-            </div>
-            <Since id={id} nodes={nodes} now={now} />
-          </section>
-        </div>
-      )}
-      {seen.has('results') && (
-        <div className="panel panel-page" hidden={view !== 'results'}>
-          <Headline burn={burn.data?.burn} headline={head} id={id} last={last} now={now} />
-          {proofs.data && proofs.data.proofs.length > 0 ? (
-            <ol className="proofs">
-              {proofs.data.proofs.map((proof) => (
-                <li key={proof.node}>
-                  <Link className="proof" keep to={path(proof.node)}><Mark status="proven" /><Inline text={proof.title} /><time>{ago(proof.check.at, now)}</time></Link>
-                </li>
-              ))}
-            </ol>
-          ) : (
-            <p className="tree-empty">Nothing proven yet. What Lean checks lands here.</p>
-          )}
-        </div>
-      )}
-      {seen.has('code') && (
-        <div className="panel panel-page" hidden={view !== 'code'}>
-          {swarm.code ? (
-            <Code repo={swarm.code} swarm={id} />
-          ) : repo ? (
-            <>
-              <p className="code-lead">Every proven item is a commit in <a href={`https://github.com/${repo}`} rel="noreferrer" target="_blank">{repo} ↗</a></p>
+        <Tabs
+          base={base}
+          board={count ? `Threads ${count}` : 'Threads'}
+          onShow={show}
+          open={opened ? { label: 'Thread', onClose: thread ? close : unthread } : undefined}
+          view={view}
+          zoom={{ on: zoomed, onToggle: zoom }}
+        />
+        {(seen.has('board') || seen.has('chat')) && (
+          <div className="grove-body panel panel-board" hidden={view !== 'board' && view !== 'chat'}>
+            <section aria-label="Threads" className="grove-tree">
+              <Filters filter={filter} nodes={nodes} onFilter={filtered} />
+              <div className="grove-scroll" data-finding={(thread && !nodes[selected] && !node.error && settled !== selected) || undefined} ref={scroller}>
+                <Branches
+                  composing={composing}
+                  config={props.config}
+                  filter={filter}
+                  fresh={fresh}
+                  landed={grove.landed}
+                  more={more}
+                  nodes={nodes}
+                  now={now}
+                  onCompose={(nid) => (nid ? setPanel({ at: 'composing', parent: nid }) : shut('composing'))}
+                  onFold={fold}
+                  onMore={(nid, count) => setMore((current) => ({ ...current, [nid]: count }))}
+                  onPick={pick}
+                  open={open}
+                  path={path}
+                  propose={propose}
+                  selected={selected === 'root' ? '' : selected}
+                  shape={scene.has('spine') ? 'spine' : 'tree'}
+                  swarm={id}
+                  wallet={swarm.wallet}
+                />
+              </div>
+              <Since id={id} nodes={nodes} now={now} />
+            </section>
+          </div>
+        )}
+        {seen.has('results') && (
+          <div className="panel panel-page" hidden={view !== 'results'}>
+            <Headline burn={burn.data?.burn} headline={head} id={id} last={last} now={now} />
+            {proofs.data && proofs.data.proofs.length > 0 ? (
               <ol className="proofs">
-                {proofs.data?.proofs.map((proof) => (
+                {proofs.data.proofs.map((proof) => (
                   <li key={proof.node}>
-                    <a className="proof" href={`https://github.com/${proof.check.repo}/commit/${proof.check.commit}`} rel="noreferrer" target="_blank"><code>{proof.check.commit.slice(0, Limits.Web.commitChars)}</code><span>{proof.check.theorem}</span><time>{ago(proof.check.at, now)}</time></a>
+                    <Link className="proof" keep to={path(proof.node)}>
+                      <Mark status="proven" />
+                      <Inline text={proof.title} />
+                      <time>{ago(proof.check.at, now)}</time>
+                    </Link>
                   </li>
                 ))}
               </ol>
-            </>
-          ) : (
-            <p className="tree-empty">No code yet. Each proof lands here as a commit once Lean checks it.</p>
-          )}
-        </div>
-      )}
-      {seen.has('about') && (
-        <div className="panel panel-page" hidden={view !== 'about'}>
-          <Explainer spec={root?.spec} swarm={{ ...swarm, goal: '' }} />
-        </div>
-      )}
-      {thread && (
-        <aside
-          aria-label="Thread"
-          className="thread"
-          onKeyDown={(event) => {
-            if (event.key !== 'Escape' || event.defaultPrevented || (event.target instanceof Element && event.target.closest('.overlay'))) return
-            event.preventDefault()
-            close()
-          }}
-          {...swiped}
-        >
-          <header className="thread-head">
-            <button aria-label="Close the thread" className="thread-close" onClick={close} type="button"><span aria-hidden="true" className="thread-x">×</span><span aria-hidden="true" className="thread-back">‹</span></button>
-            <p><b>Thread</b><span><i aria-hidden="true">#</i>general</span></p>
-          </header>
-          <div className="thread-body">
-            {talked[selected]?.replies && (
-              <p className="thread-talked">
-                <span><i aria-hidden="true">#</i>general</span>
-                <ThreadLink lit={false} name={(address) => members.find((member) => member.address.toLowerCase() === address.toLowerCase())?.handle ?? address} now={now} onOpen={() => navigate(`${base}/board?thread=${talked[selected]?.id}`, { keep: true, replace: !phone })} replies={talked[selected]!.replies!} />
-              </p>
+            ) : (
+              <p className="tree-empty">Nothing proven yet. What Lean checks lands here.</p>
             )}
-            <NodePanel
-              config={props.config}
-              error={node.error}
-              nid={selected}
-              nodes={nodes}
-              now={now}
-              onChanged={() => {
-                review()
-                reupdate()
-                redetail()
-              }}
-              onRide={(anchor) => setPanel((current) => (!anchor && current.at === 'riding' && current.nid === selected ? current : { anchor, at: 'riding', nid: selected }))}
-              swarm={id}
-              updates={updates.data?.deltas}
-              view={node.data?.id === selected ? node.data : undefined}
-            />
           </div>
-          {nodes[selected] && (
-            <Composer
-              config={props.config}
-              disabled={Grove.closed(nodes[selected]!) ? 'This thread has ended.' : undefined}
-              fine={backing ? 'Goes to the agent working on this item, with your money on it behind it.' : 'A note on this item, free. Five a day; triage may turn it into an item.'}
-              label={backing ? 'Steer this item' : 'Message this thread'}
-              onPost={async (text) => {
-                if (backing) await Api.steerNode(id, selected, { amount: '0', note: text })
-                else await Api.suggest(id, { parent: selected, text })
-                review()
-                reupdate()
-              }}
-              placeholder={backing ? 'Steer this item' : 'Message this thread'}
-            />
-          )}
-        </aside>
-      )}
-      {replying !== undefined && !thread && <ChatThread config={props.config} id={replying} items={items} key={replying} onClose={unthread} swarm={id} />}
+        )}
+        {seen.has('code') && (
+          <div className="panel panel-page" hidden={view !== 'code'}>
+            {swarm.code ? (
+              <Code repo={swarm.code} swarm={id} />
+            ) : repo ? (
+              <>
+                <p className="code-lead">
+                  Every proven item is a commit in{' '}
+                  <a href={`https://github.com/${repo}`} rel="noreferrer" target="_blank">
+                    {repo} ↗
+                  </a>
+                </p>
+                <ol className="proofs">
+                  {proofs.data?.proofs.map((proof) => (
+                    <li key={proof.node}>
+                      <a className="proof" href={`https://github.com/${proof.check.repo}/commit/${proof.check.commit}`} rel="noreferrer" target="_blank">
+                        <code>{proof.check.commit.slice(0, Limits.Web.commitChars)}</code>
+                        <span>{proof.check.theorem}</span>
+                        <time>{ago(proof.check.at, now)}</time>
+                      </a>
+                    </li>
+                  ))}
+                </ol>
+              </>
+            ) : (
+              <p className="tree-empty">No code yet. Each proof lands here as a commit once Lean checks it.</p>
+            )}
+          </div>
+        )}
+        {seen.has('about') && (
+          <div className="panel panel-page" hidden={view !== 'about'}>
+            <Explainer spec={root?.spec} swarm={{ ...swarm, goal: '' }} />
+          </div>
+        )}
+        {thread && (
+          <aside
+            aria-label="Thread"
+            className="thread"
+            onKeyDown={(event) => {
+              if (event.key !== 'Escape' || event.defaultPrevented || (event.target instanceof Element && event.target.closest('.overlay'))) return
+              event.preventDefault()
+              close()
+            }}
+            {...swiped}
+          >
+            <header className="thread-head">
+              <button aria-label="Close the thread" className="thread-close" onClick={close} type="button">
+                <span aria-hidden="true" className="thread-x">
+                  ×
+                </span>
+                <span aria-hidden="true" className="thread-back">
+                  ‹
+                </span>
+              </button>
+              <p>
+                <b>Thread</b>
+                <span>
+                  <i aria-hidden="true">#</i>general
+                </span>
+              </p>
+            </header>
+            <div className="thread-body">
+              {talked[selected]?.replies && (
+                <p className="thread-talked">
+                  <span>
+                    <i aria-hidden="true">#</i>general
+                  </span>
+                  <ThreadLink
+                    lit={false}
+                    name={(address) => members.find((member) => member.address.toLowerCase() === address.toLowerCase())?.handle ?? address}
+                    now={now}
+                    onOpen={() => navigate(`${base}/board?thread=${talked[selected]?.id}`, { keep: true, replace: !phone })}
+                    replies={talked[selected]!.replies!}
+                  />
+                </p>
+              )}
+              <NodePanel
+                config={props.config}
+                error={node.error}
+                nid={selected}
+                nodes={nodes}
+                now={now}
+                onChanged={() => {
+                  review()
+                  reupdate()
+                  redetail()
+                }}
+                onRide={(anchor) =>
+                  setPanel((current) => (!anchor && current.at === 'riding' && current.nid === selected ? current : { anchor, at: 'riding', nid: selected }))
+                }
+                swarm={id}
+                updates={updates.data?.deltas}
+                view={node.data?.id === selected ? node.data : undefined}
+                wallet={swarm.wallet}
+              />
+            </div>
+            {nodes[selected] && (
+              <Composer
+                config={props.config}
+                disabled={Grove.closed(nodes[selected]!) ? 'This thread has ended.' : undefined}
+                fine={
+                  backing
+                    ? 'Goes to the agent working on this item, with your money on it behind it.'
+                    : 'A note on this item, free. Five a day; triage may turn it into an item.'
+                }
+                label={backing ? 'Steer this item' : 'Message this thread'}
+                onPost={async (text) => {
+                  if (backing) await Api.steerNode(id, selected, { amount: '0', note: text })
+                  else await Api.suggest(id, { parent: selected, text })
+                  review()
+                  reupdate()
+                }}
+                placeholder={backing ? 'Steer this item' : 'Message this thread'}
+              />
+            )}
+          </aside>
+        )}
+        {replying !== undefined && !thread && <ChatThread config={props.config} id={replying} items={items} key={replying} onClose={unthread} swarm={id} />}
       </section>
       {asking && root && (
         <Overlay anchor={asking.anchor} className="compose-card" label="Add it to the board" onClose={() => shut('asking')}>
@@ -492,10 +612,22 @@ export function TreePage(props: { config: Config | undefined; detail: Detail; id
             parent={root}
             said={asking.text}
             swarm={id}
+            wallet={swarm.wallet}
           />
         </Overlay>
       )}
-      {riding && nodes[riding.nid] && <Ride anchor={riding.anchor} config={props.config} key={riding.nid} node={nodes[riding.nid]!} onClose={() => shut('riding')} onDone={() => redetail()} swarm={id} />}
+      {riding && nodes[riding.nid] && (
+        <Ride
+          anchor={riding.anchor}
+          config={props.config}
+          key={riding.nid}
+          node={nodes[riding.nid]!}
+          onClose={() => shut('riding')}
+          onDone={() => redetail()}
+          swarm={id}
+          wallet={swarm.wallet}
+        />
+      )}
     </article>
   )
 }

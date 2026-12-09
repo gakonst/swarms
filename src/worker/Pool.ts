@@ -115,7 +115,7 @@ export function lend(kv: Kv, rider: string, on: boolean, now: number) {
   if (on === had) return false
   if (on && list.length >= Limits.Pool.lendersMost) return false
   kv.put('pool', on ? [...list, { at: now, rider: lower(rider) }] : list.filter((one) => one.rider !== lower(rider)))
-  if (!on) kv.delete('pool:read:' + lower(rider))
+  forgetRead(kv, lower(rider))
   return true
 }
 
@@ -367,9 +367,12 @@ export function riders(kv: Kv, row: Pick<Store.Row, 'ai' | 'creator'>): Address[
 }
 
 export function spare(kv: Kv, row: Pick<Store.Row, 'ai' | 'creator'>, rider: string, harness: Setup.Harness, now: number) {
-  return riders(kv, row).some(
-    (one) => one !== lower(rider) && resting(kv, one, now) === null && (kv.get<Read>('pool:read:' + one)?.runs ?? []).includes(harness),
-  )
+  const alt: Setup.Harness | null = harness === 'claude' ? 'codex' : harness === 'codex' ? 'claude' : null
+  return riders(kv, row).some((one) => {
+    if (one === lower(rider) || resting(kv, one, now) !== null) return false
+    const list = kv.get<Read>('pool:read:' + one)?.runs ?? []
+    return list.includes(harness) || (alt !== null && list.includes(alt))
+  })
 }
 
 export function rotated(list: readonly Address[], last: string | undefined): Address[] {

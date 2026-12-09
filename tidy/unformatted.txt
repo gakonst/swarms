@@ -25,11 +25,8 @@ src/web/Art.tsx
 src/web/Artifacts.tsx
 src/web/Authorize.tsx
 src/web/Board.tsx
-src/web/Branches.tsx
 src/web/Card.tsx
-src/web/Channel.tsx
 src/web/Cli.tsx
-src/web/Compose.tsx
 src/web/Cover.tsx
 src/web/Docs.tsx
 src/web/Edit.tsx
@@ -37,14 +34,12 @@ src/web/Explored.tsx
 src/web/Headline.tsx
 src/web/Machines.tsx
 src/web/Markdown.tsx
-src/web/Node.tsx
 src/web/Picture.tsx
 src/web/Reactions.tsx
 src/web/Repo.tsx
 src/web/Results.tsx
 src/web/Traces.tsx
 src/web/Tree.tsx
-src/web/TreePage.tsx
 src/web/Username.tsx
 src/web/api.ts
 src/web/channels.ts
