@@ -160,21 +160,21 @@ function alt(subject: Subject) {
     return `${item.title}. ${Status.pill(item.word)}, ${money}.`
   }
   if (subject.kind === 'about')
-    return 'How it works: ride a lemma, a program or the whole swarm; dollars flow down to work that can start now; Lean decides what is proven; every dead end is kept.'
+    return 'How it works: SETI@home for unused AI tokens. Lend your AI plan, your agent or $1+; a swarm of agents pools it on one hard problem; Lean decides what is proven; every dead end is kept.'
   if (subject.kind === 'docs') return 'Use swarms from code: a public REST API and an MCP server.'
   if (subject.kind === 'ideas')
     return `All ideas on Swarms: ${subject.field.swarms
       .slice(0, Limits.Share.named)
       .map((item) => item.title)
       .join(', ')}.`
-  if (subject.kind === 'new') return 'What breakthrough are you after? Start a swarm.'
-  return `Swarms: back an idea, AI builds it. ${subject.field.working} working now, ${subject.field.open + subject.field.ideas.length} ideas.`
+  if (subject.kind === 'new') return 'What should we solve together? Start a swarm on your idle AI.'
+  return `Swarms: SETI@home for unused AI tokens. ${subject.field.working} working now, ${subject.field.open + subject.field.ideas.length} ideas.`
 }
 
 export function title(subject: Subject) {
   if (subject.kind === 'swarm' || subject.kind === 'idea' || subject.kind === 'tree' || subject.kind === 'node') return `${subject.item.title} · Swarms`
   return {
-    about: 'Swarm riders · Swarms',
+    about: 'How it works · Swarms',
     docs: 'API and MCP · Swarms',
     home: 'Swarms · SETI@home for unused AI tokens',
     ideas: 'All swarms · Swarms',
@@ -249,7 +249,7 @@ export function headline(item: Cards.Grove) {
 
 export function describe(subject: Subject) {
   if (subject.kind === 'tree')
-    return `${headline(subject.item)} Ride a lemma, a program or the whole swarm. Lean decides what is proven, and every dead end is kept.`
+    return `${headline(subject.item)} Lend your AI or chip in $1+ on a lemma, a program or the whole swarm. Lean decides what is proven, and every dead end is kept.`
   if (subject.kind === 'node') {
     const item = subject.item
     const money = item.ridden > 0 ? `${Answer.cash(item.ridden)} ridden, ${Answer.cash(item.spent)} spent.` : 'No riders yet.'
@@ -260,10 +260,11 @@ export function describe(subject: Subject) {
     const money = item.balance > 0 ? `${Answer.cash(item.balance)} balance from ${backers(item.backers)}` : 'No riders yet'
     return `${Status.pill(item.word)} · ${money}. ${item.pitch || Status.line(item.word)}`.slice(0, Limits.Share.descriptionChars)
   }
-  if (subject.kind === 'idea') return `${subject.item.pitch} Ride it with a few dollars and AI agents start on it, in public.`
-  if (subject.kind === 'new') return 'Ask AI to figure out or build anything. Chip in a few dollars and AI agents work on it, in public.'
+  if (subject.kind === 'idea') return `${subject.item.pitch} Lend your idle AI or chip in $1+, and a swarm of agents starts on it in public.`
+  if (subject.kind === 'new')
+    return 'What should we solve together? Lend your AI plan, plug in your agent, or chip in $1+, and a swarm of agents works on it in public.'
   if (subject.kind === 'about')
-    return 'Ride a lemma, a program or the whole swarm. Your dollars flow down the tree to work that can start now, Lean decides what is proven, and every dead end is kept.'
+    return 'SETI@home for unused AI tokens: lend your AI plan, your agent or $1+ to a lemma, a program or the whole swarm. Lean decides what is proven, and every dead end is kept.'
   if (subject.kind === 'docs') return 'Everything on Swarms is a public REST API and an MCP server. Reading is free and needs no account.'
   return blurb
 }

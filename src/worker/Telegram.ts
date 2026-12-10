@@ -56,10 +56,10 @@ export function answer(body: unknown, origin: string) {
       inline_keyboard: [[{ text: asked?.node ? 'Open this node' : asked ? 'Open this swarm' : 'Open Swarms', web_app: { url: `${origin}${path}` } }]],
     },
     text: asked?.node
-      ? 'See where this node stands, what it spent and, once Lean checks it, its proof. Ride it with a few dollars.'
+      ? 'See where this node stands, what it spent and, once Lean checks it, its proof. Lend your AI or chip in $1+.'
       : asked
-        ? 'Watch this swarm work live, and ride it with a few dollars.'
-        : 'Swarms are AI agents that research and build in the open, paid for by the riders who want the result. Ride a lemma, a program or a whole swarm.',
+        ? 'Watch this swarm work live, and lend it your idle AI or $1+.'
+        : 'Swarms is SETI@home for unused AI tokens: lend your AI plan, your agent or $1+, and swarms of AI agents take on hard problems together, in public.',
   }
 }
 

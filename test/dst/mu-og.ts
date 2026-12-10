@@ -396,7 +396,7 @@ async function og(seed: string): Promise<Outcome> {
         a.equal(shared.title, 'Does P = NP? · Swarms')
         a.equal(
           shared.description,
-          '1 proven · 2 on the frontier · 1 in flight · 1 dead end · $3.50 spent. Ride a lemma, a program or the whole swarm. Lean decides what is proven, and every dead end is kept.',
+          '1 proven · 2 on the frontier · 1 in flight · 1 dead end · $3.50 spent. Lend your AI or chip in $1+ on a lemma, a program or the whole swarm. Lean decides what is proven, and every dead end is kept.',
         )
         a.doesNotMatch(shared.description, / of /)
         a.match(html, /<meta property="og:image" content="https:\/\/swarms\.example\/og\/s\/pnp\/card\.png\?v=[a-z0-9]+">/)

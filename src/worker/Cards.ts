@@ -384,15 +384,15 @@ export function ideas(fonts: Fonts, field: Field, width: number, height: number)
 }
 
 export function start(fonts: Fonts, field: Field, width: number, height: number): Scene {
-  const rows = [{ text: 'What should AI figure out or build?' }, { fill: quiet, text: 'Chip in a few dollars. Agents work on it in public.' }]
+  const rows = [{ text: 'What should we solve together?' }, { fill: quiet, text: 'Lend your idle AI or chip in $1+.' }]
   void field
   return card(fonts, width, height, { kicker: 'Swarms', rows, title: 'Start a swarm' }, (hub, k) => draw(flock('new'), hub, k, 'new', -1, 1))
 }
 
 export function about(fonts: Fonts, width: number, height: number): Scene {
   const rows = [
-    'Ride a lemma, a program or the whole swarm',
-    'Money flows down to work that can start now',
+    'Lend your AI plan, your agent or $1+',
+    'A swarm pools it on one hard problem',
     'Lean decides what is proven',
     'Every dead end is kept, with why',
   ].map((text) => ({ text }))

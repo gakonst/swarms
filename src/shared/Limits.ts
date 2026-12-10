@@ -606,7 +606,7 @@ export const Telegram = {
 } as const
 
 export const Share = {
-  look: 3,
+  look: 4,
   card: { height: 630, width: 1200 },
   poster: { height: 675, width: 1200 },
   video: { height: 720, width: 1280 },

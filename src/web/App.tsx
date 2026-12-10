@@ -216,7 +216,7 @@ export function App() {
           : path === '/ideas'
             ? 'All swarms · Swarms'
             : path === '/about'
-              ? 'Swarm riders · Swarms'
+              ? 'How it works · Swarms'
               : path === '/docs'
                 ? 'API and MCP · Swarms'
                 : path === '/faq'
