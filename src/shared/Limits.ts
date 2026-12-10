@@ -667,6 +667,13 @@ export const SharedCredit = {
   tagBytes: 16,
 } as const
 
+export const SharedTopic = {
+  detailMarginChars: 8,
+  minTitleChars: 24,
+  previewTitles: 2,
+  titleChars: 96,
+} as const
+
 export const SharedCrew = {
   wholeFrom: 100,
   tenthsFrom: 10,

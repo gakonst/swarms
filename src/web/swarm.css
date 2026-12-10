@@ -143,12 +143,56 @@
   }
 }
 .msg-todo-title {
-  display: -webkit-box;
+  display: block;
   min-width: 0;
   overflow: hidden;
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.msg-topic {
+  display: grid;
+  gap: 4px;
+}
+.msg-topic-head {
+  display: block;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) {
+  .msg-topic-head:hover .msg-topic-title {
+    text-decoration: underline;
+  }
+}
+.msg-topic-title {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.msg-topic .fold-body {
+  color: var(--soft);
+}
+.msg-traces {
+  display: block;
+  padding: 0;
+}
+.msg-traces .msg-col {
+  width: 100%;
+}
+.item-work-agent {
+  margin-top: 4px;
+  padding-top: 0;
+  border-top: 0;
 }
 .msg-todo-tag {
   display: -webkit-box;

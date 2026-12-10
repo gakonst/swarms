@@ -14,6 +14,7 @@ import * as Local from './local.ts'
 import * as Feed from './feed.ts'
 import * as Now from './now.ts'
 import * as Outbox from './outbox.ts'
+import * as Topic from '../shared/Topic.ts'
 import * as Stream from './stream.ts'
 import * as Scroll from './scroll.ts'
 import { PromptRail, type RailItem } from './PromptRail.tsx'
@@ -1071,15 +1072,21 @@ export const Room = memo(function Room(props: {
               </Link>
             </p>
           )}
-          <button className="msg-todo" data-state={row.item.state} disabled={!props.onItem} onClick={() => props.onItem?.(row.item)} type="button">
-            <span className="msg-todo-title">
-              <Inline text={row.item.title} />
-            </span>
-            <small className="msg-todo-tag">
-              <b>{todoLabel(row.item)}</b>
-              {row.item.why && ' · ' + row.item.why}
-            </small>
-          </button>
+          {(() => {
+            const topic = Topic.splitTitle(row.item.title)
+            return (
+              <button className="msg-todo" data-state={row.item.state} disabled={!props.onItem} onClick={() => props.onItem?.(row.item)} type="button">
+                <strong className="msg-todo-title">
+                  <Inline text={topic.title} />
+                </strong>
+                <small className="msg-todo-tag">
+                  <b>{todoLabel(row.item)}</b>
+                  {topic.detail && ' · ' + topic.detail}
+                  {row.item.why && ' · ' + row.item.why}
+                </small>
+              </button>
+            )
+          })()}
           {count > 0 && (
             <button aria-pressed={props.item === row.item.id} className="msg-thread" onClick={() => props.onItem?.(row.item)} type="button">
               <b>
@@ -1453,11 +1460,29 @@ export const Room = memo(function Room(props: {
                         <span>Open →</span>
                       </button>
                     ) : (
-                      <div className="msg-bubble">
-                        <Fold>
-                          <Inline text={row.text} />
-                        </Fold>
-                      </div>
+                      (() => {
+                        const topic = Topic.splitTitle(row.text)
+                        return (
+                          <div className="msg-bubble msg-topic">
+                            {reply ? (
+                              <button className="msg-topic-head" onClick={reply(row.item)} type="button">
+                                <strong className="msg-topic-title">
+                                  <Inline text={topic.title} />
+                                </strong>
+                              </button>
+                            ) : (
+                              <strong className="msg-topic-title">
+                                <Inline text={topic.title} />
+                              </strong>
+                            )}
+                            {topic.detail && (
+                              <Fold>
+                                <Inline text={topic.detail} />
+                              </Fold>
+                            )}
+                          </div>
+                        )
+                      })()
                     )}
                     {under(row.item)}
                   </div>

@@ -283,6 +283,18 @@ export function Steps(props: { id: string; live: boolean; n: number }) {
   return <Trail following={props.live && shown} id={props.id} kept={kept} key={`${props.id}:${props.n}`} stir={0} turn={props.n} who={undefined} />
 }
 
+export function AgentSteps(props: { id: string; live: boolean; who: string }) {
+  const kept = useRef(new Map<string, Kept>()).current
+  const shown = useVisible()
+  return <Trail following={props.live && shown} id={props.id} kept={kept} key={`${props.id}:who:${props.who}`} stir={0} who={props.who} />
+}
+
+export function LiveSteps(props: { id: string; live: boolean }) {
+  const kept = useRef(new Map<string, Kept>()).current
+  const shown = useVisible()
+  return <Trail following={props.live && shown} id={props.id} kept={kept} key={`${props.id}:live`} stir={0} who={undefined} />
+}
+
 export function Lead(props: {
   branches: readonly Branch[] | undefined
   id: string

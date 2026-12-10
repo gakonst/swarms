@@ -1,6 +1,7 @@
 import { registerHooks } from 'node:module'
 import type * as Api from '../../src/shared/Api.ts'
 import * as Limits from '../../src/shared/Limits.ts'
+import type * as TopicModule from '../../src/shared/Topic.ts'
 import type * as ActivityModule from '../../src/web/activity.ts'
 import type * as BranchingModule from '../../src/worker/Branching.ts'
 import type * as E2bModule from '../../src/worker/E2b.ts'
@@ -33,6 +34,7 @@ const named = {
   e2bExpireSandboxes: 'E2b.sandboxes marks expired running sandboxes as expired before returning',
   shelfSafeDecode: 'Shelf.code returns HTTP 400 on malformed URI sequences instead of throwing URIError',
   branchingUnspent: 'Branching.unspent handles non-finite or negative budget/spent values without throwing',
+  topicTitles: 'Topic.splitTitle and Topic.subagentTask extract crisp single-line titles and strip boilerplate prefixes',
 }
 
 function hooked() {
@@ -67,6 +69,7 @@ async function liveHardening(seed: string): Promise<Outcome> {
   const Filled = await load<typeof FilledModule>('src/worker/Filled.ts')
   const FairEgress = await load<typeof FairEgressModule>('src/worker/FairEgress.ts')
   const Pool = await load<typeof PoolModule>('src/worker/Pool.ts')
+  const Topic = await load<typeof TopicModule>('src/shared/Topic.ts')
   const Activity = await load<typeof ActivityModule>('src/web/activity.ts')
   const Turns = await load<typeof TurnsModule>('src/worker/Turns.ts')
   const Branching = await load<typeof BranchingModule>('src/worker/Branching.ts')
@@ -411,6 +414,23 @@ async function liveHardening(seed: string): Promise<Outcome> {
     if (badNan !== null || badNeg !== null || clampedSpent !== 2_000_000n) {
       fail(named.branchingUnspent, 'Branching.unspent returned unexpected values: ' + JSON.stringify({ badNan, badNeg, clampedSpent: String(clampedSpent) }))
     }
+
+    steps++
+    const parsedLead = Topic.splitTitle(
+      'P versus NP is not solved and remains open. This turn measured learned-clause ablations on 200 random 3-SAT instances. The forget variant keeps speed.',
+    )
+    const parsedExplicit = Topic.splitTitle('**Symmetry + backjumping on bipartite matching**: Extended G(k) to k = 12.')
+    const parsedSubagent = Topic.subagentTask(
+      'Context: a public research swarm on "P vs NP" (not solved, remains open; never claim otherwise).\nAll prior artifacts are in the swarm bucket.\n\nRun learned-clause ablation on 200 3-SAT instances.',
+    )
+    if (
+      /P versus NP is not solved/i.test(parsedLead.title) ||
+      parsedExplicit.title !== 'Symmetry + backjumping on bipartite matching' ||
+      /Context: a public research swarm/i.test(parsedSubagent) ||
+      !parsedSubagent.includes('Run learned-clause ablation')
+    ) {
+      fail(named.topicTitles, 'Topic title extraction kept boilerplate: ' + JSON.stringify({ parsedExplicit, parsedLead, parsedSubagent }))
+    }
   } finally {
     failCreditWorld.restore()
   }
@@ -549,6 +569,13 @@ export const canaries: Canary[] = [
     ),
     invariant: named.shelfSafeDecode,
     name: 'hardening.shelf-safe-decode',
+    scenario: 'live_hardening',
+    seeds,
+  },
+  {
+    flip: mutant('hardening.topic-titles', 'src/shared/Topic.ts', '  stripBoilerplate: true,', '  stripBoilerplate: false,'),
+    invariant: named.topicTitles,
+    name: 'hardening.topic-titles',
     scenario: 'live_hardening',
     seeds,
   },

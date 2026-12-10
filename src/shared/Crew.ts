@@ -1,5 +1,6 @@
 import type { Branch } from './Api.ts'
 import * as Prose from './Prose.ts'
+import * as Topic from './Topic.ts'
 import * as Limits from './Limits.ts'
 
 export type State = 'working' | 'done' | 'failed' | 'stopped' | 'starved'
@@ -95,7 +96,7 @@ export function member(branch: Branch): Member {
         : state === 'failed' && branch.error
           ? told(branch.error)
           : state === 'working'
-            ? told(branch.task)
+            ? told(Topic.subagentTask(branch.task))
             : null
   return {
     blockers,

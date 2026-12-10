@@ -23,7 +23,7 @@ export type Store = { get(): unknown; put(state: Stored): void }
 
 export const steady: State = { kind: 'Steady', rotations: [] }
 
-export const guards = { fence: true, limit: true, window: true }
+export const guards = { fence: true, neverPause: true, window: true }
 
 const rotations = z.array(z.number()).max(Limits.Session.rotationsPerDay)
 
@@ -77,11 +77,11 @@ export function step(state: State, event: Event): State {
 function move(state: State, event: Event): State {
   switch (event.type) {
     case 'unusable': {
-      if (state.kind === 'Spent') return state
+      if (state.kind === 'Spent' && !guards.neverPause) return state
       if (state.kind === 'Rotating') break
       if (state.kind === 'Seeding' && state.agent !== event.agent) break
       const kept = within(state, event.at)
-      if (guards.limit && kept.length >= Limits.Session.rotationsPerDay)
+      if (!guards.neverPause && kept.length >= Limits.Session.rotationsPerDay)
         return { at: event.at, from: event.agent, kind: 'Spent', paused: false, rotations: kept.slice(-Limits.Session.rotationsPerDay) }
       return { at: event.at, from: event.agent, kind: 'Rotating', rotations: [...kept, event.at].slice(-Limits.Session.rotationsPerDay), why: event.why }
     }
@@ -97,7 +97,7 @@ function move(state: State, event: Event): State {
       if (state.kind === 'Spent') return { ...state, paused: true }
       break
     case 'resumed':
-      if (state.kind === 'Spent' && state.paused) return { kind: 'Steady', rotations: state.rotations }
+      if (state.kind === 'Spent') return { kind: 'Steady', rotations: state.rotations }
       break
   }
   throw new Refused('Illegal', state.kind + ' cannot take ' + event.type)

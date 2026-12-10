@@ -13,7 +13,8 @@ import { href, Link, useBase } from './router.tsx'
 import { Inline, Markdown } from './Markdown.tsx'
 import { Acts, Chips, flip, held, Picker, send } from './Reactions.tsx'
 import { Avatar, type Items, Item, marked, tint, Unsent } from './Room.tsx'
-import { Steps } from './Traces.tsx'
+import * as Topic from '../shared/Topic.ts'
+import { AgentSteps, LiveSteps, Steps } from './Traces.tsx'
 import * as Work from './work.ts'
 import * as Wire from './wire.ts'
 import * as Limits from '../shared/Limits.ts'
@@ -46,6 +47,7 @@ export function ChatThread(props: {
   config: Config | undefined
   focus?: number | undefined
   head?: ReactNode | ((ctx: { handleOf: (address: string) => string }) => ReactNode)
+  hideEmptyRule?: boolean | undefined
   id: number
   items?: Items | undefined
   link?: string | undefined
@@ -299,9 +301,11 @@ export function ChatThread(props: {
         {thread && (
           <ol aria-label="Messages" className="talk chat-thread-list">
             {typeof props.head === 'function' ? props.head({ handleOf }) : (props.head ?? line(thread.parent, true))}
-            <li aria-hidden="true" className="chat-thread-rule">
-              <span>{count ? `${count} ${count === 1 ? 'reply' : 'replies'}` : 'No replies yet'}</span>
-            </li>
+            {(count > 0 || !props.hideEmptyRule) && (
+              <li aria-hidden="true" className="chat-thread-rule">
+                <span>{count ? `${count} ${count === 1 ? 'reply' : 'replies'}` : 'No replies yet'}</span>
+              </li>
+            )}
             {outbox.shown.map((item) => line(item, false))}
           </ol>
         )}
@@ -343,11 +347,11 @@ export function ChatThread(props: {
 const agentWords: Record<Crew.State, string> = { done: 'Done', failed: 'Failed', starved: 'Out of money', stopped: 'Stopped', working: 'Working' }
 
 function task(text: string) {
-  return text.replace(/^\s*CONTEXT\.[\s\S]*?\n\n/, '').trim()
+  return Topic.subagentTask(text)
 }
 
-function AgentHead(props: { branch: Branch; helpers: readonly Crew.Member[]; member: Crew.Member }) {
-  const { branch, helpers, member } = props
+function AgentHead(props: { branch: Branch; helpers: readonly Crew.Member[]; member: Crew.Member; swarm: string }) {
+  const { branch, helpers, member, swarm } = props
   return (
     <>
       <li className="msg" data-first="true" data-lead="true">
@@ -365,7 +369,14 @@ function AgentHead(props: { branch: Branch; helpers: readonly Crew.Member[]; mem
         </div>
       </li>
       <li aria-hidden="true" className="chat-thread-rule">
-        <span>{agentWords[member.state]}</span>
+        <span>{agentWords[member.state]} · Traces</span>
+      </li>
+      <li className="msg msg-traces" data-first="true">
+        <div className="msg-col">
+          <section aria-label="Agent traces" className="item-work item-work-agent">
+            <AgentSteps id={swarm} live={member.state === 'working'} who={branch.who} />
+          </section>
+        </div>
       </li>
       {member.told && (
         <li className="msg" data-first="true">
@@ -424,7 +435,8 @@ export function AgentThread(props: {
     return (
       <ChatThread
         config={props.config}
-        head={<AgentHead branch={branch} helpers={helpers} member={member} />}
+        head={<AgentHead branch={branch} helpers={helpers} member={member} swarm={props.swarm} />}
+        hideEmptyRule
         id={props.root}
         onClose={props.onClose}
         placeholder={`Message ${member.title}…`}
@@ -464,7 +476,7 @@ export function AgentThread(props: {
           <p className="chat-empty">This agent is gone.</p>
         ) : (
           <ol aria-label="Messages" className="talk chat-thread-list">
-            <AgentHead branch={branch} helpers={helpers} member={member} />
+            <AgentHead branch={branch} helpers={helpers} member={member} swarm={props.swarm} />
           </ol>
         )}
       </div>
@@ -531,12 +543,17 @@ export function ItemThread(props: {
               </p>
               <section aria-label="Work on this item" className="item-work" data-at={work.at}>
                 <p className="item-work-said">{Work.said(work)}</p>
-                {work.at === 'turn' && <Steps id={props.swarm} live={work.live} n={work.n} />}
+                {work.at === 'turn' ? (
+                  <Steps id={props.swarm} live={work.live} n={work.n} />
+                ) : item.state === 'flying' ? (
+                  <LiveSteps id={props.swarm} live />
+                ) : null}
               </section>
             </div>
           </li>
         )
       }}
+      hideEmptyRule
       id={props.root}
       members={props.members}
       onClose={props.onClose}

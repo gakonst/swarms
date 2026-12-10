@@ -171,6 +171,8 @@ function finishWorker(self: Swarm, worker: WorkerRow, output: string, succeeded:
       now,
       worker.item,
     )
+  } else if (Machine.limited(clean) || /\bHTTP 402\b|billing_error|payment_required|No lent account or spendable swarm credit/i.test(clean)) {
+    self.ctx.storage.sql.exec("UPDATE board_items SET state = 'open', turn = NULL WHERE id = ? AND state = 'flying' AND turn IS NULL", worker.item)
   } else {
     const existing = self.ctx.storage.sql.exec<{ attempts: number }>('SELECT attempts FROM board_items WHERE id = ?', worker.item).toArray()[0]
     const nextAttempts = Number(existing?.attempts ?? 0) + 1

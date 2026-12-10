@@ -346,7 +346,7 @@ export function dispatched(items: readonly Pick<Item, 'id' | 'source' | 'title'>
       '#' + item.id + (item.source === 'human' ? ' (from a rider)' : '') + ' ' + item.title,
       ...(notes.get(item.id) ?? []).map((note) => '  In its thread, ' + note),
     ]),
-    'Always drive the top-line goal forward end-to-end: consolidate redundant short nudges (like "go on", "continue", "explore") immediately and spend your compute solving concrete tasks toward the goal in parallel via spawn_agent. End your update with one line per item: "Done: #id" when it is finished, or "Dead end: #id why" when it cannot work, plus a "Next items:" block of concrete parallel follow-ups whenever goal work remains. Write "Goal met" on its own line only when the goal is reached and nothing is left.',
+    'Start your update with a single bold topic line (**Short title of what this turn pursued**) — never boilerplate disclaimers about the goal still being open. Always drive the top-line goal forward end-to-end: consolidate redundant short nudges (like "go on", "continue", "explore") immediately and spend your compute solving concrete tasks toward the goal in parallel via spawn_agent. End your update with one line per item: "Done: #id" when it is finished, or "Dead end: #id why" when it cannot work, plus a "Next items:" block where every item has a required concise bold title ("- **Short topic title**: concrete scope") whenever goal work remains. Write "Goal met" on its own line only when the goal is reached and nothing is left.',
   ].join('\n')
 }
 
@@ -359,7 +359,7 @@ export function planning(count: number, results: readonly Pick<Item, 'id' | 'tit
       : '',
     'End your update with a "Next items:" line and up to ' +
       count +
-      ' lines under it, each "- " and one concrete step a turn can finish. Write "Goal met" on its own line only when the goal is reached and nothing is left.',
+      ' lines under it, each starting with a required concise bold title ("- **Short topic title**: one concrete step a turn can finish"). Start your update with a single bold topic line (**Short title**). Write "Goal met" on its own line only when the goal is reached and nothing is left.',
   ]
     .filter(Boolean)
     .join('\n\n')

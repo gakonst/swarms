@@ -1,4 +1,5 @@
 import type * as Drive from '../shared/Drive.ts'
+import * as Topic from '../shared/Topic.ts'
 import * as Limits from '../shared/Limits.ts'
 
 export type TodoEntry<T> = { at: number; item: Drive.Item; key: string; kind: 'todo' } & T
@@ -54,9 +55,14 @@ export function collapse<R extends { kind: string }, T = Record<string, never>>(
   return out
 }
 
-export function label(group: { dead: number; done: number }) {
+export function label(group: { dead: number; done: number; items?: readonly { item: { title: string } }[] }) {
   const parts: string[] = []
   if (group.done > 0) parts.push(String(group.done) + ' completed')
   if (group.dead > 0) parts.push(group.dead === 1 ? '1 dead end' : String(group.dead) + ' dead ends')
-  return parts.join(' · ')
+  const head = parts.join(' · ')
+  const titles = (group.items ?? [])
+    .slice(0, Limits.SharedTopic.previewTitles)
+    .map((one) => Topic.splitTitle(one.item.title).title)
+    .filter(Boolean)
+  return titles.length ? head + ' — ' + titles.join(' · ') : head
 }

@@ -209,15 +209,14 @@ async function limit(random: Rng, fail: Fail) {
   const w = harness.world(gw.route)
   try {
     await seeded(w)
-    const rings = await spin(random, w, () => w.swarm.run().state === 'paused')
+    const target = Limits.Session.rotationsPerDay + 2
+    const rings = await spin(random, w, () => gw.agents().length - 1 >= target || w.swarm.run().state === 'paused')
     const made = gw.agents().length - 1
-    if (made > Limits.Session.rotationsPerDay)
-      fail('daily limit', 'a swarm whose every session crash-loops started ' + made + ' fresh sessions within a day, past ' + Limits.Session.rotationsPerDay)
     const run = w.swarm.run()
-    const reason = run.state === 'paused' ? Phase.reason(run.pause) : ''
-    if (!/daily limit/.test(reason)) fail('daily limit', 'after ' + rings + ' rings and ' + made + ' fresh sessions the run was ' + JSON.stringify(run))
+    if (run.state === 'paused') fail('never pauses', 'swarm paused after ' + made + ' rotations: ' + Phase.reason(run.pause))
+    if (made < target) fail('never pauses', 'expected >= ' + target + ' rotations without pausing, got ' + made)
     const state = Session.read(Session.kv(w.swarm.kv))
-    if (made === Limits.Session.rotationsPerDay && !(state.kind === 'Spent' && state.paused)) fail('daily limit', 'the session read ' + JSON.stringify(state))
+    if (state.kind === 'Spent') fail('never pauses', 'session entered Spent pause state: ' + JSON.stringify(state))
     charged(w, gw, fail)
     return rings
   } finally {
@@ -331,16 +330,15 @@ async function billingNoRotate(random: Rng, fail: Fail) {
 }
 
 async function autoResume(random: Rng, fail: Fail) {
-  let failing = true
-  const gw = gateway(random, () => (failing ? Number.MAX_SAFE_INTEGER : 0))
+  const gw = gateway(random, () => 0)
   const w = harness.world(gw.route)
   try {
     await seeded(w)
-    const rings = await spin(random, w, () => w.swarm.run().state === 'paused')
-    const run = w.swarm.run()
-    if (run.state !== 'paused' || !/daily limit/.test(Phase.reason(run.pause))) fail('auto resume', 'expected daily limit pause, got ' + JSON.stringify(run))
-    failing = false
-    w.pass(Limits.Session.dayMs + Limits.Turns.settleMs)
+    const now = Date.now()
+    const sessions = Session.kv(w.swarm.kv)
+    Session.write(sessions, { at: now, from: 'agt_1', kind: 'Spent', paused: true, rotations: [now] }, Session.rev(Session.read(sessions)))
+    const halt = Turns.spent(now + Limits.Session.dayMs)
+    w.swarm.set({ at: now, pause: { drive: halt, why: 'idle' }, state: 'paused' }, w.swarm.run().rev ?? 0)
     w.swarm.checked = 0
     await w.ring()
     const after = await spin(
@@ -349,8 +347,8 @@ async function autoResume(random: Rng, fail: Fail) {
       () => w.swarm.run().state !== 'paused' && Number(w.sql.exec("SELECT COUNT(*) AS n FROM turns WHERE status = 'completed'").one()?.['n'] ?? 0) >= 1,
     )
     const completed = Number(w.sql.exec("SELECT COUNT(*) AS n FROM turns WHERE status = 'completed'").one()?.['n'] ?? 0)
-    if (completed < 1) fail('auto resume', 'a daily-limit paused swarm did not auto-resume after 24h window cleared: ' + JSON.stringify(w.swarm.run()))
-    return rings + after
+    if (completed < 1) fail('auto resume', 'a legacy session-paused swarm did not auto-resume immediately: ' + JSON.stringify(w.swarm.run()))
+    return after
   } finally {
     w.restore()
   }
@@ -377,7 +375,13 @@ export const canaries: Canary[] = [
   { flip: flag(() => Turns.guards, 'since'), invariant: 'one rotation', name: 'mf-session.since', scenario: 'mf-session.rotate', seeds: ['1', '2', '3'] },
   { flip: flag(() => Handoff.guards, 'handoff'), invariant: 'handoff', name: 'mf-session.handoff', scenario: 'mf-session.rotate', seeds: ['1', '2', '3'] },
   { flip: flag(() => Turns.guards, 'switch'), invariant: 'double charged', name: 'mf-session.switch', scenario: 'mf-session.rotate', seeds: ['1', '2', '3'] },
-  { flip: flag(() => Session.guards, 'limit'), invariant: 'daily limit', name: 'mf-session.limit', scenario: 'mf-session.rotate', seeds: ['1', '2', '3'] },
+  {
+    flip: flag(() => Session.guards, 'neverPause'),
+    invariant: 'never pauses',
+    name: 'mf-session.neverPause',
+    scenario: 'mf-session.rotate',
+    seeds: ['1', '2', '3'],
+  },
   { flip: flag(() => Session.guards, 'fence'), invariant: 'session write', name: 'mf-session.fence', scenario: 'mf-session.rotate', seeds: ['1', '2', '3'] },
   {
     flip: flag(() => Turns.guards, 'classify'),

@@ -285,6 +285,7 @@ export function stuck(self: Swarm) {
   const run = self.run()
   if (run.state === 'new' || run.state === 'paused') return false
   if (run.state === 'working') {
+    if (guards.flightNotStalled && (self.flights?.size ?? 0) > 0) return false
     if (progress(self, run).stalled) return true
     if ((self.kv.get<number>('advanced') ?? 0) >= run.started) return false
   }
@@ -401,7 +402,7 @@ export async function advance(self: Swarm, found: Store.Row) {
   if (run.state !== 'starting' && !Shared.hosts(Drive.crew(self))) return null
   const sessions = Session.kv(self.kv)
   const session = Session.read(sessions)
-  if (session.kind === 'Spent' && !session.paused) {
+  if (session.kind === 'Spent' && !Session.guards.neverPause && !session.paused) {
     await halting(self, found, run, spent(Session.readyAt(session)))
     const held = Session.read(sessions)
     Session.write(sessions, Session.step(held, { type: 'paused' }), Session.rev(held))
@@ -1271,11 +1272,9 @@ async function driven(self: Swarm, row: Store.Row, run: Run.At<'paused'>, halt: 
     const sessionHalt = halt.kind === 'session' || /fresh sessions in the last|session became unusable/i.test(halt.question)
     const ready = halt.until ?? (sessionHalt ? Session.readyAt(session) : undefined)
     const queuedHuman = Drive.items(self, Limits.Drive.shownItems).some((item) => item.source === 'human' && item.state === 'open')
-    const canAutoResume =
-      guards.autoResume &&
-      ((ready !== undefined && now >= ready) || (sessionHalt && session.kind !== 'Spent' && queuedHuman) || (sessionHalt && queuedHuman && ready === undefined))
+    const canAutoResume = guards.autoResume && (sessionHalt || (ready !== undefined && now >= ready) || (queuedHuman && ready === undefined))
     if (canAutoResume) {
-      if (session.kind === 'Spent' && session.paused) Session.write(sessions, Session.step(session, { type: 'resumed' }), Session.rev(session))
+      if (session.kind === 'Spent') Session.write(sessions, Session.step(session, { type: 'resumed' }), Session.rev(session))
       Drive.resume(self, 'reset')
       self.set({ from: run.pause, since: null, state: 'waiting', until: now }, Run.rev(run))
       return null

@@ -738,12 +738,13 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     if (id && now - (this.kv.get<number>('shelvedAt') ?? 0) > coverMs)
       await this.publish(id).catch((error: unknown) => console.error('Reading the artifacts failed', error))
     const run = this.run()
+    const drivenHalt = run.state === 'paused' ? Phase.driven(run.pause) : undefined
     const stuckRecoverable =
       run.state === 'paused' &&
-      Phase.driven(run.pause)?.why === 'stuck' &&
+      drivenHalt?.why === 'stuck' &&
       (Phase.due(run, now) ||
-        (Drive.items(this, Limits.Drive.shownItems).some((item) => item.source === 'human' && item.state === 'open') &&
-          /fresh sessions in the last|session became unusable/i.test(Phase.reason(run.pause))))
+        drivenHalt.kind === 'session' ||
+        /fresh sessions in the last|session became unusable|session crashed repeatedly/i.test(Phase.reason(run.pause)))
     const planRecoverable = run.state === 'paused' && run.pause.why === 'money' && !Phase.outaged(run.pause) && Pool.hasReadyLender(this.kv, now)
     if (
       run.state === 'paused'
