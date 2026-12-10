@@ -11,6 +11,7 @@ export const guards = {
   forwardDispatchHeaders: true,
   routeLentPlans: true,
   sanitizeCodexHeaders: true,
+  shortCircuitExhausted: true,
 }
 
 export function sanitizeCodexHeaders(headers: readonly [string, string][]): [string, string][] {
@@ -169,6 +170,7 @@ export function binding(env: Cloudflare.Env, deps: Deps = {}) {
   return {
     async fetch(request: Request): Promise<Response> {
       let activeSwarm = ''
+      let acquiredNull = false
       const rawHeaders: [string, string][] = []
       request.headers.forEach((value, key) => {
         rawHeaders.push([key, value])
@@ -179,6 +181,7 @@ export function binding(env: Cloudflare.Env, deps: Deps = {}) {
           if (!swarm) return undefined
           activeSwarm = swarm
           const got = await acquire(swarm, { exclude: [...input.exclude], harness: input.provider })
+          acquiredNull = got === null
           if (got === undefined || got === null) return got
           if (got.resource.kind === 'plan' && !guards.routeLentPlans) {
             return { lease: { ...got.lease, resource: { kind: 'credit' } }, resource: { kind: 'credit' } }
@@ -188,7 +191,18 @@ export function binding(env: Cloudflare.Env, deps: Deps = {}) {
           return { lease: { ...got.lease, resource }, resource }
         },
         policy: policy(),
-        sendCredit,
+        sendCredit: async (creditReq) => {
+          if (acquiredNull && guards.shortCircuitExhausted) {
+            return new Response(
+              JSON.stringify({
+                error: { message: 'No lent account or spendable swarm credit available for this request.', type: 'billing_error' },
+                type: 'error',
+              }),
+              { headers: { 'content-type': 'application/json' }, status: Limits.Http.paymentRequired },
+            )
+          }
+          return sendCredit(creditReq)
+        },
         sendPlan: async (input) =>
           sendPlan({
             body: input.body,

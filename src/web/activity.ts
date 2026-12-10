@@ -70,7 +70,7 @@ export type Roster = {
 const planLabels: Record<Setup.Harness | Plan, string> = {
   antigravity: 'Gemini',
   claude: 'Claude',
-  codex: 'OpenAI',
+  codex: 'ChatGPT',
 }
 
 export function planLabel(swarm: Pick<Detail, 'board' | 'setup'>) {
@@ -215,11 +215,12 @@ function planSlot(member: PoolMember | undefined, last: string | null | undefine
   }
   const resting = member.resting !== null && member.resting > now
   const active = !resting && ((member.inFlight ?? 0) > 0 || (!!last && member.rider.toLowerCase() === last.toLowerCase()))
+  const memberPlan = member.plans?.length ? member.plans.map((one) => planLabels[one]).join(' / ') : label
   return {
     at: member.at,
     calls: member.calls ?? 0,
     inFlight: member.inFlight ?? 0,
-    plan: label,
+    plan: memberPlan,
     resting: resting ? member.resting : null,
     spentMicro: member.spentMicro ?? 0,
     state: resting ? 'resting' : active ? 'active' : 'ready',

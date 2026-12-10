@@ -211,6 +211,7 @@ export type PoolMember = {
   at: number
   calls?: number
   inFlight?: number
+  plans?: readonly Plan[]
   resting: number | null
   rider: `0x${string}`
   spentMicro?: number

@@ -174,44 +174,58 @@ export async function mppFetch(
   if (!plan) return fetch(url, init)
   const scope = swarm + ':boundless'
   const { maxDepositHit, response } = await mppAttempt(env, plan, scope, url, init)
+  let activeInit = init
+  let latest = response
   if (maxDepositHit && guards.adaptiveMaxTokens && downshift) {
     const smaller = downshift()
     if (smaller) {
-      const retried = await mppAttempt(env, plan, scope, url, { ...init, body: smaller })
+      activeInit = { ...init, body: smaller }
+      const retried = await mppAttempt(env, plan, scope, url, activeInit)
+      latest = retried.response
       if (retried.response.ok) return retried.response
     }
   }
-  if (plan.mach && plan.channelId && response.status === Limits.Http.paymentRequired) {
+  if (plan.mach && plan.channelId && latest.status === Limits.Http.paymentRequired) {
     const rotated = await Wallet.rotateMachChannel(env, swarm, plan.channelId)
     if (rotated) {
       const nextPlan = await selectPayment(env, swarm)
       if (nextPlan?.mach) {
-        const next = await mppAttempt(env, nextPlan, scope, url, init)
+        const next = await mppAttempt(env, nextPlan, scope, url, activeInit)
+        latest = next.response
         if (next.response.ok) return next.response
+        if (next.maxDepositHit && guards.adaptiveMaxTokens && downshift) {
+          const smaller = downshift()
+          if (smaller) {
+            activeInit = { ...init, body: smaller }
+            const nextRetried = await mppAttempt(env, nextPlan, scope, url, activeInit)
+            latest = nextRetried.response
+            if (nextRetried.response.ok) return nextRetried.response
+          }
+        }
       }
     }
   }
-  if (plan.mach && response.status === Limits.Http.paymentRequired) {
+  if (plan.mach && latest.status === Limits.Http.paymentRequired) {
     const acc = await Wallet.account(env, swarm)
     if (acc) {
       const maxDeposit = await Wallet.maxDepositFor(env, scope, acc.address, Chain.tokens.usdce.address)
       if (maxDeposit) {
-        const fallback = await mppAttempt(env, { account: acc, currencies: [Chain.tokens.usdce.address], mach: false, maxDeposit }, scope, url, init)
+        const fallback = await mppAttempt(env, { account: acc, currencies: [Chain.tokens.usdce.address], mach: false, maxDeposit }, scope, url, activeInit)
         return fallback.response
       }
     }
   }
   if (
-    response.status === Limits.Http.paymentRequired &&
+    latest.status === Limits.Http.paymentRequired &&
     attempt < Limits.Boundless.maxRetries &&
     plan.maxDeposit &&
     Number(plan.maxDeposit) > 0 &&
     !maxDepositHit
   ) {
     await new Promise((resolve) => setTimeout(resolve, Limits.Boundless.voucherRetryMs * (attempt + 1)))
-    return mppFetch(env, swarm, url, init, downshift, attempt + 1)
+    return mppFetch(env, swarm, url, activeInit, downshift, attempt + 1)
   }
-  return response
+  return latest
 }
 
 async function fetchModels(env: Cloudflare.Env): Promise<Setup.Price[] | undefined> {

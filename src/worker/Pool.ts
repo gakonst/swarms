@@ -349,10 +349,13 @@ export function view(kv: Kv, now: number, flights?: Flights): PoolView {
       const key = 'plan:' + lower(lender.rider)
       const stats = entries[key]
       const active = counts?.get(key) ?? 0
+      const cached = kv.get<Read>('pool:read:' + lower(lender.rider))
+      const plans = cached?.runs.length ? [...new Set(cached.runs.map((harness) => Setup.planOf(harness)))] : undefined
       return {
         at: lender.at,
         ...(stats ? { calls: stats.calls, spentMicro: stats.costMicro } : {}),
         ...(active > 0 ? { inFlight: active } : {}),
+        ...(plans ? { plans } : {}),
         resting: resting(kv, lender.rider, now),
         rider: lender.rider,
       }

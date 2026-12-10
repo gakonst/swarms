@@ -404,7 +404,7 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
           const leftMicro = BigInt(Math.max(0, Math.round(Number(wallet.value.left) * Limits.Boundless.microScale)))
           creditEligible = leftMicro >= reserve
         } else {
-          creditEligible = true
+          creditEligible = BigInt(row.pool_left) + BigInt(row.sponsor_left) >= reserve
         }
       }
     }
@@ -679,6 +679,7 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
   async funded(swarm: string) {
     this.marked += 1
     this.kv.put('id', swarm)
+    Pool.clearCreditRest(this.kv)
     this.cue('credit')
     const run = this.run()
     if (run.state === 'paused') {

@@ -1,0 +1,354 @@
+import { registerHooks } from 'node:module'
+import type * as Api from '../../src/shared/Api.ts'
+import * as Limits from '../../src/shared/Limits.ts'
+import type * as ActivityModule from '../../src/web/activity.ts'
+import type * as FairEgressModule from '../../src/worker/FairEgress.ts'
+import type * as FilledModule from '../../src/worker/Filled.ts'
+import type * as PoolModule from '../../src/worker/Pool.ts'
+import type * as StoreModule from '../../src/worker/Store.ts'
+import type * as WorkersModule from '../../src/worker/Workers.ts'
+import type * as RunModule from '../run.ts'
+import { applied, load, mutant, recorder, rng, type Canary, type Outcome } from './mh-kit.ts'
+
+const named = {
+  vaultDedupe: 'concurrent Filled.secret calls share one VAULT.secrets RPC and recover after failure',
+  egressShortCircuit: 'FairEgress short-circuits with HTTP 402 when acquire returns null instead of calling Boundless',
+  workersFailClosed: 'Workers.dispatch fails closed when Runtime.credit errors and cached pool_left is below reserve',
+  workersRelease404: 'Workers.poll immediately releases a worker whose turn returns HTTP 404',
+  workersCapRetries: 'Workers.poll marks a repeatedly failing item dead at Limits.Drive.attemptsMost',
+  workersRateLimit: 'Workers.poll caps worker follow-up proposals by Limits.Drive.generatedPerHour and posts Board messages',
+  riderPlanLabel: 'Pool.view and Activity.roster report each lender actual connected plan instead of stamping swarm harness',
+  fundedClearsRest: 'Swarm.funded clears creditRest so freshly funded credit is spendable immediately',
+}
+
+function hooked() {
+  registerHooks({
+    resolve: (specifier, context, next) =>
+      specifier === 'cloudflare:workers'
+        ? {
+            shortCircuit: true,
+            url: 'data:text/javascript,export const waitUntil = () => {}; export class DurableObject {}; export class WorkerEntrypoint {}',
+          }
+        : next(specifier, context),
+  })
+}
+
+function addr(n: number): `0x${string}` {
+  return ('0x' + n.toString(16).padStart(40, '0')) as `0x${string}`
+}
+
+function makeKv() {
+  const map = new Map<string, unknown>()
+  return {
+    delete: (key: string) => map.delete(key),
+    get: <T>(key: string) => map.get(key) as T | undefined,
+    put: (key: string, value: unknown) => void map.set(key, value),
+  }
+}
+
+async function liveHardening(seed: string): Promise<Outcome> {
+  const random = rng('live-hardening', seed)
+  const { fail, violations } = recorder()
+  hooked()
+  const Filled = await load<typeof FilledModule>('src/worker/Filled.ts')
+  const FairEgress = await load<typeof FairEgressModule>('src/worker/FairEgress.ts')
+  const Pool = await load<typeof PoolModule>('src/worker/Pool.ts')
+  const Activity = await load<typeof ActivityModule>('src/web/activity.ts')
+  const Workers = await load<typeof WorkersModule>('src/worker/Workers.ts')
+  const Store = await load<typeof StoreModule>('src/worker/Store.ts')
+  const { id: swarmId, world } = await load<typeof RunModule>('test/run.ts')
+  applied()
+
+  let steps = 0
+  const now = 1_796_860_000_000 + random.int(0, 60_000)
+
+  steps++
+  Filled.reset()
+  let vaultCalls = 0
+  let releaseVault!: () => void
+  const vaultGate = new Promise<void>((resolve) => {
+    releaseVault = resolve
+  })
+  const vaultEnv = {
+    VAULT: {
+      secrets: async () => {
+        vaultCalls += 1
+        await vaultGate
+        return { SWARMS_WALLET_SEED: 'deduped-seed-' + seed }
+      },
+    },
+  }
+  const parallelReads = Promise.all([
+    Filled.secret(vaultEnv, 'SWARMS_WALLET_SEED'),
+    Filled.secret(vaultEnv, 'SWARMS_WALLET_SEED'),
+    Filled.secret(vaultEnv, 'SWARMS_WALLET_SEED'),
+    Filled.secret(vaultEnv, 'SWARMS_WALLET_SEED'),
+  ])
+  releaseVault()
+  const gotSecrets = await parallelReads
+  if (vaultCalls !== 1 || gotSecrets.some((one) => one !== 'deduped-seed-' + seed)) {
+    fail(named.vaultDedupe, 'expected 1 VAULT RPC for 4 concurrent reads, got ' + vaultCalls)
+  }
+  Filled.reset()
+  let flaked = false
+  const flakyEnv = {
+    VAULT: {
+      secrets: async () => {
+        if (!flaked) {
+          flaked = true
+          throw new Error('transient vault failure')
+        }
+        return { SWARMS_WALLET_SEED: 'recovered-seed' }
+      },
+    },
+  }
+  await Filled.secret(flakyEnv, 'SWARMS_WALLET_SEED').catch(() => undefined)
+  const recovered = await Filled.secret(flakyEnv, 'SWARMS_WALLET_SEED')
+  if (recovered !== 'recovered-seed') {
+    fail(named.vaultDedupe, 'Filled.secret did not recover after rejected VAULT RPC')
+  }
+  Filled.reset()
+
+  steps++
+  let boundlessTouched = 0
+  const egress = FairEgress.binding({} as Cloudflare.Env, {
+    acquire: async () => null,
+    sendCredit: async () => {
+      boundlessTouched += 1
+      return new Response('should not reach boundless', { status: Limits.Http.paymentRequired })
+    },
+    sendPlan: async () => new Response('unused', { status: Limits.Http.ok }),
+    settle: async () => undefined,
+  })
+  const exhaustReq = new Request('https://egress.internal/model', {
+    body: JSON.stringify({ max_tokens: 64, messages: [{ content: 'hi', role: 'user' }], model: 'boundless/anthropic/claude-fable-5.2', stream: true }),
+    headers: {
+      'content-type': 'application/json',
+      'x-nanocode-model': JSON.stringify({
+        authority: { account_id: 'swarm-exhausted' },
+        endpoint: 'https://api.anthropic.com/v1/messages',
+        headers: [['content-type', 'application/json']],
+        model: 'boundless/anthropic/claude-fable-5.2',
+        provider: 'claude',
+      }),
+    },
+    method: 'POST',
+  })
+  const exhaustRes = await egress.fetch(exhaustReq)
+  if (exhaustRes.status !== Limits.Http.paymentRequired || boundlessTouched !== 0) {
+    fail(named.egressShortCircuit, 'expected 402 with 0 Boundless calls, got status=' + exhaustRes.status + ' calls=' + boundlessTouched)
+  }
+
+  steps++
+  const kv = makeKv()
+  const claudeRider = addr(101)
+  const codexRider = addr(102)
+  Pool.lend(kv, claudeRider, true, now)
+  Pool.lend(kv, codexRider, true, now)
+  kv.put('pool:read:' + claudeRider, { at: now, runs: ['claude'] })
+  kv.put('pool:read:' + codexRider, { at: now, runs: ['codex'] })
+  const view = Pool.view(kv, now)
+  const codexMember = view.members.find((one) => one.rider === codexRider)
+  const claudeMember = view.members.find((one) => one.rider === claudeRider)
+  if (codexMember?.plans?.[0] !== 'codex' || claudeMember?.plans?.[0] !== 'claude') {
+    fail(named.riderPlanLabel, 'Pool.view omitted per-rider plans: ' + JSON.stringify(view.members))
+  }
+  const detail: Pick<Api.Detail, 'board' | 'contributions' | 'creator' | 'handles' | 'lenderPool' | 'lenders' | 'setup'> = {
+    board: null,
+    contributions: [],
+    creator: claudeRider,
+    handles: {},
+    lenderPool: view,
+    lenders: [claudeRider, codexRider],
+    setup: { harness: 'claude', model: 'boundless/anthropic/claude-fable-5.2' } as Api.Detail['setup'],
+  }
+  const roster = Activity.roster(detail, [], [], now)
+  const codexEntry = roster.riders.find((one) => one.address === codexRider)
+  const claudeEntry = roster.riders.find((one) => one.address === claudeRider)
+  if (codexEntry?.plan?.plan !== 'ChatGPT' || claudeEntry?.plan?.plan !== 'Claude') {
+    fail(named.riderPlanLabel, 'Activity.roster mislabeled plans: ' + JSON.stringify({ claude: claudeEntry?.plan?.plan, codex: codexEntry?.plan?.plan }))
+  }
+
+  steps++
+  let workerTurnMode: 'missing' | 'failed' | 'completed' = 'missing'
+  let spawned = 0
+  const failCreditWorld = world((req) => {
+    const u = new URL(req.url)
+    if (u.pathname.includes('credit')) return new Response('upstream error', { status: Limits.Http.upstream })
+    if (req.method === 'POST' && u.pathname === '/v1/agents') {
+      spawned += 1
+      return Response.json({ id: 'agt_hard_' + spawned })
+    }
+    if (req.method === 'POST' && u.pathname.endsWith('/turns')) {
+      return Response.json({ request_id: 'turn_hard_' + spawned, status: 'running' })
+    }
+    if (req.method === 'GET' && u.pathname.includes('/turns/')) {
+      if (workerTurnMode === 'missing') return new Response('not found', { status: Limits.Http.missing })
+      if (workerTurnMode === 'failed') return Response.json({ error: 'worker crashed', status: 'failed' })
+      const lines = Array.from({ length: Limits.Drive.generatedPerHour + 4 }, (_, i) => '- Follow-up worker task ' + i).join('\n')
+      return Response.json({ ok: { message: 'Finished cleanly.\nDone: #1\n\nNext items:\n' + lines }, status: 'completed' })
+    }
+    return undefined
+  })
+  try {
+    await failCreditWorld.seed('5000000')
+    await Store.update(failCreditWorld.env, swarmId, { pool_left: 10_000, sponsor_left: 0 })
+    const row = await Store.find(failCreditWorld.env, swarmId)
+    if (!row) throw new Error('missing seeded swarm')
+    const seeded = failCreditWorld.swarm.peerConnect(swarmId, { model: 'claude', name: 'seed', owner: addr(88) })
+    if (seeded.ok) {
+      failCreditWorld.swarm.peerPropose(swarmId, { agent: seeded.value.id, owner: addr(88), titles: ['Hardening task alpha'] })
+    }
+    const denied = await Workers.dispatch(failCreditWorld.swarm, row, now)
+    if (denied !== 0) {
+      fail(named.workersFailClosed, 'Workers.dispatch spawned ' + denied + ' workers while Runtime.credit failed and pool_left < reserve')
+    }
+
+    steps++
+    Pool.restCredit(failCreditWorld.swarm.kv, now + Limits.Pool.creditRestMs)
+    await failCreditWorld.swarm.funded(swarmId)
+    if (Pool.creditResting(failCreditWorld.swarm.kv, now) !== null) {
+      fail(named.fundedClearsRest, 'Swarm.funded left creditRest active after new funding')
+    }
+
+    steps++
+    await Store.update(failCreditWorld.env, swarmId, { pool_left: 5_000_000, sponsor_left: 0 })
+    const fundedRow = (await Store.find(failCreditWorld.env, swarmId))!
+    const started = await Workers.dispatch(failCreditWorld.swarm, fundedRow, now)
+    if (started !== 1) fail(named.workersRelease404, 'expected 1 worker started, got ' + started)
+    workerTurnMode = 'missing'
+    await Workers.poll(failCreditWorld.swarm, fundedRow, now + 1000)
+    const after404 = failCreditWorld.swarm.ctx.storage.sql
+      .exec<{ attempts: number; state: string }>('SELECT state, attempts FROM board_items WHERE id = 1')
+      .toArray()[0]
+    if (!after404 || after404.attempts < 1) {
+      fail(named.workersRelease404, 'Workers.poll left 404 worker stuck running: ' + JSON.stringify(after404))
+    }
+
+    steps++
+    workerTurnMode = 'failed'
+    for (let i = 0; i < Limits.Drive.attemptsMost; i++) {
+      await Workers.poll(failCreditWorld.swarm, fundedRow, now + 2000 + i * 1000)
+      if (Workers.runningCount(failCreditWorld.swarm) === 0) {
+        await Workers.dispatch(failCreditWorld.swarm, fundedRow, now + 2500 + i * 1000)
+      }
+    }
+    await Workers.poll(failCreditWorld.swarm, fundedRow, now + 20_000)
+    const afterCap = failCreditWorld.swarm.ctx.storage.sql
+      .exec<{ attempts: number; state: string }>('SELECT state, attempts FROM board_items WHERE id = 1')
+      .toArray()[0]
+    if (!afterCap || afterCap.state !== 'dead' || afterCap.attempts > Limits.Drive.attemptsMost) {
+      fail(named.workersCapRetries, 'failed item was not marked dead at attemptsMost: ' + JSON.stringify(afterCap))
+    }
+
+    steps++
+    if (seeded.ok) {
+      failCreditWorld.swarm.peerPropose(swarmId, { agent: seeded.value.id, owner: addr(88), titles: ['Hardening task beta'] })
+    }
+    failCreditWorld.swarm.ctx.storage.sql.exec("UPDATE board_items SET state = 'open', attempts = 0 WHERE id = 1")
+    const startedBeta = await Workers.dispatch(failCreditWorld.swarm, fundedRow, now + 30_000)
+    if (startedBeta < 1) fail(named.workersRateLimit, 'expected worker started for proposal rate-limit check')
+    workerTurnMode = 'completed'
+    await Workers.poll(failCreditWorld.swarm, fundedRow, now + 31_000)
+    const leadItems = failCreditWorld.swarm.ctx.storage.sql
+      .exec<{ id: number; message: number | null }>("SELECT id, message FROM board_items WHERE source = 'lead'")
+      .toArray()
+    if (leadItems.length === 0 || leadItems.some((item) => item.message === null)) {
+      fail(named.workersRateLimit, 'worker proposals lacked Board message: ' + JSON.stringify(leadItems))
+    }
+    for (let k = leadItems.length; k < Limits.Drive.generatedPerHour; k++) {
+      failCreditWorld.swarm.ctx.storage.sql.exec(
+        "INSERT INTO board_items (at, key, title, source, state, message) VALUES (?, ?, ?, 'lead', 'done', 1)",
+        now + 31_000,
+        'seed-cap-' + k,
+        'Seed cap ' + k,
+      )
+    }
+    failCreditWorld.swarm.ctx.storage.sql.exec("UPDATE board_items SET state = 'open', attempts = 0 WHERE id = 2")
+    await Workers.dispatch(failCreditWorld.swarm, fundedRow, now + 32_000)
+    await Workers.poll(failCreditWorld.swarm, fundedRow, now + 33_000)
+    const afterCapLeads = failCreditWorld.swarm.ctx.storage.sql.exec<{ id: number }>("SELECT id FROM board_items WHERE source = 'lead'").toArray()
+    if (afterCapLeads.length > Limits.Drive.generatedPerHour) {
+      fail(named.workersRateLimit, 'worker proposals exceeded hourly cap: ' + afterCapLeads.length + ' > ' + Limits.Drive.generatedPerHour)
+    }
+  } finally {
+    failCreditWorld.restore()
+  }
+
+  return { steps, violations }
+}
+
+export const scenarios: Record<string, (seed: string) => Promise<Outcome>> = {
+  live_hardening: liveHardening,
+}
+
+const seeds = ['1', '2']
+
+export const canaries: Canary[] = [
+  {
+    flip: mutant(
+      'hardening.vault-dedupe',
+      'src/worker/Filled.ts',
+      'export const guards = { dedupeVault: true }',
+      'export const guards = { dedupeVault: false }',
+    ),
+    invariant: named.vaultDedupe,
+    name: 'hardening.vault-dedupe',
+    scenario: 'live_hardening',
+    seeds,
+  },
+  {
+    flip: mutant('hardening.egress-short-circuit', 'src/worker/FairEgress.ts', '  shortCircuitExhausted: true,', '  shortCircuitExhausted: false,'),
+    invariant: named.egressShortCircuit,
+    name: 'hardening.egress-short-circuit',
+    scenario: 'live_hardening',
+    seeds,
+  },
+  {
+    flip: mutant('hardening.workers-fail-closed', 'src/worker/Workers.ts', '  failClosedCredit: true,', '  failClosedCredit: false,'),
+    invariant: named.workersFailClosed,
+    name: 'hardening.workers-fail-closed',
+    scenario: 'live_hardening',
+    seeds,
+  },
+  {
+    flip: mutant('hardening.workers-release-404', 'src/worker/Workers.ts', '  releaseMissingWorker: true,', '  releaseMissingWorker: false,'),
+    invariant: named.workersRelease404,
+    name: 'hardening.workers-release-404',
+    scenario: 'live_hardening',
+    seeds,
+  },
+  {
+    flip: mutant('hardening.workers-cap-retries', 'src/worker/Workers.ts', '  capFailedRetries: true,', '  capFailedRetries: false,'),
+    invariant: named.workersCapRetries,
+    name: 'hardening.workers-cap-retries',
+    scenario: 'live_hardening',
+    seeds,
+  },
+  {
+    flip: mutant('hardening.workers-rate-limit', 'src/worker/Workers.ts', '  rateLimitProposals: true,', '  rateLimitProposals: false,'),
+    invariant: named.workersRateLimit,
+    name: 'hardening.workers-rate-limit',
+    scenario: 'live_hardening',
+    seeds,
+  },
+  {
+    flip: mutant(
+      'hardening.rider-plan-label',
+      'src/web/activity.ts',
+      "  const memberPlan = member.plans?.length ? member.plans.map((one) => planLabels[one]).join(' / ') : label",
+      '  const memberPlan = label',
+    ),
+    invariant: named.riderPlanLabel,
+    name: 'hardening.rider-plan-label',
+    scenario: 'live_hardening',
+    seeds,
+  },
+  {
+    flip: mutant('hardening.funded-clears-rest', 'src/worker/Swarm.ts', "    Pool.clearCreditRest(this.kv)\n    this.cue('credit')", "    this.cue('credit')"),
+    invariant: named.fundedClearsRest,
+    name: 'hardening.funded-clears-rest',
+    scenario: 'live_hardening',
+    seeds,
+  },
+]

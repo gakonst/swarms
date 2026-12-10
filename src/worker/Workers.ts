@@ -12,6 +12,10 @@ import * as Machine from './machines/Drive.ts'
 import type { Swarm } from './Swarm.ts'
 
 export const guards = {
+  capFailedRetries: true,
+  failClosedCredit: true,
+  rateLimitProposals: true,
+  releaseMissingWorker: true,
   spawnParallelThreads: true,
 }
 
@@ -64,7 +68,7 @@ async function hasHostedCompute(self: Swarm, row: Store.Row, harness: Setup.Harn
   const reserve = Store.reserveOf(row)
   if (recordedLeft < reserve) return false
   const wallet = await Runtime.credit(self.env, row.id).catch(() => undefined)
-  if (!wallet || !wallet.ok) return true
+  if (!wallet || !wallet.ok) return guards.failClosedCredit ? BigInt(row.pool_left) + BigInt(row.sponsor_left) >= reserve : true
   const leftMicro = BigInt(Math.max(0, Math.round(Number(wallet.value.left) * Limits.Boundless.microScale)))
   return leftMicro >= reserve
 }
@@ -149,28 +153,52 @@ function finishWorker(self: Swarm, worker: WorkerRow, output: string, succeeded:
       worker.item,
     )
   } else {
-    self.ctx.storage.sql.exec(
-      "UPDATE board_items SET state = 'open', turn = NULL, attempts = attempts + 1 WHERE id = ? AND state = 'flying' AND turn IS NULL",
-      worker.item,
-    )
+    const existing = self.ctx.storage.sql.exec<{ attempts: number }>('SELECT attempts FROM board_items WHERE id = ?', worker.item).toArray()[0]
+    const nextAttempts = Number(existing?.attempts ?? 0) + 1
+    if (guards.capFailedRetries && nextAttempts >= Limits.Drive.attemptsMost) {
+      self.ctx.storage.sql.exec(
+        "UPDATE board_items SET state = 'dead', why = ?, attempts = ?, ended_at = ? WHERE id = ? AND state = 'flying' AND turn IS NULL",
+        clean.slice(0, Limits.Drive.titleChars) || 'Worker failed repeatedly.',
+        nextAttempts,
+        now,
+        worker.item,
+      )
+    } else {
+      self.ctx.storage.sql.exec(
+        "UPDATE board_items SET state = 'open', turn = NULL, attempts = ? WHERE id = ? AND state = 'flying' AND turn IS NULL",
+        nextAttempts,
+        worker.item,
+      )
+    }
   }
   if (clean) {
     const itemRow = self.ctx.storage.sql.exec<{ message: number | null }>('SELECT message FROM board_items WHERE id = ?', worker.item).toArray()[0]
     Chat.speak(self, null, clean, [], null, null, itemRow?.message ? { parent: itemRow.message } : {})
   }
   if (done) {
+    const recent = self.ctx.storage.sql
+      .exec<{ at: number }>("SELECT at FROM board_items WHERE source = 'lead' AND at > ?", now - Limits.Drive.hourMs)
+      .toArray()
+      .map((entry) => Number(entry.at))
+    const budget = guards.rateLimitProposals ? Machine.room(recent, now) : Limits.Drive.batchMost
     const next = Machine.proposals(clean)
-    for (const title of next.slice(0, Limits.Drive.batchMost)) {
+    let added = 0
+    for (const title of next) {
+      if (added >= budget) break
       const key = Machine.key(title)
       if (!key) continue
       const exists = self.ctx.storage.sql.exec("SELECT 1 FROM board_items WHERE key = ? AND state IN ('open', 'flying', 'held') LIMIT 1", key).toArray().length
       if (!exists) {
+        const clipped = title.slice(0, Limits.Drive.titleChars)
+        const message = Drive.post(self, 'Next: ' + clipped)
         self.ctx.storage.sql.exec(
-          "INSERT INTO board_items (at, key, title, source, state) VALUES (?, ?, ?, 'lead', 'open')",
+          "INSERT INTO board_items (at, key, title, source, state, message) VALUES (?, ?, ?, 'lead', 'open', ?)",
           now,
           key,
-          title.slice(0, Limits.Drive.titleChars),
+          clipped,
+          message,
         )
+        added += 1
       }
     }
   }
@@ -191,7 +219,7 @@ export async function poll(self: Swarm, row: Store.Row, now: number): Promise<nu
         detail: 'poll failed',
         status: Limits.Http.upstream,
       }))
-      if (!res.ok) return { output: '', status: 'running', worker }
+      if (!res.ok) return { output: '', status: res.status === Limits.Http.missing && guards.releaseMissingWorker ? 'failed' : 'running', worker }
       const err = typeof res.value.error === 'string' ? res.value.error : res.value.error?.message
       const output = res.value.ok?.message ?? err ?? ''
       return { output, status: res.value.status, worker }
