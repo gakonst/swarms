@@ -8,6 +8,10 @@ export const guards = {
 const boilerplateLead =
   /^(?:(?:P\s*(?:=|vs\.?|versus)\s*NP|[A-Z][\w\s-]{1,40})\s+is\s+(?:still\s+open|not\s+solved(?:\s+and\s+remains\s+open)?|unresolved)[.;:,—–-]*\s*|this\s+turn\s+(?:only\s+)?(?:finished\s+the\s+(?:three|two|one|\d+)\s+board\s+items?[,:;—–-]*\s*|worked\s+(?:on\s+)?(?:the\s+(?:three|two|one|\d+)\s+items?(?:\s+left\s+from\s+last\s+turn)?[,:;—–-]*\s*)?)?|context:\s*a\s+public\s+research\s+swarm\s+on\s+[^\n.]+(?:\([^)]*\))?[.;:,—–-]*\s*|all\s+prior\s+artifacts\s+are\s+in\s+the\s+swarm\s+bucket[^\n.]*[.;:,—–-]*\s*)+/i
 
+function capitalize(text: string) {
+  return text ? text.charAt(0).toUpperCase() + text.slice(1) : text
+}
+
 function stripMarkers(line: string) {
   return line
     .trim()
@@ -20,7 +24,7 @@ function stripMarkers(line: string) {
 }
 
 function clipTitle(text: string) {
-  const clean = Prose.line(text)
+  const clean = capitalize(Prose.line(text))
   if (clean.length <= Limits.SharedTopic.titleChars) return clean
   const cut = clean.slice(0, Limits.SharedTopic.titleChars)
   const boundary = cut.lastIndexOf(' ')
@@ -34,9 +38,9 @@ export function subagentTask(raw: string): string {
   if (afterUpper !== trimmed && afterUpper) return afterUpper
   if (guards.stripBoilerplate) {
     const afterContext = trimmed.replace(/^\s*Context:\s*[^\n]*(?:\n+(?:All\s+prior\s+artifacts[^\n]*))*\n+/i, '').trim()
-    if (afterContext && afterContext !== trimmed) return afterContext
+    if (afterContext && afterContext !== trimmed && afterContext.length >= Limits.SharedTopic.minTitleChars) return afterContext
     const stripped = trimmed.replace(boilerplateLead, '').trim()
-    if (stripped) return stripped
+    if (stripped && stripped.length >= Limits.SharedTopic.minTitleChars) return stripped
   }
   return trimmed.replace(/^CONTEXT\.\s*/i, '').trim()
 }
@@ -92,6 +96,6 @@ export function splitTitle(raw: string): { detail: string; title: string } {
   const sentences = Prose.sentences(Prose.line(source))
   const lead = stripMarkers(sentences[0] ?? firstCleanLine)
   const title = clipTitle(lead)
-  const detail = sentences.length > 1 ? sentences.slice(1).join(' ').trim() : source.length > title.length + Limits.SharedTopic.detailMarginChars ? source : ''
+  const detail = sentences.length > 1 ? sentences.slice(1).join(' ').trim() : ''
   return { detail, title }
 }

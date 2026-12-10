@@ -291,13 +291,19 @@ export function ChatThread(props: {
         }}
         ref={scroller}
       >
-        {state.at === 'loading' && <p className="chat-empty">Loading…</p>}
-        {!thread && outbox.shown.length > 0 && (
+        {!thread && props.head && (
+          <ol aria-label="Messages" className="talk chat-thread-list">
+            {typeof props.head === 'function' ? props.head({ handleOf }) : props.head}
+            {outbox.shown.map((item) => line(item, false))}
+          </ol>
+        )}
+        {state.at === 'loading' && !props.head && <p className="chat-empty">Loading…</p>}
+        {!thread && !props.head && outbox.shown.length > 0 && (
           <ol aria-label="Messages" className="talk chat-thread-list">
             {outbox.shown.map((item) => line(item, false))}
           </ol>
         )}
-        {state.at === 'failed' && <p className="chat-empty">Couldn't load the thread. {state.error}</p>}
+        {state.at === 'failed' && !props.head && <p className="chat-empty">Couldn't load the thread. {state.error}</p>}
         {thread && (
           <ol aria-label="Messages" className="talk chat-thread-list">
             {typeof props.head === 'function' ? props.head({ handleOf }) : (props.head ?? line(thread.parent, true))}
