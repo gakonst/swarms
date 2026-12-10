@@ -5,9 +5,10 @@ import type { Swarm } from './Swarm.ts'
 import * as Work from './Work.ts'
 import * as Limits from '../shared/Limits.ts'
 
-function unspent(branch: Runtime.Subagent) {
-  if (branch.budget_usd === undefined) return null
-  const left = Memo.units(branch.budget_usd.toFixed(Limits.SharedMemo.decimals)) - Memo.units((branch.spent_usd ?? 0).toFixed(Limits.SharedMemo.decimals))
+export function unspent(branch: Pick<Runtime.Subagent, 'budget_usd' | 'spent_usd'>) {
+  if (branch.budget_usd === undefined || !Number.isFinite(branch.budget_usd) || branch.budget_usd < 0) return null
+  const spent = branch.spent_usd !== undefined && Number.isFinite(branch.spent_usd) && branch.spent_usd >= 0 ? branch.spent_usd : 0
+  const left = Memo.units(branch.budget_usd.toFixed(Limits.SharedMemo.decimals)) - Memo.units(spent.toFixed(Limits.SharedMemo.decimals))
   return left > 0n ? left : 0n
 }
 

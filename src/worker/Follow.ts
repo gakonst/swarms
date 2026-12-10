@@ -67,7 +67,7 @@ export type Stream = { fails: number; state: 'streaming' } | { retry: number; st
 
 export const streaming: Stream = { fails: 0, state: 'streaming' }
 
-export const guards = { again: true, stall: true, twice: true }
+export const guards = { activeSignals: true, again: true, stall: true, twice: true }
 
 const streamFails = Limits.Follow.streamFails
 
@@ -141,7 +141,11 @@ export async function follow(self: Swarm, row: Store.Row, run: Turning) {
   if (report && !report.ok && report.status !== Limits.Http.unauthorized && report.status < Limits.Http.failed)
     return Turns.finish(self, row, run, { error: report.detail, request_id: run.turn, status: 'failed' })
   const until = await Turns.lease(self, run)
-  if (guards.stall && until !== undefined && Date.now() >= until) {
+  if ((self.flights?.size ?? 0) > 0 && guards.activeSignals) {
+    const beat = Date.now()
+    if (beat > (self.kv.get<number>('advanced') ?? 0)) self.kv.put('advanced', beat)
+    await Turns.progressed(self)
+  } else if (guards.stall && until !== undefined && Date.now() >= until) {
     const failing = down || (!!report && !report.ok && report.status >= Limits.Http.failed)
     const idle = Math.round((Date.now() - Turns.progress(self, run).progressed) / Limits.Clock.minuteMs)
     const detail = !failing ? '' : !report || report.ok ? ': its events did not load' : `: ${report.detail}`
@@ -188,7 +192,12 @@ export async function listen(self: Swarm, row: Store.Row, agent: Lead, run: Turn
         if (!event) continue
         if (!found.live && Cursor.fresh([event], cursor).events.length === 0) continue
         if (found.live) {
-          for (const delta of deltas(self, event, agent.id)) {
+          const liveDeltas = deltas(self, event, agent.id)
+          if (liveDeltas.length > 0 && guards.activeSignals) {
+            const beat = Date.now()
+            if (beat > (self.kv.get<number>('advanced') ?? 0)) self.kv.put('advanced', beat)
+          }
+          for (const delta of liveDeltas) {
             if (delta.type === 'delta' && delta.channel === 'thinking') pondered(self, delta.who, delta.item, delta.offset, delta.delta)
             Relay.relay(self, delta)
           }
@@ -331,8 +340,10 @@ export function digest(self: Swarm, event: Runtime.Event, turn: string) {
 
 const progress = new Set(['assistant.message', 'model.call.completed', 'run.completed', 'tool.result'])
 
+const activeProgress = new Set(['model.call.started', 'reasoning.summary', 'tool.call'])
+
 export function advanced(self: Swarm, type: string | undefined, at: number) {
-  if (type === undefined || !progress.has(type)) return
+  if (type === undefined || (!progress.has(type) && !(guards.activeSignals && activeProgress.has(type)))) return
   if (at > (self.kv.get<number>('advanced') ?? 0)) self.kv.put('advanced', at)
 }
 

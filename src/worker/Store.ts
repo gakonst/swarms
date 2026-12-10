@@ -125,7 +125,7 @@ export function setup(row: Pick<Row, 'setup'>): Setup.Setup | null {
   }
 }
 
-export const guards = { archived: true }
+export const guards = { archived: true, listFreePlans: true }
 
 export function summary(row: Row): Summary {
   const archived = guards.archived && !!row.archived_at
@@ -152,17 +152,23 @@ export function summary(row: Row): Summary {
     creator: row.creator ?? null,
     title: row.title,
     updatedAt: row.updated_at,
-    waiting: archived ? null : (((row.status === 'paused' || row.status === 'funding') && (row.why === 'money' || row.why === 'provider')) || (row.status === 'running' && row.why === 'stuck') ? (row.waiting ?? null) : null),
+    waiting: archived
+      ? null
+      : ((row.status === 'paused' || row.status === 'funding') && (row.why === 'money' || row.why === 'provider')) ||
+          (row.status === 'running' && row.why === 'stuck')
+        ? (row.waiting ?? null)
+        : null,
     why: archived ? null : row.status === 'paused' || row.status === 'funding' ? (row.why ?? null) : row.why === 'stuck' ? 'stuck' : null,
   }
 }
 
 export async function list(env: Cloudflare.Env, status?: Summary['status']) {
-  const filter = status === 'archived' ? ' and s.archived_at is not null' : status ? ' and s.status = ? and s.archived_at is null' : ' and s.archived_at is null'
+  const filter =
+    status === 'archived' ? ' and s.archived_at is not null' : status ? ' and s.status = ? and s.archived_at is null' : ' and s.archived_at is null'
   const { results } = await env.DB.prepare(
     `select s.*, coalesce(c.balance, 0) as balance, s.pool_spent + s.sponsor_spent + s.spent_before as spent, coalesce(c.balance, 0) - (s.pool_spent + s.sponsor_spent + s.spent_before) as remaining, coalesce(c.contributors, 0) as contributors, (select name from swarm_names where swarm = s.id and current = 1) as nickname, (select json_object('emoji', emoji, 'color', color, 'at', at) from swarm_pictures where swarm = s.id) as picture, (select name from names where address = s.ai) as ai_name
     from swarms s left join (select swarm, sum(cast(amount as integer)) as balance, count(distinct contributor) as contributors from contributions group by swarm) c on c.swarm = s.id
-    where s.hidden = 0 and (c.balance > 0 or s.form = 'tree')${filter} order by s.form = 'tree' desc, s.archived_at is not null, s.updated_at desc limit 100`,
+    where s.hidden = 0 and (${guards.listFreePlans ? "c.balance > 0 or s.form = 'tree' or s.ai is not null or s.status = 'running' or s.rounds > 0" : "c.balance > 0 or s.form = 'tree'"})${filter} order by s.form = 'tree' desc, s.archived_at is not null, s.updated_at desc limit 100`,
   )
     .bind(...(status && status !== 'archived' ? [status] : []))
     .all<Row>()
@@ -179,7 +185,11 @@ export async function riding(env: Cloudflare.Env) {
   ])
   const funders: Record<string, Tree.Funder[]> = {}
   for (const row of (top?.results ?? []) as { contributor: `0x${string}`; name: string | null; since: number; swarm: string; total: number }[])
-    (funders[row.swarm] ??= []).push({ amount: Memo.decimal(BigInt(row.total)), since: row.since, who: { address: row.contributor, agent: null, handle: row.name ?? Mention.short(row.contributor) } })
+    (funders[row.swarm] ??= []).push({
+      amount: Memo.decimal(BigInt(row.total)),
+      since: row.since,
+      who: { address: row.contributor, agent: null, handle: row.name ?? Mention.short(row.contributor) },
+    })
   return { funders, riders: Number((count?.results[0] as { riders?: number } | undefined)?.riders ?? 0) }
 }
 
@@ -230,14 +240,21 @@ export async function exists(env: Cloudflare.Env, id: string) {
 
 export async function findAll(env: Cloudflare.Env, ids: readonly string[]) {
   if (!ids.length) return new Map<string, Row>()
-  const { results } = await env.DB.prepare(totals + ' where s.id in (select value from json_each(?))').bind(JSON.stringify(ids)).all<Row>()
+  const { results } = await env.DB.prepare(totals + ' where s.id in (select value from json_each(?))')
+    .bind(JSON.stringify(ids))
+    .all<Row>()
   for (const row of results) known.set(row.id, true)
   return new Map(results.map((row) => [row.id, row]))
 }
 
 export async function find(env: Cloudflare.Env, id: string) {
   if (!known.has(id) && missed(id)) return null
-  const row = await fresh(env, (db) => db.prepare(totals + ' where s.id = ?').bind(id).first<Row>())
+  const row = await fresh(env, (db) =>
+    db
+      .prepare(totals + ' where s.id = ?')
+      .bind(id)
+      .first<Row>(),
+  )
   if (row) known.set(row.id, true)
   else miss(id)
   return row
@@ -269,7 +286,11 @@ export async function insert(
     "insert into swarms (id, title, goal, problem, creator, steering, created_at, updated_at, setup, form) values (?, ?, ?, ?, ?, 'open', ?, ?, ?, ?) returning *, 0 as balance, pool_spent + sponsor_spent + spent_before as spent, 0 - (pool_spent + sponsor_spent + spent_before) as remaining, 0 as contributors, ? as nickname",
   ).bind(input.id, input.title, input.goal, input.problem, input.creator, now, now, input.setup ?? null, input.form ?? 'agent', input.nickname ?? null)
   const named = input.nickname
-  const row = await (named ? env.DB.batch<Row>([freeing(env, named), swarm, claiming(env, named, input.id, now)]).then((results) => results[1]?.results[0] ?? null, taken) : swarm.first<Row>()).finally(() => wrote(input.id))
+  const row = await (
+    named
+      ? env.DB.batch<Row>([freeing(env, named), swarm, claiming(env, named, input.id, now)]).then((results) => results[1]?.results[0] ?? null, taken)
+      : swarm.first<Row>()
+  ).finally(() => wrote(input.id))
   if (row) known.set(row.id, true)
   return row
 }
@@ -291,7 +312,12 @@ function claiming(env: Cloudflare.Env, name: string, swarm: string, at: number) 
 export type Called = { current: string | null; swarm: string }
 
 export async function called(env: Cloudflare.Env, name: string) {
-  return fresh(env, (db) => db.prepare('select n.swarm, c.name as current from swarm_names n left join swarm_names c on c.swarm = n.swarm and c.current = 1 where n.name = ?').bind(name).first<Called>())
+  return fresh(env, (db) =>
+    db
+      .prepare('select n.swarm, c.name as current from swarm_names n left join swarm_names c on c.swarm = n.swarm and c.current = 1 where n.name = ?')
+      .bind(name)
+      .first<Called>(),
+  )
 }
 
 const recent = new Held<{ swarm: string; value: unknown }>(limits.recent)
@@ -311,11 +337,19 @@ function forget(swarm: string) {
 }
 
 export function calledRecently(env: Cloudflare.Env, name: string) {
-  return recalled(`called/${name}`, () => called(env, name), (found) => found?.swarm)
+  return recalled(
+    `called/${name}`,
+    () => called(env, name),
+    (found) => found?.swarm,
+  )
 }
 
 export function nicknamedRecently(env: Cloudflare.Env, swarm: string) {
-  return recalled(`nicknamed/${swarm}`, () => nicknamed(env, swarm), () => swarm)
+  return recalled(
+    `nicknamed/${swarm}`,
+    () => nicknamed(env, swarm),
+    () => swarm,
+  )
 }
 
 export async function nicknamed(env: Cloudflare.Env, swarm: string) {
@@ -343,35 +377,46 @@ export async function edit(env: Cloudflare.Env, swarm: string, edits: Edits) {
   if (edits.picture === null) statements.push(env.DB.prepare('delete from swarm_pictures where swarm = ?').bind(swarm))
   else if (edits.picture) {
     const shown = 'emoji' in edits.picture ? [edits.picture.emoji, edits.picture.color, null, null] : [null, null, edits.picture.type, edits.picture.data]
-    statements.push(env.DB.prepare('insert or replace into swarm_pictures (swarm, emoji, color, type, data, at) values (?, ?, ?, ?, ?, ?)').bind(swarm, ...shown, at))
+    statements.push(
+      env.DB.prepare('insert or replace into swarm_pictures (swarm, emoji, color, type, data, at) values (?, ?, ?, ?, ?, ?)').bind(swarm, ...shown, at),
+    )
   }
   if (edits.nickname !== undefined) {
     const letting = env.DB.prepare('update swarm_names set current = 0 where swarm = ? and current = 1').bind(swarm)
     statements.push(...(edits.nickname ? [freeing(env, edits.nickname), letting, claiming(env, edits.nickname, swarm, at)] : [letting]))
   }
   if (!statements.length) return
-  await env.DB.batch(statements).catch(taken).finally(() => {
-    if (edits.nickname !== undefined) forget(swarm)
-    wrote(swarm)
-  })
+  await env.DB.batch(statements)
+    .catch(taken)
+    .finally(() => {
+      if (edits.nickname !== undefined) forget(swarm)
+      wrote(swarm)
+    })
 }
 
 export async function painting(env: Cloudflare.Env, swarm: string) {
-  return fresh(env, (db) => db.prepare('select type, data, at from swarm_pictures where swarm = ? and data is not null').bind(swarm).first<{ at: number; data: string; type: Pictures.Type }>())
+  return fresh(env, (db) =>
+    db
+      .prepare('select type, data, at from swarm_pictures where swarm = ? and data is not null')
+      .bind(swarm)
+      .first<{ at: number; data: string; type: Pictures.Type }>(),
+  )
 }
 
 export async function archive(env: Cloudflare.Env, id: string, at: number) {
-  const row = await env.DB.prepare('update swarms set archived_at = coalesce(archived_at, ?1), updated_at = ?1 where id = ?2 returning archived_at').bind(at, id).first<{ archived_at: number }>().finally(() => wrote(id))
+  const row = await env.DB.prepare('update swarms set archived_at = coalesce(archived_at, ?1), updated_at = ?1 where id = ?2 returning archived_at')
+    .bind(at, id)
+    .first<{ archived_at: number }>()
+    .finally(() => wrote(id))
   return row?.archived_at ?? null
 }
 
 export async function update(env: Cloudflare.Env, id: string, fields: Fields) {
   const entries = Object.entries(fields)
-  await env.DB.prepare(
-    `update swarms set ${entries.map(([name]) => name + ' = ?, ').join('')}updated_at = ? where id = ?`,
-  )
+  await env.DB.prepare(`update swarms set ${entries.map(([name]) => name + ' = ?, ').join('')}updated_at = ? where id = ?`)
     .bind(...entries.map(([, value]) => value), Date.now(), id)
-    .run().finally(() => wrote(id))
+    .run()
+    .finally(() => wrote(id))
 }
 
 export async function claim(env: Cloudflare.Env, id: string, creator: `0x${string}`) {
@@ -383,7 +428,10 @@ export async function claim(env: Cloudflare.Env, id: string, creator: `0x${strin
 }
 
 export async function pictured(env: Cloudflare.Env, id: string, cover: string | null) {
-  await env.DB.prepare('update swarms set cover = ? where id = ?').bind(cover, id).run().finally(() => wrote(id))
+  await env.DB.prepare('update swarms set cover = ? where id = ?')
+    .bind(cover, id)
+    .run()
+    .finally(() => wrote(id))
 }
 
 export async function give(env: Cloudflare.Env, input: Omit<Gift, 'created_at'>) {
@@ -401,7 +449,8 @@ export async function give(env: Cloudflare.Env, input: Omit<Gift, 'created_at'>)
       input.note_id,
       Date.now(),
     )
-    .first<Gift>().finally(() => wrote(input.swarm))
+    .first<Gift>()
+    .finally(() => wrote(input.swarm))
 }
 
 export async function backings(env: Cloudflare.Env, swarm: string) {
@@ -446,7 +495,9 @@ export async function gift(env: Cloudflare.Env, id: string) {
 }
 
 export async function counted(env: Cloudflare.Env, ids: readonly string[]) {
-  const found = await env.DB.prepare('select id from contributions where id in (select value from json_each(?))').bind(JSON.stringify(ids.map((id) => id.toLowerCase()))).all<{ id: string }>()
+  const found = await env.DB.prepare('select id from contributions where id in (select value from json_each(?))')
+    .bind(JSON.stringify(ids.map((id) => id.toLowerCase())))
+    .all<{ id: string }>()
   return new Set(found.results.map((row) => row.id))
 }
 
@@ -478,12 +529,7 @@ function gifts(env: Cloudflare.Env, swarm: string) {
 
 type Weighed = { backers: number; id: string; note: string; weight: number }
 
-export async function notes(
-  env: Cloudflare.Env,
-  swarm: string,
-  balance: bigint,
-  steered: ReadonlySet<string>,
-): Promise<Note[]> {
+export async function notes(env: Cloudflare.Env, swarm: string, balance: bigint, steered: ReadonlySet<string>): Promise<Note[]> {
   const { results } = await weighing(env, swarm).all<Weighed>()
   return weighed(results, balance, steered)
 }
@@ -561,7 +607,9 @@ function backers(env: Cloudflare.Env, swarm: string) {
 }
 
 export async function host(env: Cloudflare.Env, swarm: string, rider: `0x${string}` | null) {
-  await env.DB.prepare('update swarms set ai = ? where id = ?').bind(rider && rider.toLowerCase(), swarm).run()
+  await env.DB.prepare('update swarms set ai = ? where id = ?')
+    .bind(rider && rider.toLowerCase(), swarm)
+    .run()
 }
 export async function rehost(env: Cloudflare.Env, swarm: string, from: `0x${string}` | null, to: `0x${string}` | null) {
   const result = await env.DB.prepare('update swarms set ai = ?3 where id = ?1 and ai is ?2')
@@ -578,11 +626,19 @@ export async function members(env: Cloudflare.Env, swarm: string): Promise<Membe
 
 export async function backed(env: Cloudflare.Env, id: string) {
   return settled(env, async (from) => {
-    const [found, listed, weights] = await from.DB.batch<Record<string, unknown>>([from.DB.prepare(totals + ' where s.id = ?').bind(id), backers(from, id), weighing(from, id)])
+    const [found, listed, weights] = await from.DB.batch<Record<string, unknown>>([
+      from.DB.prepare(totals + ' where s.id = ?').bind(id),
+      backers(from, id),
+      weighing(from, id),
+    ])
     const row = found?.results[0] as Row | undefined
     if (!row) return undefined
     known.set(row.id, true)
-    return { members: membered(listed?.results as Backer[]), notes: (steered: ReadonlySet<string>) => weighed(weights?.results as Weighed[], BigInt(row.balance), steered), row }
+    return {
+      members: membered(listed?.results as Backer[]),
+      notes: (steered: ReadonlySet<string>) => weighed(weights?.results as Weighed[], BigInt(row.balance), steered),
+      row,
+    }
   })
 }
 
@@ -664,14 +720,35 @@ export async function steer(
     ) >= cast(?6 as integer) and (?8 is null or ${open})
     on conflict (id) do nothing`,
   )
-    .bind(input.swarm, input.contributor.toLowerCase(), input.id, input.note, input.note_id, String(input.amount), Date.now(), input.branch?.id ?? null, input.branch?.agent ?? null)
-    .run().finally(() => wrote(input.swarm))
+    .bind(
+      input.swarm,
+      input.contributor.toLowerCase(),
+      input.id,
+      input.note,
+      input.note_id,
+      String(input.amount),
+      Date.now(),
+      input.branch?.id ?? null,
+      input.branch?.agent ?? null,
+    )
+    .run()
+    .finally(() => wrote(input.swarm))
   return result.meta.changes > 0
 }
 
 export async function allot(
   env: Cloudflare.Env,
-  input: { amount: bigint; branch?: { agent: string; id: number }; contributor: string; id: string; limit: bigint | null; note: string; note_id: string; since: number; swarm: string },
+  input: {
+    amount: bigint
+    branch?: { agent: string; id: number }
+    contributor: string
+    id: string
+    limit: bigint | null
+    note: string
+    note_id: string
+    since: number
+    swarm: string
+  },
 ) {
   const result = await env.DB.prepare(
     `insert into steers (id, swarm, contributor, note, note_id, amount, created_at, budget, branch, agent)
@@ -693,7 +770,8 @@ export async function allot(
       input.limit === null ? null : String(input.limit),
       input.since,
     )
-    .run().finally(() => wrote(input.swarm))
+    .run()
+    .finally(() => wrote(input.swarm))
   return result.meta.changes > 0
 }
 
@@ -734,7 +812,8 @@ export async function ledgers(env: Cloudflare.Env, swarm: string, listing = true
 export async function base(env: Cloudflare.Env, swarm: string, agent: string, branch: number, value: bigint) {
   await env.DB.prepare('insert or ignore into branches (swarm, agent, branch, base, created_at) values (?, ?, ?, ?, ?)')
     .bind(swarm, agent, branch, String(value), Date.now())
-    .run().finally(() => wrote(swarm))
+    .run()
+    .finally(() => wrote(swarm))
 }
 
 export async function replaced(env: Cloudflare.Env, swarm: string, current: string) {
@@ -773,7 +852,10 @@ export async function shifted(env: Cloudflare.Env, swarm: string, id: string, co
     .all<{ id: string }>()
   return results.map((row) => row.id)
 }
-export async function shift(env: Cloudflare.Env, input: { agent: string; amount: bigint; contributor: string; from: number; id: string; swarm: string; to: number }) {
+export async function shift(
+  env: Cloudflare.Env,
+  input: { agent: string; amount: bigint; contributor: string; from: number; id: string; swarm: string; to: number },
+) {
   const { results } = await env.DB.prepare(
     `with held as (
       select coalesce(sum(case when budget = 0 then cast(amount as integer) end), 0) as own, coalesce(sum(cast(amount as integer)), 0) as total,
@@ -878,7 +960,9 @@ export async function ridden(env: Cloudflare.Env, address: `0x${string}`) {
       from swarms s left join (select swarm, sum(cast(amount as integer)) as ridden, min(created_at) as since from contributions where contributor = ?1 group by swarm) c on c.swarm = s.id
       where s.hidden = 0 and (c.swarm is not null or lower(coalesce(s.creator, '')) = ?1 or s.id in (select swarm from ideas where lower(author) = ?1))`,
     ).bind(lower),
-    env.DB.prepare("select swarm, node, sum(amount) as ridden from flows where contributor = ?1 and kind = 'pledge' and node != '' group by swarm, node").bind(lower),
+    env.DB.prepare("select swarm, node, sum(amount) as ridden from flows where contributor = ?1 and kind = 'pledge' and node != '' group by swarm, node").bind(
+      lower,
+    ),
   ])
   return {
     nodes: (nodes?.results ?? []) as { node: string; ridden: number; swarm: string }[],

@@ -91,11 +91,18 @@ function installRuntimeHooks() {
   })
 }
 
-async function flushWaitUntil(maxRounds = 12) {
+async function flushWaitUntil(sessions?: { alarmAt(id: string): number | null; fireAlarm(id: string): Promise<void>; ids(): string[] }, maxRounds = 12) {
   for (let round = 0; round < maxRounds; round++) {
     const batch = hookState.pendingWaitUntil.splice(0, hookState.pendingWaitUntil.length)
-    if (!batch.length) return
-    await Promise.allSettled(batch)
+    if (batch.length) await Promise.allSettled(batch)
+    const due = sessions
+      ? sessions.ids().filter((id) => {
+          const at = sessions.alarmAt(id)
+          return at !== null && at <= Date.now() + 100
+        })
+      : []
+    for (const id of due) await sessions!.fireAlarm(id)
+    if (!batch.length && !due.length) return
   }
 }
 
@@ -231,6 +238,7 @@ function createDurableNamespace<T extends object>(Ctor: DoCtor<T>, getEnv: () =>
     },
     dbOf: (id: string) => dbs.get(id)?.db,
     fireAlarm: async (id: string) => {
+      dbs.get(id)?.storage.setAlarmAt(null)
       const instance = getInstance(id) as { alarm?: () => Promise<void> }
       if (instance.alarm) await instance.alarm()
     },
@@ -686,7 +694,7 @@ async function internalizedAgent(seed: string): Promise<Outcome> {
     if (!prompted.ok) {
       fail('prompt request_id valid', 'Runtime.prompt failed with HTTP ' + prompted.status + ': ' + prompted.detail)
     }
-    await flushWaitUntil()
+    await flushWaitUntil(sessionsNs)
     steps++
 
     if (prompted.ok) {
@@ -749,7 +757,7 @@ async function internalizedAgent(seed: string): Promise<Outcome> {
       if (!steerPrompt.ok || !steerPrompt.value.request_id) {
         fail('prompt request_id valid', 'Codex Runtime.prompt without explicit id failed: ' + JSON.stringify(steerPrompt))
       }
-      await flushWaitUntil()
+      await flushWaitUntil(sessionsNs)
       if (steerPrompt.ok) {
         const codexTurn = await Runtime.turn(currentEnv, codexSwarm, codexAgent.value.id, steerPrompt.value.request_id)
         if (!codexTurn.ok || codexTurn.value.status !== 'completed') {
@@ -824,7 +832,7 @@ async function internalizedAgent(seed: string): Promise<Outcome> {
       selfDispatches.length = 0
 
       await sessionsNs.fireAlarm(doId)
-      await flushWaitUntil()
+      await flushWaitUntil(sessionsNs)
 
       const recoverDispatch = selfDispatches.find((entry) => entry.path.endsWith('/recover'))
       if (!recoverDispatch || recoverDispatch.status !== Limits.Http.ok) {
@@ -846,7 +854,7 @@ async function internalizedAgent(seed: string): Promise<Outcome> {
         steer: false,
         subagents: true,
       })
-      await flushWaitUntil()
+      await flushWaitUntil(sessionsNs)
       if (!replay.ok) {
         fail('crash recovery', 'idempotent replay of completed turn failed: ' + JSON.stringify(replay))
       }

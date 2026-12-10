@@ -400,8 +400,8 @@ export const canaries: { flip: () => () => void; invariant: string; name: string
     flip: mutant(
       'store.store',
       'src/worker/Store.ts',
-      "const filter = status === 'archived' ? ' and s.archived_at is not null' : status ? ' and s.status = ? and s.archived_at is null' : ' and s.archived_at is null'",
-      "const filter = status !== 'archived' ? ' and s.archived_at is not null' : status ? ' and s.status = ? and s.archived_at is null' : ' and s.archived_at is null'",
+      "    status === 'archived' ? ' and s.archived_at is not null' : status ? ' and s.status = ? and s.archived_at is null' : ' and s.archived_at is null'",
+      "    status !== 'archived' ? ' and s.archived_at is not null' : status ? ' and s.status = ? and s.archived_at is null' : ' and s.archived_at is null'",
     ),
     invariant: 'what is left is the balance less what was spent, once 0030 counts what the old wallets and channels used as spent',
     name: 'store.store',
@@ -412,8 +412,8 @@ export const canaries: { flip: () => () => void; invariant: string; name: string
     flip: mutant(
       'store.active-archive-filter',
       'src/worker/Store.ts',
-      "const filter = status === 'archived' ? ' and s.archived_at is not null' : status ? ' and s.status = ? and s.archived_at is null' : ' and s.archived_at is null'",
-      "const filter = status === 'archived' ? ' and s.archived_at is not null' : status ? ' and s.status = ? and s.archived_at is null' : ''",
+      "    status === 'archived' ? ' and s.archived_at is not null' : status ? ' and s.status = ? and s.archived_at is null' : ' and s.archived_at is null'",
+      "    status === 'archived' ? ' and s.archived_at is not null' : status ? ' and s.status = ? and s.archived_at is null' : ''",
     ),
     invariant: 'archived swarms stay out of the public active list and keep their direct links',
     name: 'store.active-archive-filter',

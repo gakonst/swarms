@@ -2,6 +2,10 @@ import { registerHooks } from 'node:module'
 import type * as Api from '../../src/shared/Api.ts'
 import * as Limits from '../../src/shared/Limits.ts'
 import type * as ActivityModule from '../../src/web/activity.ts'
+import type * as BranchingModule from '../../src/worker/Branching.ts'
+import type * as E2bModule from '../../src/worker/E2b.ts'
+import type * as FollowModule from '../../src/worker/Follow.ts'
+import type * as ShelfModule from '../../src/worker/Shelf.ts'
 import type * as FairEgressModule from '../../src/worker/FairEgress.ts'
 import type * as FilledModule from '../../src/worker/Filled.ts'
 import type * as PoolModule from '../../src/worker/Pool.ts'
@@ -23,6 +27,12 @@ const named = {
   ignoreBillingStuck: 'Turns.stuck does not classify repeated billing or rate-limit pauses as stuck',
   workersRespectHold: 'Workers.dispatch refuses to spawn workers when SWARMS_HELD includes the swarm',
   workersStopArchive: 'Swarm.archive cancels all running parallel workers and clears board_workers',
+  storeListFreePlans: 'Store.list includes free plan-powered or running swarms with zero balance while still hiding unfunded idle drafts',
+  flightNotStalled: 'Turns.progress does not mark a working turn stalled while a live model call is in flight',
+  followActiveSignals: 'Follow.advanced advances on active model/tool/reasoning signals without advancing on subagent.added',
+  e2bExpireSandboxes: 'E2b.sandboxes marks expired running sandboxes as expired before returning',
+  shelfSafeDecode: 'Shelf.code returns HTTP 400 on malformed URI sequences instead of throwing URIError',
+  branchingUnspent: 'Branching.unspent handles non-finite or negative budget/spent values without throwing',
 }
 
 function hooked() {
@@ -59,6 +69,10 @@ async function liveHardening(seed: string): Promise<Outcome> {
   const Pool = await load<typeof PoolModule>('src/worker/Pool.ts')
   const Activity = await load<typeof ActivityModule>('src/web/activity.ts')
   const Turns = await load<typeof TurnsModule>('src/worker/Turns.ts')
+  const Branching = await load<typeof BranchingModule>('src/worker/Branching.ts')
+  const E2b = await load<typeof E2bModule>('src/worker/E2b.ts')
+  const Follow = await load<typeof FollowModule>('src/worker/Follow.ts')
+  const Shelf = await load<typeof ShelfModule>('src/worker/Shelf.ts')
   const Workers = await load<typeof WorkersModule>('src/worker/Workers.ts')
   const Store = await load<typeof StoreModule>('src/worker/Store.ts')
   const { id: swarmId, world } = await load<typeof RunModule>('test/run.ts')
@@ -314,6 +328,89 @@ async function liveHardening(seed: string): Promise<Outcome> {
     if (Workers.runningCount(failCreditWorld.swarm) !== 0) {
       fail(named.workersStopArchive, 'Swarm.archive left ' + Workers.runningCount(failCreditWorld.swarm) + ' running workers behind')
     }
+    steps++
+    await failCreditWorld.env.DB.prepare(
+      "INSERT INTO swarms (id, title, goal, status, pool_left, pool_spent, sponsor_left, sponsor_spent, spent_before, rounds, created_at, updated_at, hidden, form, ai) VALUES ('free-plan-1', 'Free plan swarm', 'Test free plan', 'paused', 0, 0, 0, 0, 0, 0, ?, ?, 0, 'agent', ?)",
+    )
+      .bind(now, now, claudeRider)
+      .run()
+    await failCreditWorld.env.DB.prepare(
+      "INSERT INTO swarms (id, title, goal, status, pool_left, pool_spent, sponsor_left, sponsor_spent, spent_before, rounds, created_at, updated_at, hidden, form, ai) VALUES ('idle-draft-1', 'Idle draft', 'Unfunded draft', 'funding', 0, 0, 0, 0, 0, 0, ?, ?, 0, 'agent', NULL)",
+    )
+      .bind(now, now)
+      .run()
+    const listed = await Store.list(failCreditWorld.env)
+    const listedIds = listed.map((one) => one.id)
+    if (!listedIds.includes('free-plan-1') || listedIds.includes('idle-draft-1')) {
+      fail(named.storeListFreePlans, 'Store.list wrong visibility for free plan vs idle draft: ' + JSON.stringify(listedIds))
+    }
+
+    steps++
+    const flightKv = makeKv()
+    const stalledNow = Date.now()
+    flightKv.put('lease', { task: 'turn:99', untilMs: stalledNow + 1000 })
+    const activeFlights = new Map<string, { at: number; key: string; resource: { kind: 'credit' } }>([
+      ['lease-flight', { at: stalledNow, key: 'credit', resource: { kind: 'credit' } }],
+    ])
+    const mockWorkingSwarm = { flights: activeFlights, kv: flightKv } as never
+    const workingRun = {
+      claim: 'c1',
+      from: 0,
+      n: 99,
+      since: stalledNow - 600_000,
+      started: stalledNow - 600_000,
+      state: 'working' as const,
+      task: 'turn:99',
+      turn: 'agt_1:99',
+    }
+    if (Turns.progress(mockWorkingSwarm, workingRun).stalled) {
+      fail(named.flightNotStalled, 'Turns.progress marked turn stalled while an active model flight was in progress')
+    }
+
+    steps++
+    const advKv = makeKv()
+    const advSwarm = { kv: advKv } as never
+    Follow.advanced(advSwarm, 'subagent.added', now + 100)
+    if (advKv.get<number>('advanced') !== undefined) {
+      fail(named.followActiveSignals, 'Follow.advanced should ignore subagent.added')
+    }
+    Follow.advanced(advSwarm, 'tool.call', now + 200)
+    Follow.advanced(advSwarm, 'reasoning.summary', now + 300)
+    Follow.advanced(advSwarm, 'model.call.started', now + 400)
+    if (advKv.get<number>('advanced') !== now + 400) {
+      fail(named.followActiveSignals, 'Follow.advanced did not record active signals: ' + String(advKv.get('advanced')))
+    }
+
+    steps++
+    const expiredAt = Date.now() - 60_000
+    await failCreditWorld.env.DB.prepare(
+      "INSERT OR REPLACE INTO swarm_sandboxes (id, swarm, template, domain, access_token, started_at, expires_at, ended_at, status) VALUES ('sbx_expired', ?, 'base', 'e2b.app', 'tok', ?, ?, NULL, 'running')",
+    )
+      .bind(swarmId, expiredAt - 60_000, expiredAt)
+      .run()
+    const sbxList = await E2b.sandboxes(failCreditWorld.env, swarmId)
+    const expRow = sbxList.ok ? sbxList.value.sandboxes.find((one) => one.sandboxId === 'sbx_expired') : undefined
+    if (!expRow || expRow.status !== 'expired') {
+      fail(named.e2bExpireSandboxes, 'E2b.sandboxes left expired sandbox running: ' + JSON.stringify(expRow))
+    }
+
+    steps++
+    try {
+      const badCode = await Shelf.code(failCreditWorld.env, swarmId, '%ZZ/branches')
+      if (badCode.ok || badCode.status !== Limits.Http.invalid) {
+        fail(named.shelfSafeDecode, 'Shelf.code did not return 400 for malformed URI: ' + JSON.stringify(badCode))
+      }
+    } catch (error) {
+      fail(named.shelfSafeDecode, 'Shelf.code threw on malformed URI: ' + (error instanceof Error ? error.message : String(error)))
+    }
+
+    steps++
+    const badNan = Branching.unspent({ budget_usd: Number.NaN, spent_usd: 1 })
+    const badNeg = Branching.unspent({ budget_usd: -5, spent_usd: 0 })
+    const clampedSpent = Branching.unspent({ budget_usd: 2, spent_usd: Number.NaN })
+    if (badNan !== null || badNeg !== null || clampedSpent !== 2_000_000n) {
+      fail(named.branchingUnspent, 'Branching.unspent returned unexpected values: ' + JSON.stringify({ badNan, badNeg, clampedSpent: String(clampedSpent) }))
+    }
   } finally {
     failCreditWorld.restore()
   }
@@ -412,6 +509,46 @@ export const canaries: Canary[] = [
     flip: mutant('hardening.workers-stop-archive', 'src/worker/Workers.ts', '  stopOnArchive: true,', '  stopOnArchive: false,'),
     invariant: named.workersStopArchive,
     name: 'hardening.workers-stop-archive',
+    scenario: 'live_hardening',
+    seeds,
+  },
+  {
+    flip: mutant('hardening.store-list-free-plans', 'src/worker/Store.ts', 'listFreePlans: true', 'listFreePlans: false'),
+    invariant: named.storeListFreePlans,
+    name: 'hardening.store-list-free-plans',
+    scenario: 'live_hardening',
+    seeds,
+  },
+  {
+    flip: mutant('hardening.flight-not-stalled', 'src/worker/Turns.ts', '  flightNotStalled: true,', '  flightNotStalled: false,'),
+    invariant: named.flightNotStalled,
+    name: 'hardening.flight-not-stalled',
+    scenario: 'live_hardening',
+    seeds,
+  },
+  {
+    flip: mutant('hardening.follow-active-signals', 'src/worker/Follow.ts', 'activeSignals: true,', 'activeSignals: false,'),
+    invariant: named.followActiveSignals,
+    name: 'hardening.follow-active-signals',
+    scenario: 'live_hardening',
+    seeds,
+  },
+  {
+    flip: mutant('hardening.e2b-expire-sandboxes', 'src/worker/E2b.ts', 'expireSandboxes: true,', 'expireSandboxes: false,'),
+    invariant: named.e2bExpireSandboxes,
+    name: 'hardening.e2b-expire-sandboxes',
+    scenario: 'live_hardening',
+    seeds,
+  },
+  {
+    flip: mutant(
+      'hardening.shelf-safe-decode',
+      'src/worker/Shelf.ts',
+      'export const guards = { safeDecode: true }',
+      'export const guards = { safeDecode: false }',
+    ),
+    invariant: named.shelfSafeDecode,
+    name: 'hardening.shelf-safe-decode',
     scenario: 'live_hardening',
     seeds,
   },

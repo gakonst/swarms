@@ -142,6 +142,7 @@ export const paying: Work.Retry = { backoffMs: Phase.rereadMs, maxAttempts: Limi
 export const guards = {
   autoResume: true,
   classify: true,
+  flightNotStalled: true,
   fresh: true,
   gone: true,
   ignoreBillingStuck: true,
@@ -271,9 +272,10 @@ function leased(self: Swarm, task: string, untilMs: number) {
 export function progress(self: Swarm, run: Turning) {
   const lease = self.kv.get<{ task: string; untilMs: number }>('lease')
   const until = lease && lease.task === run.task ? lease.untilMs : undefined
+  const activeFlight = guards.flightNotStalled && (self.flights?.size ?? 0) > 0
   return {
     progressed: Math.max(until === undefined ? 0 : until - leaseMs, run.started),
-    stalled: until !== undefined && until - Date.now() <= leaseMs / Limits.Turns.stallDivisor,
+    stalled: !activeFlight && until !== undefined && until - Date.now() <= leaseMs / Limits.Turns.stallDivisor,
   }
 }
 

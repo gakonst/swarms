@@ -71,7 +71,6 @@ src/worker/Replica.ts
 src/worker/Search.ts
 src/worker/Share.ts
 src/worker/Signin.ts
-src/worker/Store.ts
 src/worker/Timing.ts
 src/worker/Watch.ts
 src/worker/Words.ts

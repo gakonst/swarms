@@ -3,6 +3,8 @@ import type { Result } from './Wallet.ts'
 
 export type Commit = { date?: string | null; message: string; parents?: string[]; sha: string }
 
+export const guards = { safeDecode: true }
+
 export type ToolDef = { description: string; inputSchema: Record<string, unknown>; name: string }
 
 export async function values(
@@ -145,7 +147,16 @@ export async function code<value>(env: Cloudflare.Env, swarm: string, path: stri
   const [rawPath, query] = path.split('?')
   const params = new URLSearchParams(query ?? '')
   const segments = (rawPath ?? '').replace(/^\/+/, '').split('/')
-  const repo = decodeURIComponent(segments[0] ?? '')
+  let repo = ''
+  if (guards.safeDecode) {
+    try {
+      repo = decodeURIComponent(segments[0] ?? '')
+    } catch {
+      return { detail: 'Malformed repository name.', ok: false, status: Limits.Http.invalid }
+    }
+  } else {
+    repo = decodeURIComponent(segments[0] ?? '')
+  }
   const action = segments[1] ?? ''
   if (!repo) return { detail: 'Missing repository name.', ok: false, status: Limits.Http.invalid }
   const meta = await env.DB.prepare('SELECT name, default_branch, head FROM swarm_repos WHERE swarm = ? AND name = ?')

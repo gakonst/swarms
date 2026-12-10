@@ -19,7 +19,11 @@ type SandboxRow = {
   template: string
 }
 
+export const guards = { expireSandboxes: true, multiTokenPay: true }
+
 const templates = new Set(['amp', 'base', 'base-4', 'base-8', 'claude', 'code-interpreter-v1', 'codex', 'desktop', 'openclaw', 'opencode'])
+
+const payTokens: readonly `0x${string}`[] = [Chain.tokens.usdce.address, Chain.tokens.ousd.address, Chain.tokens.pathusd.address, Chain.mach.address]
 
 function endpoint(env: Cloudflare.Env) {
   return ((env as unknown as { E2B_URL?: string }).E2B_URL ?? Limits.E2b.baseUrl).replace(/\/+$/, '')
@@ -76,14 +80,43 @@ function channelKv(env: Cloudflare.Env, scope: string) {
   }
 }
 
+export async function pickCurrency(
+  env: Cloudflare.Env,
+  scope: string,
+  address: `0x${string}`,
+): Promise<{ currency: `0x${string}`; maxDeposit: string } | null> {
+  if (!guards.multiTokenPay) {
+    const maxDeposit = await Wallet.maxDepositFor(env, scope, address, Chain.tokens.usdce.address)
+    return { currency: Chain.tokens.usdce.address, maxDeposit: maxDeposit ?? '' }
+  }
+  const checks = await Promise.all(payTokens.map(async (currency) => ({ currency, maxDeposit: await Wallet.maxDepositFor(env, scope, address, currency) })))
+  let best: { currency: `0x${string}`; maxDeposit: string; value: number } | null = null
+  for (const one of checks) {
+    if (!one.maxDeposit) continue
+    const value = Number(one.maxDeposit)
+    if (!Number.isFinite(value) || value <= 0) continue
+    if (!best || value > best.value) best = { currency: one.currency, maxDeposit: one.maxDeposit, value }
+  }
+  return best ? { currency: best.currency, maxDeposit: best.maxDeposit } : null
+}
+
 async function mppFetch(env: Cloudflare.Env, swarm: string, url: string, init: RequestInit) {
   const acc = await Wallet.account(env, swarm)
   if (!acc) return fetch(url, init)
   const scope = swarm + ':e2b'
-  const maxDeposit = await Wallet.maxDepositFor(env, scope, acc.address, Chain.tokens.usdce.address)
+  const picked = await pickCurrency(env, scope, acc.address)
+  if (!picked) {
+    return new Response(
+      JSON.stringify({
+        detail:
+          'Swarm wallet has $0 on-chain for E2B sandboxes (Boundless MACH channel funds cover model calls only). Send USDC.e or MACH directly to the swarm wallet to enable sandboxes.',
+      }),
+      { headers: { 'content-type': 'application/json' }, status: Limits.Http.paymentRequired },
+    )
+  }
   const channelStore = createJsonChannelStore(channelKv(env, scope))
   const client = Mppx.create({
-    methods: [tempo({ account: acc, channelStore, currencies: [Chain.tokens.usdce.address], ...(maxDeposit ? { maxDeposit } : {}) })],
+    methods: [tempo({ account: acc, channelStore, currencies: [picked.currency], ...(picked.maxDeposit ? { maxDeposit: picked.maxDeposit } : {}) })],
     polyfill: false,
   })
   try {
@@ -182,6 +215,13 @@ export async function sandboxes(
   env: Cloudflare.Env,
   swarm: string,
 ): Promise<Result<{ sandboxes: { hand?: string | null; sandboxId: string; status: string }[] }>> {
+  if (guards.expireSandboxes) {
+    await env.DB.prepare(
+      "UPDATE swarm_sandboxes SET status = 'expired', ended_at = COALESCE(ended_at, expires_at) WHERE swarm = ? AND status = 'running' AND expires_at <= ?",
+    )
+      .bind(swarm, Date.now())
+      .run()
+  }
   const rows = await env.DB.prepare(
     'SELECT id, template, started_at, expires_at, ended_at, status FROM swarm_sandboxes WHERE swarm = ? ORDER BY started_at DESC LIMIT ?',
   )
