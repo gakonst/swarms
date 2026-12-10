@@ -554,7 +554,7 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     const base = Phase.project(run, run.state === 'starting' || run.state === 'working' ? run.n : this.turned(), stuck)
     const workersActive = !row.archived_at && Workers.runningCount(this) > 0
     const peerActive = (guards.peerProgress && !row.archived_at && Drive.activePeers(this, Date.now()) > 0) || workersActive
-    const projected = peerActive && base.status !== 'running' ? { status: 'running' as const, why: null } : base
+    const projected = peerActive && (base.status !== 'running' || base.why === 'stuck') ? { status: 'running' as const, why: null } : base
     const waiting = peerActive ? null : Phase.waiting(run, stuck, stuck && Turns.sponsorless(Follow.recalled(this)?.message))
     const changed = (guards.listed && projected.status !== row.status) || projected.why !== (row.why ?? null) || waiting !== (row.waiting ?? null)
     if (changed || Object.keys(fields).length) {
@@ -638,7 +638,7 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
   }
 
   reason(): string | null {
-    if (guards.peerProgress && Drive.activePeers(this, Date.now()) > 0) return null
+    if ((guards.peerProgress && Drive.activePeers(this, Date.now()) > 0) || Workers.runningCount(this) > 0) return null
     const paused = Phase.paused(this.run())
     if (paused) return Phase.reason(paused)
     if (!Turns.stuck(this)) return null
@@ -851,7 +851,8 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
 
   why(): Why | null {
     const paused = Phase.paused(this.run())
-    if (paused && guards.peerProgress && Drive.activePeers(this, Date.now()) > 0) return null
+    const active = (guards.peerProgress && Drive.activePeers(this, Date.now()) > 0) || Workers.runningCount(this) > 0
+    if (active) return null
     return paused ? Phase.halt(paused) : Turns.stuck(this) ? 'stuck' : null
   }
 
@@ -1616,7 +1617,10 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     if (this.kv.get<string>('form') === 'tree') await Runner.stop(this)
     else {
       const row = await this.found(swarm)
-      if (row) await Turns.sweep(this, row, ', which was still running when the swarm was archived')
+      if (row) {
+        await Turns.sweep(this, row, ', which was still running when the swarm was archived')
+        await Workers.stopAll(this, row.id)
+      }
       await Branching.release(this, swarm, '')
     }
     const ended = Archive.end(this.kv, Archive.read(this.kv))

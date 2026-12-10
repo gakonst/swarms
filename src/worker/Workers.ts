@@ -16,7 +16,26 @@ export const guards = {
   failClosedCredit: true,
   rateLimitProposals: true,
   releaseMissingWorker: true,
+  respectHold: true,
   spawnParallelThreads: true,
+  stopOnArchive: true,
+}
+
+function isHeld(env: Cloudflare.Env, swarm: string): boolean {
+  const list = (env as unknown as { SWARMS_HELD?: string }).SWARMS_HELD ?? ''
+  return list
+    .split(',')
+    .map((id) => id.trim())
+    .includes(swarm)
+}
+
+export async function stopAll(self: Swarm, swarm: string): Promise<number> {
+  if (!guards.stopOnArchive) return 0
+  const active = running(self)
+  if (!active.length) return 0
+  await Promise.allSettled(active.map((worker) => Runtime.cancel(self.env, swarm, worker.agent, worker.turn)))
+  self.ctx.storage.sql.exec('DELETE FROM board_workers')
+  return active.length
 }
 
 export const schema = [
@@ -108,7 +127,7 @@ async function startOne(self: Swarm, row: Store.Row, setup: Setup.Setup | null, 
 }
 
 export async function dispatch(self: Swarm, row: Store.Row, now: number): Promise<number> {
-  if (!guards.spawnParallelThreads || row.archived_at) return 0
+  if (!guards.spawnParallelThreads || row.archived_at || (guards.respectHold && isHeld(self.env, row.id))) return 0
   if (!SharedDrive.hosts(Drive.crew(self))) return 0
   if (!Drive.ensure(self)) return 0
   const active = runningCount(self)

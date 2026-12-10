@@ -1471,6 +1471,7 @@ export async function ownSignOut(env: Cloudflare.Env, input: Input<'ownPlan'>, a
   if (gate.at !== 'open') return shut(gate)
   const done = unrouted(parsed.value.plan, relayed(await Runtime.signOut(env, gate.rider, parsed.value.plan)))
   if (!done.ok) return done
+  await wakeRiderSwarms(env, gate.rider)
   return ownAi(env, address)
 }
 

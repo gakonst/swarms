@@ -220,6 +220,32 @@ export function describe(swarm: Detail, ctx: Context = {}): Now {
   }
 
   if (stood.word === 'Needs money') {
+    if (poolSlots.length > 0 && poolSlots.every((slot) => slot.state === 'resting' && slot.until !== null)) {
+      const earliest = Math.min(...poolSlots.map((slot) => slot.until!))
+      const totalLenders = Math.max(lenders.length, poolSlots.length)
+      const headline =
+        totalLenders > 1
+          ? 'All ' + String(totalLenders) + ' lent accounts hit their usage limits — earliest resets at ' + clock(earliest) + '.' + tail
+          : 'Connected account hit its usage limit — resets at ' + clock(earliest) + '.' + tail
+      const cta: Now['cta'] =
+        !lending && canLend
+          ? { action: 'lend', label: 'Lend your account to rotate' }
+          : hosted
+            ? { action: 'back', label: 'Back from $1' }
+            : { action: 'connect', label: 'Connect agent' }
+      const secondaryCta: Now['secondaryCta'] = lending && canLend ? { action: 'unlend', label: 'Stop lending your account' } : null
+      return {
+        badge: 'Rate limited',
+        cta,
+        detail: null,
+        headline,
+        mood: 'money',
+        phase: 'rate-limited',
+        ...poolField,
+        runsOn: compute,
+        secondaryCta,
+      }
+    }
     const spendable = Status.spendable(swarm)
     const left = Math.max(0, Number(spendable))
     const headline = (left <= 0 ? 'No spendable funds in the swarm wallet.' : 'Needs more money for its next step (' + usd(spendable) + ' spendable).') + tail

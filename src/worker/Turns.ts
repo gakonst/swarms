@@ -139,7 +139,19 @@ export const retry: Work.Retry = { ...Limits.Turns.retry }
 
 export const paying: Work.Retry = { backoffMs: Phase.rereadMs, maxAttempts: Limits.Turns.retry.maxAttempts }
 
-export const guards = { autoResume: true, classify: true, fresh: true, gone: true, known: true, ordered: true, rotateStalled: true, since: true, switch: true }
+export const guards = {
+  autoResume: true,
+  classify: true,
+  fresh: true,
+  gone: true,
+  ignoreBillingStuck: true,
+  known: true,
+  limitWhenResting: true,
+  ordered: true,
+  rotateStalled: true,
+  since: true,
+  switch: true,
+}
 
 export const sponsorWaitMs = Limits.Turns.sponsorWaitMs
 
@@ -276,13 +288,21 @@ export function stuck(self: Swarm) {
   }
   const since = self.kv.get<number>('renewedAt') ?? 0
   const ended = self.ctx.storage.sql
-    .exec<{ spent: string; status: string }>(
-      'SELECT status, spent FROM turns WHERE started_at >= ? AND ended_at IS NOT NULL ORDER BY n DESC LIMIT ?',
+    .exec<{ message: string | null; spent: string; status: string }>(
+      'SELECT status, spent, message FROM turns WHERE started_at >= ? AND ended_at IS NOT NULL ORDER BY n DESC LIMIT ?',
       since,
       failsToStick,
     )
     .toArray()
-  return ended.length === failsToStick && ended.every((turn) => turn.status !== 'completed' && BigInt(turn.spent) === 0n)
+  return (
+    ended.length === failsToStick &&
+    ended.every((turn) => {
+      if (turn.status === 'completed' || BigInt(turn.spent) !== 0n) return false
+      if (!guards.ignoreBillingStuck) return true
+      const kind = classify(turn.message)
+      return kind !== 'billing' && kind !== 'plan_limit' && kind !== 'provider'
+    })
+  )
 }
 
 export async function progressed(self: Swarm) {
@@ -872,11 +892,17 @@ async function ending(self: Swarm, row: Store.Row, n: number): Promise<number | 
   }
   if (status !== 'completed' && fresh.ai && aiRefused(message)) fresh = await unhost(self, fresh, message)
   if (refused) {
-    const pause = owed(facts(), Date.now())
-    if (pause.why === 'money' && pause.wake === null) {
-      const restWake = Pool.soonestRest(self.kv, Date.now())
-      if (restWake !== null) pause.wake = restWake
+    const now = Date.now()
+    const pause = owed(facts(), now)
+    const restWake = !provider && pause.why === 'money' ? Pool.soonestRest(self.kv, now) : null
+    if (restWake !== null && guards.limitWhenResting) {
+      const plan = Setup.planOf(Store.setup(fresh)?.harness ?? 'claude')
+      const halt: Board.Halt = { from: 'reset', plan, tries: 1, until: restWake, why: 'limited' }
+      Drive.halted(self, halt)
+      await hold(self, fresh, { drive: halt, why: 'idle' }, Run.rev(closing))
+      return null
     }
+    if (pause.why === 'money' && pause.wake === null && restWake !== null) pause.wake = restWake
     await hold(self, fresh, pause, Run.rev(closing))
     return null
   }

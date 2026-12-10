@@ -223,6 +223,28 @@ async function describe(seed: string): Promise<Outcome> {
     fail(named.consistent, 'header/sidebar showed stale ledger $7.02 while pool is $0.015: ' + staleOut.runsOn + ' / ' + staleBrief.short)
   if (!staleOut.runsOn.includes('$0.015') || !staleOut.headline.includes('$0.015'))
     fail(named.consistent, 'header and headline disagreed on spendable amount: ' + staleOut.runsOn + ' / ' + staleOut.headline)
+  steps++
+  const pausedMoneyResting = Now.describe(
+    makeDetail({
+      lenderPool: {
+        credit: { calls: 0, inFlight: 0, resting: null, spentMicro: 0 },
+        last: null,
+        members: [
+          { at: 1_700_000_000_000, calls: 10, resting: Date.now() + 600_000, rider: '0x0000000000000000000000000000000000000001', spentMicro: 1000 },
+          { at: 1_700_000_000_001, calls: 10, resting: Date.now() + 600_000, rider: '0x0000000000000000000000000000000000000002', spentMicro: 1000 },
+        ],
+      },
+      lenders: ['0x0000000000000000000000000000000000000001', '0x0000000000000000000000000000000000000002'],
+      pool: '0.011990',
+      remaining: '0.011990',
+      status: 'paused',
+      why: 'money',
+    }),
+  )
+  if (pausedMoneyResting.phase !== 'rate-limited' || pausedMoneyResting.badge !== 'Rate limited') {
+    fail(named.pool, 'paused-on-money swarm with all lent accounts resting showed ' + pausedMoneyResting.badge + ' instead of Rate limited')
+  }
+
   return { steps, violations }
 }
 
@@ -283,6 +305,18 @@ export const canaries: Canary[] = [
     ),
     invariant: named.pool,
     name: 'now.pool.rotate',
+    scenario: 'now_describe',
+    seeds,
+  },
+  {
+    flip: mutant(
+      'now.pool.resting-not-money',
+      'src/web/now.ts',
+      "    if (poolSlots.length > 0 && poolSlots.every((slot) => slot.state === 'resting' && slot.until !== null)) {",
+      "    if (false && poolSlots.length > 0 && poolSlots.every((slot) => slot.state === 'resting' && slot.until !== null)) {",
+    ),
+    invariant: named.pool,
+    name: 'now.pool.resting-not-money',
     scenario: 'now_describe',
     seeds,
   },

@@ -6,6 +6,7 @@ import type * as FairEgressModule from '../../src/worker/FairEgress.ts'
 import type * as FilledModule from '../../src/worker/Filled.ts'
 import type * as PoolModule from '../../src/worker/Pool.ts'
 import type * as StoreModule from '../../src/worker/Store.ts'
+import type * as TurnsModule from '../../src/worker/Turns.ts'
 import type * as WorkersModule from '../../src/worker/Workers.ts'
 import type * as RunModule from '../run.ts'
 import { applied, load, mutant, recorder, rng, type Canary, type Outcome } from './mh-kit.ts'
@@ -19,6 +20,9 @@ const named = {
   workersRateLimit: 'Workers.poll caps worker follow-up proposals by Limits.Drive.generatedPerHour and posts Board messages',
   riderPlanLabel: 'Pool.view and Activity.roster report each lender actual connected plan instead of stamping swarm harness',
   fundedClearsRest: 'Swarm.funded clears creditRest so freshly funded credit is spendable immediately',
+  ignoreBillingStuck: 'Turns.stuck does not classify repeated billing or rate-limit pauses as stuck',
+  workersRespectHold: 'Workers.dispatch refuses to spawn workers when SWARMS_HELD includes the swarm',
+  workersStopArchive: 'Swarm.archive cancels all running parallel workers and clears board_workers',
 }
 
 function hooked() {
@@ -54,6 +58,7 @@ async function liveHardening(seed: string): Promise<Outcome> {
   const FairEgress = await load<typeof FairEgressModule>('src/worker/FairEgress.ts')
   const Pool = await load<typeof PoolModule>('src/worker/Pool.ts')
   const Activity = await load<typeof ActivityModule>('src/web/activity.ts')
+  const Turns = await load<typeof TurnsModule>('src/worker/Turns.ts')
   const Workers = await load<typeof WorkersModule>('src/worker/Workers.ts')
   const Store = await load<typeof StoreModule>('src/worker/Store.ts')
   const { id: swarmId, world } = await load<typeof RunModule>('test/run.ts')
@@ -271,6 +276,44 @@ async function liveHardening(seed: string): Promise<Outcome> {
     if (afterCapLeads.length > Limits.Drive.generatedPerHour) {
       fail(named.workersRateLimit, 'worker proposals exceeded hourly cap: ' + afterCapLeads.length + ' > ' + Limits.Drive.generatedPerHour)
     }
+
+    steps++
+    failCreditWorld.swarm.ctx.storage.sql.exec('DELETE FROM turns')
+    for (let n = 1; n <= Limits.Turns.failsToStick; n++) {
+      failCreditWorld.swarm.ctx.storage.sql.exec(
+        "INSERT INTO turns (n, turn, started_at, ended_at, status, spent_before, spent, message, commits) VALUES (?, ?, ?, ?, 'failed', '0', '0', ?, '[]')",
+        n,
+        'turn-' + n,
+        now + n * 1000,
+        now + n * 1000 + 500,
+        'Messages HTTP 402: No lent account or spendable swarm credit available for this request.',
+      )
+    }
+    failCreditWorld.swarm.set({ since: now, state: 'waiting', until: now + 1000 }, failCreditWorld.swarm.run().rev ?? 0)
+    if (Turns.stuck(failCreditWorld.swarm)) {
+      fail(named.ignoreBillingStuck, 'Turns.stuck classified billing/rate-limit 402 failures as stuck')
+    }
+
+    steps++
+    const envHeld = failCreditWorld.env as unknown as { SWARMS_HELD?: string | undefined }
+    const prevHeld = envHeld.SWARMS_HELD
+    envHeld.SWARMS_HELD = swarmId
+    failCreditWorld.swarm.ctx.storage.sql.exec("UPDATE board_items SET state = 'open', attempts = 0 WHERE id = 1")
+    const heldSpawned = await Workers.dispatch(failCreditWorld.swarm, fundedRow, now + 40_000)
+    envHeld.SWARMS_HELD = prevHeld
+    if (heldSpawned !== 0) {
+      fail(named.workersRespectHold, 'Workers.dispatch spawned ' + heldSpawned + ' workers while swarm was in SWARMS_HELD')
+    }
+
+    steps++
+    const beforeArchive = await Workers.dispatch(failCreditWorld.swarm, fundedRow, now + 41_000)
+    if (beforeArchive < 1 || Workers.runningCount(failCreditWorld.swarm) < 1) {
+      fail(named.workersStopArchive, 'expected running worker before archive')
+    }
+    await failCreditWorld.swarm.archive(swarmId, now + 42_000)
+    if (Workers.runningCount(failCreditWorld.swarm) !== 0) {
+      fail(named.workersStopArchive, 'Swarm.archive left ' + Workers.runningCount(failCreditWorld.swarm) + ' running workers behind')
+    }
   } finally {
     failCreditWorld.restore()
   }
@@ -348,6 +391,27 @@ export const canaries: Canary[] = [
     flip: mutant('hardening.funded-clears-rest', 'src/worker/Swarm.ts', "    Pool.clearCreditRest(this.kv)\n    this.cue('credit')", "    this.cue('credit')"),
     invariant: named.fundedClearsRest,
     name: 'hardening.funded-clears-rest',
+    scenario: 'live_hardening',
+    seeds,
+  },
+  {
+    flip: mutant('hardening.ignore-billing-stuck', 'src/worker/Turns.ts', 'ignoreBillingStuck: true,', 'ignoreBillingStuck: false,'),
+    invariant: named.ignoreBillingStuck,
+    name: 'hardening.ignore-billing-stuck',
+    scenario: 'live_hardening',
+    seeds,
+  },
+  {
+    flip: mutant('hardening.workers-respect-hold', 'src/worker/Workers.ts', '  respectHold: true,', '  respectHold: false,'),
+    invariant: named.workersRespectHold,
+    name: 'hardening.workers-respect-hold',
+    scenario: 'live_hardening',
+    seeds,
+  },
+  {
+    flip: mutant('hardening.workers-stop-archive', 'src/worker/Workers.ts', '  stopOnArchive: true,', '  stopOnArchive: false,'),
+    invariant: named.workersStopArchive,
+    name: 'hardening.workers-stop-archive',
     scenario: 'live_hardening',
     seeds,
   },
