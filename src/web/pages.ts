@@ -1,6 +1,6 @@
 import { type ComponentType, createElement, lazy } from 'react'
 
-const loaded = new Map<string, unknown>()
+const loaded = new Map<string, unknown>([])
 
 function reloaded(name: string) {
   return `reloaded:${name}`

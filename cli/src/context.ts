@@ -9,7 +9,11 @@ export type Requested = { body?: Uint8Array | string; headers?: Record<string, s
 export async function request(url: string, options: Requested = {}) {
   const target = new URL(url)
   const transport = target.protocol === 'http:' ? await import('node:http') : await import('node:https')
-  const headers = { 'user-agent': 'swarms-cli', ...options.headers, ...(options.body === undefined ? {} : { 'content-length': String(Buffer.byteLength(options.body)) }) }
+  const headers = {
+    'user-agent': 'swarms-cli',
+    ...options.headers,
+    ...(options.body === undefined ? {} : { 'content-length': String(Buffer.byteLength(options.body)) }),
+  }
   return new Promise<IncomingMessage>((resolve, reject) => {
     const sent = transport.request(target, { headers, method: options.method ?? 'GET', ...(options.signal ? { signal: options.signal } : {}) }, resolve)
     sent.once('error', reject)
@@ -71,7 +75,7 @@ export function host(flags: Flags, env: NodeJS.ProcessEnv = process.env) {
 
 const hints: Record<number, string> = {
   [Limits.Http.unauthorized]: 'Run swarms login, then try again.',
-  [Limits.Http.forbidden]: 'Only the swarm\'s admins can do this; check who you are with swarms whoami.',
+  [Limits.Http.forbidden]: "Only the swarm's admins can do this; check who you are with swarms whoami.",
   [Limits.Http.missing]: 'Check the name with swarms ls.',
   [Limits.Http.conflict]: 'Nothing changed; read where it stands with swarms status <swarm>.',
   [Limits.Http.tooMany]: 'Wait a minute and try again.',
@@ -100,7 +104,10 @@ export function context(argv: { args: string[]; flags: Flags }, env: NodeJS.Proc
         return await request(root + path, init)
       } catch (error) {
         if (init.signal?.aborted) throw error
-        throw new Failure(`Could not reach ${root}: ${error instanceof Error ? error.message : String(error)}`, { code: 'unreachable', next: `Check your connection, or pass --host (now ${root}).` })
+        throw new Failure(`Could not reach ${root}: ${error instanceof Error ? error.message : String(error)}`, {
+          code: 'unreachable',
+          next: `Check your connection, or pass --host (now ${root}).`,
+        })
       }
     },
     async api<T>(method: string, path: string, body?: unknown, options: Sending = {}) {
@@ -133,7 +140,8 @@ export function context(argv: { args: string[]; flags: Flags }, env: NodeJS.Proc
     },
     need(index, what) {
       const value = argv.args[index]
-      if (value === undefined || value === '') throw new Failure(`Missing ${what}.`, { code: 'usage', exit: 2, next: `Run swarms ${argv.args.slice(0, index).join(' ') || 'help'} --help.` })
+      if (value === undefined || value === '')
+        throw new Failure(`Missing ${what}.`, { code: 'usage', exit: 2, next: `Run swarms ${argv.args.slice(0, index).join(' ') || 'help'} --help.` })
       return value
     },
     out(value, human) {
@@ -162,13 +170,16 @@ export async function swarm(ctx: Context, given: string): Promise<string> {
   const parts = name.split('/').filter(Boolean)
   if (parts[0] === 'swarms' && parts.length > 1) parts.shift()
   if (parts[0] === 's' && parts[1]) return decodeURIComponent(parts[1])
-  name = decodeURIComponent(parts[0] ?? '').replace(/^@/, '').toLowerCase()
+  name = decodeURIComponent(parts[0] ?? '')
+    .replace(/^@/, '')
+    .toLowerCase()
   if (!name) throw new Failure('Missing the swarm.', { code: 'usage', exit: 2, next: 'Pass its name, its id or its address, such as swarms status p-vs-np.' })
   if (/^[0-9a-f]{12}$/.test(name)) return name
   try {
     return (await ctx.api<{ swarm: string }>('GET', `/v1/names/${encodeURIComponent(name)}`)).swarm
   } catch (error) {
-    if (error instanceof Failure && error.status === Limits.Http.missing) throw new Failure(`No swarm is called ${name}.`, { code: 'not_found', next: 'List swarms with swarms ls, or pass its id.', status: Limits.Http.missing })
+    if (error instanceof Failure && error.status === Limits.Http.missing)
+      throw new Failure(`No swarm is called ${name}.`, { code: 'not_found', next: 'List swarms with swarms ls, or pass its id.', status: Limits.Http.missing })
     throw error
   }
 }
@@ -218,7 +229,13 @@ export async function browse(ctx: Context, url: string) {
   const chosen = process.env['SWARMS_BROWSER'] ?? process.env['BROWSER']
   if (chosen === 'none' || ctx.flags['no-browser'] === true) return false
   const { spawn } = await import('node:child_process')
-  const [command, args] = chosen ? [chosen, [url]] : process.platform === 'darwin' ? ['open', [url]] : process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : ['xdg-open', [url]]
+  const [command, args] = chosen
+    ? [chosen, [url]]
+    : process.platform === 'darwin'
+      ? ['open', [url]]
+      : process.platform === 'win32'
+        ? ['cmd', ['/c', 'start', '', url]]
+        : ['xdg-open', [url]]
   return new Promise<boolean>((resolve) => {
     try {
       const child = spawn(command, args, { detached: true, stdio: 'ignore' })
@@ -233,4 +250,4 @@ export async function browse(ctx: Context, url: string) {
   })
 }
 
-export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, Math.min(ms, Limits.Timer.ceilMs)))

@@ -20,7 +20,11 @@ export function CliLogin(props: { config: Config | undefined }) {
     if (!config || attempt.at === 'busy' || !code.trim()) return
     const done = await run(async () => {
       const session = await Wallet.mint(config)
-      const response = await fetch(Site.at('/v1/auth/device/approve'), { body: JSON.stringify({ code }), headers: { authorization: `Bearer ${session.token}`, 'content-type': 'application/json' }, method: 'POST' })
+      const response = await fetch(Site.at('/v1/auth/device/approve'), {
+        body: JSON.stringify({ code }),
+        headers: { authorization: `Bearer ${session.token}`, 'content-type': 'application/json' },
+        method: 'POST',
+      })
       const body = (await response.json().catch(() => ({}))) as { address?: string; detail?: string }
       if (!response.ok) throw new Error(body.detail ?? `The server answered ${response.status}.`)
       return body.address ?? session.address
@@ -30,7 +34,9 @@ export function CliLogin(props: { config: Config | undefined }) {
   if (address !== undefined)
     return (
       <Lost title="The CLI is signed in. Go back to your terminal.">
-        <span className="lost-row">{address.slice(0, Limits.SharedMention.headChars)}…{address.slice(-Limits.SharedMention.tailChars)}</span>
+        <span className="lost-row">
+          {address.slice(0, Limits.SharedMention.headChars)}…{address.slice(-Limits.SharedMention.tailChars)}
+        </span>
       </Lost>
     )
   return (
@@ -38,7 +44,16 @@ export function CliLogin(props: { config: Config | undefined }) {
       <form className="cli-login" onSubmit={approve}>
         <label className="lost-row">
           Code
-          <input autoCapitalize="characters" className="field" autoComplete="off" name="code" onChange={(event) => setCode(event.target.value)} placeholder="BCDF-GHJK" spellCheck={false} value={code} />
+          <input
+            autoCapitalize="characters"
+            className="field"
+            autoComplete="off"
+            name="code"
+            onChange={(event) => setCode(event.target.value)}
+            placeholder="BCDF-GHJK"
+            spellCheck={false}
+            value={code}
+          />
         </label>
         <button className="lost-row" disabled={attempt.at === 'busy' || !props.config || !code.trim()} type="submit">
           {attempt.at === 'busy' ? 'Signing in…' : 'Sign in with Tempo ID'} <span aria-hidden="true">→</span>

@@ -7,8 +7,15 @@ const Lazy = page('code', () => import('./Code.tsx').then((module) => module.Cod
 
 export function useWarmCode() {
   useEffect(() => {
-    const idle = (window as { requestIdleCallback?: (run: () => void) => number }).requestIdleCallback ?? ((run: () => void) => setTimeout(run, Limits.Client.idleMs))
-    idle(() => void import('./Code.tsx').then((module) => preload('code', module.Code), () => {}))
+    const idle =
+      (window as { requestIdleCallback?: (run: () => void) => number }).requestIdleCallback ?? ((run: () => void) => setTimeout(run, Limits.Client.idleMs))
+    idle(
+      () =>
+        void import('./Code.tsx').then(
+          (module) => preload('code', module.Code),
+          () => {},
+        ),
+    )
   }, [])
 }
 

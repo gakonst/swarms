@@ -239,11 +239,11 @@ async function take(self: Swarm, run: Phase.Run): Promise<Taken> {
     if (ours && (await board.renew(task, found.claim, sendingMs)).ok) return { claim: found.claim, task }
     if (!ours) await board.release(task, found.claim, 'its holder restarted')
   }
-  const claimed = await board.claim(task, { leaseMs: sendingMs })
+  const claimed = await Work.claimed(board, task, { leaseMs: sendingMs })
   if (claimed.ok) return { claim: claimed.claim, task }
   if (claimed.rejection.kind === 'Terminal' || claimed.rejection.kind === 'UnknownTask') {
     const next = await posted(self, self.turned() + 1)
-    const again = await board.claim(next, { leaseMs: sendingMs })
+    const again = await Work.claimed(board, next, { leaseMs: sendingMs })
     if (again.ok) return { claim: again.claim, task: next }
   }
   const rejection = claimed.rejection
@@ -349,7 +349,7 @@ export async function heed(self: Swarm, told: readonly Phase.Told[]) {
   const board = self.board
   const wanted = new Set(told.map(([note, weight]) => `${note}:${weight}`))
   const upto = (await board.steers(noteboard)).filter((found) => wanted.has(said(found).join(':'))).at(-1)
-  const held = upto && (await Work.lock(board, noteboard, Clock.minuteMs))
+  const held = upto && (await Work.acquire(board, noteboard, Clock.minuteMs))
   if (upto && held?.ok) {
     await board.heed(noteboard, held.claim, upto.seq)
     await board.release(noteboard, held.claim)

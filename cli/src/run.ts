@@ -49,7 +49,10 @@ export const usage: Record<string, [string, string]> = {
   logs: ['swarms logs <swarm> [--limit <n>] [--kind <kind>] [--who <who>] [--follow]', "The swarm's newest transcript entries."],
   ideas: ['swarms ideas add <swarm> <text> [--parent <node>]', 'Suggest an idea to a tree swarm, free.'],
   tree: ['swarms tree <swarm> [--depth <n>] [--root <node>] [--status <status>]', "A tree swarm's nodes."],
-  fund: ['swarms fund <swarm> <usd> [--note <text>] [--node <id>] [--token <token>] [--hash <0x…>] [--yes]', 'Ride a swarm with real money through Tempo Wallet (alias: back).'],
+  fund: [
+    'swarms fund <swarm> <usd> [--note <text>] [--node <id>] [--token <token>] [--hash <0x…>] [--yes]',
+    'Ride a swarm with real money through Tempo Wallet (alias: back).',
+  ],
   hands: ['swarms hands ls|add|rm <swarm> [hand] [--label <name>]', 'Machines lent to a swarm.'],
   machines: ['swarms machines <swarm>', "The swarm's machines: sandboxes, browsers and hands."],
   edit: ['swarms edit <swarm> title|slug|pfp <value>', "Change a swarm's title, its address (slug) or its picture (a file, or none)."],
@@ -108,7 +111,10 @@ function nearest(name: string) {
     }
     return row[b.length]!
   }
-  return names.map((each) => [each, distance(name, each)] as const).sort((a, b) => a[1] - b[1]).find(([, far]) => far <= 2)?.[0]
+  return names
+    .map((each) => [each, distance(name, each)] as const)
+    .sort((a, b) => a[1] - b[1])
+    .find(([, far]) => far <= 2)?.[0]
 }
 
 export async function help(ctx: Context) {
@@ -132,7 +138,10 @@ export async function help(ctx: Context) {
 
 export function fail(error: unknown, json: boolean) {
   const failure = error instanceof Failure ? error : new Failure(error instanceof Error ? error.message : String(error), { code: 'internal' })
-  if (json) process.stdout.write(JSON.stringify({ error: { code: failure.code, message: failure.message, next: failure.next ?? null, status: failure.status ?? null } }, null, 2) + '\n')
+  if (json)
+    process.stdout.write(
+      JSON.stringify({ error: { code: failure.code, message: failure.message, next: failure.next ?? null, status: failure.status ?? null } }, null, 2) + '\n',
+    )
   else process.stderr.write(`error: ${failure.message}${failure.next ? `\n  ${failure.next}` : ''}\n`)
   return failure.exit
 }
@@ -147,7 +156,11 @@ export async function main(argv: string[]): Promise<number> {
     const load = commands[name]
     if (!load) {
       const near = nearest(asked)
-      throw new Failure(`No command is called ${asked}.`, { code: 'usage', exit: 2, next: near ? `Did you mean swarms ${near}? Run swarms help for the rest.` : 'Run swarms help.' })
+      throw new Failure(`No command is called ${asked}.`, {
+        code: 'usage',
+        exit: 2,
+        next: near ? `Did you mean swarms ${near}? Run swarms help for the rest.` : 'Run swarms help.',
+      })
     }
     if (parsed.flags['help'] === true && name !== 'help') return (await help({ ...ctx, args: ['help', name] })) ?? 0
     if (name !== asked) ctx.args[0] = name

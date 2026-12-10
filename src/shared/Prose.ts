@@ -155,7 +155,10 @@ export function line(text: string) {
       continue
     }
     const head = marker.exec(row)![0]
-    const body = row.slice(head.length).replace(/\s+#+\s*$/, '').trim()
+    const body = row
+      .slice(head.length)
+      .replace(/\s+#+\s*$/, '')
+      .trim()
     if (!body) continue
     const block = gap || /[#>*+\-\d]/.test(head)
     out += !out ? body : block && !/[.!?:;,…]$/.test(out) ? ' · ' + body : ' ' + body
@@ -178,7 +181,12 @@ export function clip(text: string, length: number) {
     }
     const size = shown(token)
     if (size <= room) {
-      out += token.kind === 'text' || token.kind === 'atom' ? token.text : token.kind === 'code' ? token.tick + token.body + token.tick : token.head + token.inner + token.tail
+      out +=
+        token.kind === 'text' || token.kind === 'atom'
+          ? token.text
+          : token.kind === 'code'
+            ? token.tick + token.body + token.tick
+            : token.head + token.inner + token.tail
       room -= size
       continue
     }
@@ -230,6 +238,16 @@ export function sentences(text: string) {
 
 export function plain(text: string): string {
   return tokens(text)
-    .map((token) => (token.kind === 'mark' ? '' : token.kind === 'text' ? token.text : token.kind === 'code' ? token.body : token.kind === 'link' ? plain(token.inner) : (token.tex ?? token.text.replace(/^\\|^<|>$/g, ''))))
+    .map((token) =>
+      token.kind === 'mark'
+        ? ''
+        : token.kind === 'text'
+          ? token.text
+          : token.kind === 'code'
+            ? token.body
+            : token.kind === 'link'
+              ? plain(token.inner)
+              : (token.tex ?? token.text.replace(/^\\|^<|>$/g, '')),
+    )
     .join('')
 }

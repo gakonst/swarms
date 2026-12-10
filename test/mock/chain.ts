@@ -80,7 +80,9 @@ export function create() {
     },
     list(filter: { tag?: Hex; to?: Address } = {}) {
       return [...transfers.values()].filter((transfer) =>
-        transfer.logs.some((log) => (filter.to === undefined || log.to === lower(filter.to)) && (filter.tag === undefined || tag(log.memo) === filter.tag.toLowerCase())),
+        transfer.logs.some(
+          (log) => (filter.to === undefined || log.to === lower(filter.to)) && (filter.tag === undefined || tag(log.memo) === filter.tag.toLowerCase()),
+        ),
       )
     },
     count() {
@@ -90,7 +92,8 @@ export function create() {
       let sum = 0n
       for (const transfer of transfers.values())
         for (const log of transfer.logs)
-          if ((filter.from === undefined || log.from === lower(filter.from)) && (filter.to === undefined || log.to === lower(filter.to))) sum += units(log.amount)
+          if ((filter.from === undefined || log.from === lower(filter.from)) && (filter.to === undefined || log.to === lower(filter.to)))
+            sum += units(log.amount)
       return sum
     },
     rpc(body: { id?: unknown; method?: string; params?: unknown[] }) {
@@ -98,7 +101,8 @@ export function create() {
       if (body.method === 'eth_chainId') return answer(toHex(chainId))
       if (body.method === 'eth_blockNumber') return answer(toHex(block))
       if (body.method === 'eth_getCode') return answer('0x')
-      if (body.method === 'eth_call' && String((body.params?.[0] as { data?: string } | undefined)?.data ?? '').startsWith(configCommitment)) return answer('0x' + '0'.repeat(64))
+      if (body.method === 'eth_call' && String((body.params?.[0] as { data?: string } | undefined)?.data ?? '').startsWith(configCommitment))
+        return answer('0x' + '0'.repeat(64))
       if (body.method === 'eth_getTransactionReceipt') {
         const found = transfers.get(String(body.params?.[0] ?? '').toLowerCase())
         return answer(found ? { blockNumber: toHex(found.block), status: '0x1', transactionHash: found.hash } : null)

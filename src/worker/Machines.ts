@@ -238,7 +238,7 @@ export async function exported(env: Cloudflare.Env, input: Input<'export'>): Pro
       const { commands: _commands, ...shown } = item
       await send({ ...shown, type: 'machine' })
       let cursor: number | undefined
-      for (;;) {
+      for (let _page = 0; _page < Limits.Loop.pagesMost; _page++) {
         const page = await object.commands(item.name, { cursor, limit: exportPage, order: 'oldest' })
         const opened = await object.opened(
           item.name,
@@ -252,12 +252,13 @@ export async function exported(env: Cloudflare.Env, input: Input<'export'>): Pro
       const logged = await pooled(item.sandboxes, async (sandbox) => {
         const chunks: Fleet.Logged[] = []
         let before: string | undefined
-        for (;;) {
+        for (let _page = 0; _page < Limits.Loop.pagesMost; _page++) {
           const found = await object.machineLogs(query.swarm, item.name, { before, limit: Limits.Machines.logLinesMost, sandbox })
           chunks.push(found)
           if (!found.next) return chunks
           before = found.next
         }
+        return chunks
       })
       for (const [index, chunks] of logged.entries()) {
         const sandbox = item.sandboxes[index] ?? ''
@@ -274,7 +275,7 @@ export async function exported(env: Cloudflare.Env, input: Input<'export'>): Pro
           for (const line of chunk.lines) await send({ at: line.at, machine: item.name, sandbox, stream: line.stream, text: line.text, type: 'log' })
       }
       let jobs: number | undefined
-      for (;;) {
+      for (let _page = 0; _page < Limits.Loop.pagesMost; _page++) {
         const page = await object.commands(item.name, { cursor: jobs, limit: Runs.page.most, order: 'oldest' })
         const found = await pooled(
           page.commands.filter((run) => run.log),

@@ -18,8 +18,6 @@ export const parts = ['artifacts', 'branches', 'code', 'detail', 'feed', 'hands'
 
 const unversioned = ['artifacts', 'branches', 'code', 'hands', 'roster'] as const satisfies readonly Part[]
 
-
-
 type Wire = {
   applied: string | undefined
   held: Map<Part, Cause>
@@ -32,9 +30,9 @@ type Wire = {
   welcomed: number
 }
 
-const wires = new Map<string, Wire>()
+const wires = new Map<string, Wire>([])
 
-const watchers = new Set<() => void>()
+const watchers = new Set<() => void>([])
 
 function named(id: string, mode: Mode) {
   return `${mode}:${id}`
@@ -126,7 +124,17 @@ function open(id: string, mode: Mode) {
     watching = true
     document.addEventListener('visibilitychange', released)
   }
-  const wire: Wire = { applied: undefined, held: new Map(), id, line: Api.chatter(id, mode === 'listen', (event) => heard(wire, event)), linger: undefined, link: Link.opening, listeners: new Set(), users: 0, welcomed: 0 }
+  const wire: Wire = {
+    applied: undefined,
+    held: new Map(),
+    id,
+    line: Api.chatter(id, mode === 'listen', (event) => heard(wire, event)),
+    linger: undefined,
+    link: Link.opening,
+    listeners: new Set(),
+    users: 0,
+    welcomed: 0,
+  }
   setTimeout(() => move(wire, { type: 'timeout' }), Limits.Wire.welcomeMs)
   wires.set(named(id, mode), wire)
   return wire
@@ -138,7 +146,7 @@ export function join(id: string, mode: Mode, listener: (signal: Signal) => void)
   clearTimeout(wire.linger)
   wire.users += 1
   wire.listeners.add(listener)
-  if (wire.held.size) setTimeout(released, 0)
+  if (wire.held.size) setTimeout(released, Limits.Timer.deferMs)
   return () => {
     wire.listeners.delete(listener)
     wire.users -= 1
@@ -179,10 +187,21 @@ export function useWire(id: string, mode: Mode, listener?: (signal: Signal) => v
     handler.current = listener
   })
   useEffect(() => join(id, mode, (signal) => handler.current?.(signal)), [id, mode])
-  return useSyncExternalStore(watch, () => state(id, mode), () => 'opening' as const)
+  return useSyncExternalStore(
+    watch,
+    () => state(id, mode),
+    () => 'opening' as const,
+  )
 }
 
-type Hall = { close: () => void; linger: ReturnType<typeof setTimeout> | undefined; link: Link.Link; listeners: Set<(event: Lobby) => void>; missed: boolean; users: number }
+type Hall = {
+  close: () => void
+  linger: ReturnType<typeof setTimeout> | undefined
+  link: Link.Link
+  listeners: Set<(event: Lobby) => void>
+  missed: boolean
+  users: number
+}
 
 let hall: Hall | undefined
 
@@ -214,7 +233,7 @@ export function enter(listener: (event: Lobby) => void) {
       if (!current.missed || !current.listeners.size) return
       current.missed = false
       for (const each of [...current.listeners]) each({ type: 'welcome' })
-    }, 0)
+    }, Limits.Timer.deferMs)
   return () => {
     current.listeners.delete(listener)
     current.users -= 1
@@ -234,7 +253,11 @@ export function useLobby(listener: (event: Lobby) => void): State {
     handler.current = listener
   })
   useEffect(() => enter((event) => handler.current(event)), [])
-  return useSyncExternalStore(watch, () => hall?.link.at ?? 'opening', () => 'opening' as const)
+  return useSyncExternalStore(
+    watch,
+    () => hall?.link.at ?? 'opening',
+    () => 'opening' as const,
+  )
 }
 
 const listMs = Limits.WebWire.listMs
@@ -249,15 +272,63 @@ export function useSwarms() {
 }
 
 export function summed(detail: Detail): Summary {
-  const { answer, archivedAt, creator, form, balance, contributors, cover, createdAt, goal, id, machines, nickname, pool, problem, remaining, setup, spent, status, title, updatedAt, why } = detail
-  return { answer, archivedAt, ...(creator !== undefined ? { creator } : {}), form, balance, contributors, cover, createdAt, goal, id, machines, nickname, pool, problem, remaining, setup, spent, status, title, updatedAt, why, ...(detail.ai !== undefined ? { ai: detail.ai } : {}), ...(detail.picture !== undefined ? { picture: detail.picture } : {}), ...(detail.waiting !== undefined ? { waiting: detail.waiting } : {}) }
+  const {
+    answer,
+    archivedAt,
+    creator,
+    form,
+    balance,
+    contributors,
+    cover,
+    createdAt,
+    goal,
+    id,
+    machines,
+    nickname,
+    pool,
+    problem,
+    remaining,
+    setup,
+    spent,
+    status,
+    title,
+    updatedAt,
+    why,
+  } = detail
+  return {
+    answer,
+    archivedAt,
+    ...(creator !== undefined ? { creator } : {}),
+    form,
+    balance,
+    contributors,
+    cover,
+    createdAt,
+    goal,
+    id,
+    machines,
+    nickname,
+    pool,
+    problem,
+    remaining,
+    setup,
+    spent,
+    status,
+    title,
+    updatedAt,
+    why,
+    ...(detail.ai !== undefined ? { ai: detail.ai } : {}),
+    ...(detail.picture !== undefined ? { picture: detail.picture } : {}),
+    ...(detail.waiting !== undefined ? { waiting: detail.waiting } : {}),
+  }
 }
 
 const listed = ['archivedAt', 'balance', 'contributors', 'nickname', 'remaining', 'spent', 'status', 'title', 'updatedAt'] as const
 
 export function listedWith(list: Listing, detail: Detail): Listing {
   const known = list.swarms.find((swarm) => swarm.id === detail.id)
-  if (known && ((known.updatedAt > detail.updatedAt && Number(known.balance) >= Number(detail.balance)) || listed.every((key) => known[key] === detail[key]))) return list
+  if (known && ((known.updatedAt > detail.updatedAt && Number(known.balance) >= Number(detail.balance)) || listed.every((key) => known[key] === detail[key])))
+    return list
   const fresh = summed(detail)
   return { ...list, swarms: known ? list.swarms.map((swarm) => (swarm.id === detail.id ? { ...swarm, ...fresh } : swarm)) : [fresh, ...list.swarms] }
 }

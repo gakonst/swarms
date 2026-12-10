@@ -9,7 +9,11 @@ function subscribe(listener: () => void) {
 }
 
 export function usePath() {
-  return useSyncExternalStore(subscribe, () => Site.strip(location.pathname), () => here().pathname)
+  return useSyncExternalStore(
+    subscribe,
+    () => Site.strip(location.pathname),
+    () => here().pathname,
+  )
 }
 
 const based = createContext<string | undefined>(undefined)
@@ -21,7 +25,11 @@ export function useBase(id: string) {
 }
 
 export function useQuery(name: string) {
-  return useSyncExternalStore(subscribe, () => new URLSearchParams(location.search).get(name), () => here().searchParams.get(name))
+  return useSyncExternalStore(
+    subscribe,
+    () => new URLSearchParams(location.search).get(name),
+    () => here().searchParams.get(name),
+  )
 }
 
 export function href(path: string) {
@@ -34,7 +42,7 @@ export function href(path: string) {
   return Site.at(`${url.pathname}${url.search.replace(/([?&]fixture)=(?=&|$)/, '$1')}${url.hash}`)
 }
 
-const warmers: ((path: string) => void)[] = []
+const warmers = Array.of<(path: string) => void>()
 
 export function warmer(warm: (path: string) => void) {
   warmers.push(warm)
@@ -87,7 +95,11 @@ export function useThread() {
 }
 
 export function useCanBack() {
-  return useSyncExternalStore(subscribe, () => depth() > 0, () => false)
+  return useSyncExternalStore(
+    subscribe,
+    () => depth() > 0,
+    () => false,
+  )
 }
 
 export function back(fallback: string) {
@@ -99,7 +111,18 @@ function plain(event: MouseEvent<HTMLAnchorElement>) {
   return !event.defaultPrevented && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey
 }
 
-export function Link(props: { children: ReactNode; className?: string; data?: Readonly<Record<`data-${string}`, string>> | undefined; keep?: boolean; label?: string; lit?: boolean; onHover?: (hovering: boolean) => void; replace?: boolean; title?: string; to: string }) {
+export function Link(props: {
+  children: ReactNode
+  className?: string
+  data?: Readonly<Record<`data-${string}`, string>> | undefined
+  keep?: boolean
+  label?: string
+  lit?: boolean
+  onHover?: (hovering: boolean) => void
+  replace?: boolean
+  title?: string
+  to: string
+}) {
   return (
     <a
       {...props.data}

@@ -36,9 +36,13 @@ document.cookie = `swarms_tz=${encodeURIComponent(Intl.DateTimeFormat().resolved
 const path = Site.strip(location.pathname)
 const named = Nickname.parse(path)
 const free = !!named && globalThis.__SWARMS_BOOT__?.data[`name:${named.name}`] === null
-const route = /^\/s\/[^/]+(\/chat|\/code|\/results|\/board|\/about|\/[ntc]\/[^/]+)?\/?$/.test(path) || (named && !free)
-  ? Promise.all([import('./Swarm.tsx').then((module) => preload('swarm', module.Swarm)), import('./TreePage.tsx').then((module) => preload('tree', module.TreePage))])
-  : path === '/new' || free
+const route =
+  /^\/s\/[^/]+(\/chat|\/code|\/results|\/board|\/about|\/[ntc]\/[^/]+)?\/?$/.test(path) || (named && !free)
+    ? Promise.all([
+        import('./Swarm.tsx').then((module) => preload('swarm', module.Swarm)),
+        import('./TreePage.tsx').then((module) => preload('tree', module.TreePage)),
+      ])
+    : path === '/new' || free
       ? import('./New.tsx').then((module) => preload('new', module.New))
       : path === '/about'
         ? import('./About.tsx').then((module) => preload('about', module.About))
@@ -52,5 +56,8 @@ void read().catch(() => {})
 const config = globalThis.__SWARMS_BOOT__?.config
 if (config && !Wallet.snapshot().address) Wallet.warm(config)
 
-if (root.firstChild && globalThis.__SWARMS_BOOT__) void Promise.all([route, coding]).catch(() => {}).then(() => hydrateRoot(root, <App />, { onRecoverableError: (error) => console.warn('Hydration', error) }))
+if (root.firstChild && globalThis.__SWARMS_BOOT__)
+  void Promise.all([route, coding])
+    .catch(() => {})
+    .then(() => hydrateRoot(root, <App />, { onRecoverableError: (error) => console.warn('Hydration', error) }))
 else createRoot(root).render(<App />)

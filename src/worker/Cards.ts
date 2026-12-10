@@ -36,7 +36,16 @@ export const shades: Record<Cell, string> = { dead: '#999999', flight: '#000000'
 export function item(swarm: Summary): Swarm {
   const stood = Status.standing(swarm)
   const pitch = Prose.plain(Answer.opening(swarm.goal, swarm.title)) || Status.line(stood.word)
-  return { backers: swarm.contributors, balance: Number(swarm.balance), id: swarm.id, left: Number(swarm.remaining), mood: stood.mood, pitch, title: swarm.title, word: stood.word }
+  return {
+    backers: swarm.contributors,
+    balance: Number(swarm.balance),
+    id: swarm.id,
+    left: Number(swarm.remaining),
+    mood: stood.mood,
+    pitch,
+    title: swarm.title,
+    word: stood.word,
+  }
 }
 
 export function idea(problem: Problem): Swarm {
@@ -65,7 +74,6 @@ function frame(width: number, height: number) {
   const left = Limits.WorkerCards.frame.left * kx
   return { hub, k, left, room: hub.x - hub.r - Limits.WorkerCards.frame.gutter * k - left }
 }
-
 
 type Point = { r: number; x: number; y: number }
 
@@ -109,7 +117,12 @@ export function layout(twigs: readonly Twig[], hub: Hub, k: number, seed = ''): 
   const leaves = twigs.map((_, index) => index).filter((index) => !kids[index]?.length)
   const start = -Limits.WorkerCards.spiral.start - hash(seed, 1) * Limits.WorkerCards.spiral.startSpread
   const gap = Limits.WorkerCards.spiral.gap * k
-  hub = { ...hub, r: hub.r * Math.min(Limits.WorkerCards.spiral.growMost, Math.max(1, (leaves.length / Limits.WorkerCards.spiral.growLeaves) ** Limits.WorkerCards.spiral.growPower)) }
+  hub = {
+    ...hub,
+    r:
+      hub.r *
+      Math.min(Limits.WorkerCards.spiral.growMost, Math.max(1, (leaves.length / Limits.WorkerCards.spiral.growLeaves) ** Limits.WorkerCards.spiral.growPower)),
+  }
   const one = path(hub, Limits.WorkerCards.spiral.oneTurns, hub.r * Limits.WorkerCards.spiral.oneInner, Limits.WorkerCards.spiral.oneBend, start)
   const oneLong = one.at(-1)?.at ?? 0
   let points = one
@@ -117,7 +130,7 @@ export function layout(twigs: readonly Twig[], hub: Hub, k: number, seed = ''): 
   let size = Limits.WorkerCards.dot * k
   if (leaves.length * Limits.WorkerCards.spiral.crowded * k > oneLong) {
     const floor = hub.r * Limits.WorkerCards.spiral.floor
-    for (let turns = Limits.WorkerCards.spiral.turnsFrom; ; turns += Limits.WorkerCards.spiral.turnsStep) {
+    for (let turns = Limits.WorkerCards.spiral.turnsFrom; turns < Limits.Loop.pagesMost; turns += Limits.WorkerCards.spiral.turnsStep) {
       points = path(hub, turns, floor, Limits.WorkerCards.spiral.bend, start)
       const long = points.at(-1)?.at ?? 0
       if (long >= leaves.length * gap || (hub.r - floor) / turns <= Limits.WorkerCards.spiral.ringLeast * k) {
@@ -159,9 +172,13 @@ export function layout(twigs: readonly Twig[], hub: Hub, k: number, seed = ''): 
     const first = leaves.find((leaf) => leaf > index) ?? index
     const cx = own.x / Math.max(1, own.n) - hub.x
     const cy = own.y / Math.max(1, own.n) - hub.y
-    let angle = Math.hypot(cx, cy) > hub.r * Limits.WorkerCards.forks.center ? Math.atan2(cy, cx) : Math.atan2((at[first]?.y ?? hub.y) - hub.y, (at[first]?.x ?? hub.x) - hub.x)
+    let angle =
+      Math.hypot(cx, cy) > hub.r * Limits.WorkerCards.forks.center
+        ? Math.atan2(cy, cx)
+        : Math.atan2((at[first]?.y ?? hub.y) - hub.y, (at[first]?.x ?? hub.x) - hub.x)
     const rim = Math.min(inner * Limits.WorkerCards.forks.rim, Math.hypot((at[first]?.x ?? hub.x) - hub.x, (at[first]?.y ?? hub.y) - hub.y))
-    const reach = rim * Limits.WorkerCards.forks.reach * ((depth[index] ?? 0) + Limits.WorkerCards.forks.depthBase) / (deepest + Limits.WorkerCards.forks.depthBase)
+    const reach =
+      (rim * Limits.WorkerCards.forks.reach * ((depth[index] ?? 0) + Limits.WorkerCards.forks.depthBase)) / (deepest + Limits.WorkerCards.forks.depthBase)
     let x = hub.x + reach * Math.cos(angle)
     let y = hub.y + reach * Math.sin(angle)
     for (let tries = 0; tries < 24 && placed.some((spot) => Math.hypot(spot.x - x, spot.y - y) < Limits.WorkerCards.forks.clear * k); tries++) {
@@ -180,7 +197,14 @@ export function layout(twigs: readonly Twig[], hub: Hub, k: number, seed = ''): 
 }
 
 export function draw(twigs: readonly Twig[], hub: Hub, k: number, seed = '', ring = -1, sway = 0): Mark[] {
-  return layout(twigs, hub, k, seed).map((point, index) => ({ color: shades[twigs[index]?.cell ?? 'open'], ring: index === ring, size: point.size, sway, x: point.x, y: point.y }))
+  return layout(twigs, hub, k, seed).map((point, index) => ({
+    color: shades[twigs[index]?.cell ?? 'open'],
+    ring: index === ring,
+    size: point.size,
+    sway,
+    x: point.x,
+    y: point.y,
+  }))
 }
 
 export function flock(seed: string) {
@@ -188,7 +212,8 @@ export function flock(seed: string) {
   let up = 0
   const programs = Limits.WorkerCards.flock.programs + Math.floor(hash(seed, 2) * Limits.WorkerCards.flock.programsSpread)
   for (let program = 0; program < programs; program++) {
-    const leaves = Limits.WorkerCards.flock.leaves + Math.floor(hash(seed, Limits.WorkerCards.flock.programSeed + program) * Limits.WorkerCards.flock.leavesSpread)
+    const leaves =
+      Limits.WorkerCards.flock.leaves + Math.floor(hash(seed, Limits.WorkerCards.flock.programSeed + program) * Limits.WorkerCards.flock.leavesSpread)
     for (let leaf = 0; leaf < leaves; leaf++) twigs.push({ cell: 'flight', up })
     twigs.push({ cell: 'flight', up })
     up = twigs.length - 1
@@ -196,7 +221,6 @@ export function flock(seed: string) {
   for (let leaf = 0; leaf < Limits.WorkerCards.flock.tail; leaf++) twigs.push({ cell: 'flight', up })
   return twigs
 }
-
 
 type Row = { cell?: Cell; fill?: string; text: string }
 
@@ -212,7 +236,15 @@ function pack(face: Face, text: string, size: number, room: number) {
   return lines.length <= 2 ? lines.flatMap((line) => Glyphs.wrap(face, line, size, room, 1)) : Glyphs.wrap(face, text, size, room, 2)
 }
 
-function column(fonts: Fonts, width: number, height: number, kicker: string, title: string, rows: readonly Row[], biggest: number = Limits.WorkerCards.column.biggest) {
+function column(
+  fonts: Fonts,
+  width: number,
+  height: number,
+  kicker: string,
+  title: string,
+  rows: readonly Row[],
+  biggest: number = Limits.WorkerCards.column.biggest,
+) {
   const { k, left, room } = frame(width, height)
   const sizes = [biggest, ...Limits.WorkerCards.column.sizes].filter((size) => size <= biggest).map((size) => size * k)
   let size = sizes[0] ?? Limits.WorkerCards.column.biggest * k
@@ -229,22 +261,54 @@ function column(fonts: Fonts, width: number, height: number, kicker: string, tit
   const lead = Limits.WorkerCards.column.lead * k
   const marked = rows.some((row) => row.cell)
   const indent = marked ? Limits.WorkerCards.column.indent * k : 0
-  const shown = rows.flatMap((row) => pack(fonts.mono, row.text, mono, room - indent).map((text, index) => ({ ...row, cell: index ? undefined : row.cell, text })))
+  const shown = rows.flatMap((row) =>
+    pack(fonts.mono, row.text, mono, room - indent).map((text, index) => ({ ...row, cell: index ? undefined : row.cell, text })),
+  )
   const kickHigh = kicker ? Limits.WorkerCards.column.kickTop * k + Limits.WorkerCards.column.kickGap * k : 0
-  const titleHigh = size * Limits.WorkerCards.column.ascent + (lines.length - 1) * size * Limits.WorkerCards.column.leading + size * Limits.WorkerCards.column.descent
+  const titleHigh =
+    size * Limits.WorkerCards.column.ascent + (lines.length - 1) * size * Limits.WorkerCards.column.leading + size * Limits.WorkerCards.column.descent
   const rowsHigh = shown.length ? Limits.WorkerCards.column.rowsGap * k + Limits.WorkerCards.column.rowsTop * k + (shown.length - 1) * lead : 0
   let y = height / 2 - (kickHigh + titleHigh + rowsHigh) / 2
   const parts: string[] = []
   if (kicker) {
-    parts.push(say(fonts.mono, left, y + Limits.WorkerCards.column.kickTop * k, Glyphs.wrap(fonts.mono, kicker, Limits.WorkerCards.column.kicker * k, room, 1)[0] ?? '', Limits.WorkerCards.column.kicker * k, faint))
+    parts.push(
+      say(
+        fonts.mono,
+        left,
+        y + Limits.WorkerCards.column.kickTop * k,
+        Glyphs.wrap(fonts.mono, kicker, Limits.WorkerCards.column.kicker * k, room, 1)[0] ?? '',
+        Limits.WorkerCards.column.kicker * k,
+        faint,
+      ),
+    )
     y += kickHigh
   }
-  lines.forEach((line, index) => parts.push(say(fonts.serif, left - 2 * k, y + size * Limits.WorkerCards.column.ascent + index * size * Limits.WorkerCards.column.leading, line, size, ink, -Limits.WorkerCards.column.tracking * size)))
+  lines.forEach((line, index) =>
+    parts.push(
+      say(
+        fonts.serif,
+        left - 2 * k,
+        y + size * Limits.WorkerCards.column.ascent + index * size * Limits.WorkerCards.column.leading,
+        line,
+        size,
+        ink,
+        -Limits.WorkerCards.column.tracking * size,
+      ),
+    ),
+  )
   y += titleHigh + Limits.WorkerCards.column.rowsGap * k + Limits.WorkerCards.column.rowsTop * k
   const marks: Mark[] = []
   shown.forEach((row, index) => {
     const base = y + index * lead
-    if (row.cell) marks.push({ color: shades[row.cell], ring: false, size: Limits.WorkerCards.dot * k, sway: 0, x: left + Limits.WorkerCards.column.markX * k, y: base - Limits.WorkerCards.column.markY * k })
+    if (row.cell)
+      marks.push({
+        color: shades[row.cell],
+        ring: false,
+        size: Limits.WorkerCards.dot * k,
+        sway: 0,
+        x: left + Limits.WorkerCards.column.markX * k,
+        y: base - Limits.WorkerCards.column.markY * k,
+      })
     parts.push(say(fonts.mono, left + indent, base, row.text, mono, row.fill ?? soft))
   })
   return { marks, parts: parts.join('') }
@@ -254,7 +318,13 @@ function page(width: number, height: number) {
   return `<rect width="${width}" height="${height}" fill="${paper}"/>`
 }
 
-function card(fonts: Fonts, width: number, height: number, words: { biggest?: number; kicker: string; rows: readonly Row[]; title: string }, drawing: (hub: Hub, k: number) => Mark[]): Scene {
+function card(
+  fonts: Fonts,
+  width: number,
+  height: number,
+  words: { biggest?: number; kicker: string; rows: readonly Row[]; title: string },
+  drawing: (hub: Hub, k: number) => Mark[],
+): Scene {
   const { hub, k } = frame(width, height)
   const text = column(fonts, width, height, words.kicker, words.title, words.rows, words.biggest)
   return { height, hub, marks: [...drawing(hub, k), ...text.marks], parts: page(width, height) + text.parts, width }
@@ -271,20 +341,45 @@ function riders(count: number) {
 export function swarm(fonts: Fonts, item: Swarm, width: number, height: number): Scene {
   const money = item.balance > 0 ? `${Answer.cash(item.balance)} ridden · ${riders(item.backers)}` : 'No riders yet'
   const left = item.balance > 0 ? `${Answer.cash(Math.max(0, item.left))} left` : ''
-  return card(fonts, width, height, { kicker: 'Swarms', rows: [{ text: Status.pill(item.word) }, ...(money === Status.pill(item.word) ? [] : [{ text: money }]), ...(left ? [{ fill: quiet, text: left }] : [])], title: item.title }, (hub, k) =>
-    draw(flock(item.id), hub, k, item.id, -1, item.mood === 'live' ? 1 : Limits.WorkerCards.restingSway),
+  return card(
+    fonts,
+    width,
+    height,
+    {
+      kicker: 'Swarms',
+      rows: [{ text: Status.pill(item.word) }, ...(money === Status.pill(item.word) ? [] : [{ text: money }]), ...(left ? [{ fill: quiet, text: left }] : [])],
+      title: item.title,
+    },
+    (hub, k) => draw(flock(item.id), hub, k, item.id, -1, item.mood === 'live' ? 1 : Limits.WorkerCards.restingSway),
   )
 }
 
 export function home(fonts: Fonts, field: Field, width: number, height: number): Scene {
   const count = field.open + field.ideas.length
-  const facts = [field.working ? `${field.working} working now` : '', plural(count, 'idea'), field.balance > 0 ? `${Answer.cash(field.balance)} to spend` : ''].filter(Boolean).join(' · ')
-  return card(fonts, width, height, { biggest: Limits.WorkerCards.homeBiggest, kicker: '', rows: [{ text: 'Make a breakthrough. Ride a swarm.' }, { fill: quiet, text: facts }], title: 'Swarms' }, (hub, k) => draw(flock('home'), hub, k, 'home', -1, 1))
+  const facts = [field.working ? `${field.working} working now` : '', plural(count, 'idea'), field.balance > 0 ? `${Answer.cash(field.balance)} to spend` : '']
+    .filter(Boolean)
+    .join(' · ')
+  return card(
+    fonts,
+    width,
+    height,
+    {
+      biggest: Limits.WorkerCards.homeBiggest,
+      kicker: '',
+      rows: [{ text: 'Make a breakthrough. Ride a swarm.' }, { fill: quiet, text: facts }],
+      title: 'Swarms',
+    },
+    (hub, k) => draw(flock('home'), hub, k, 'home', -1, 1),
+  )
 }
 
 export function ideas(fonts: Fonts, field: Field, width: number, height: number): Scene {
   const count = field.open + field.ideas.length
-  const rows = [field.working ? { text: `${field.working} working now` } : undefined, { text: plural(count, 'idea') }, field.balance > 0 ? { text: `${Answer.cash(field.balance)} to spend` } : undefined].filter((row): row is Row => !!row)
+  const rows = [
+    field.working ? { text: `${field.working} working now` } : undefined,
+    { text: plural(count, 'idea') },
+    field.balance > 0 ? { text: `${Answer.cash(field.balance)} to spend` } : undefined,
+  ].filter((row): row is Row => !!row)
   return card(fonts, width, height, { kicker: 'Swarms', rows, title: 'All swarms' }, (hub, k) => draw(flock('ideas'), hub, k, 'ideas', -1, 1))
 }
 
@@ -295,19 +390,56 @@ export function start(fonts: Fonts, field: Field, width: number, height: number)
 }
 
 export function about(fonts: Fonts, width: number, height: number): Scene {
-  const rows = ['Ride a lemma, a program or the whole swarm', 'Money flows down to work that can start now', 'Lean decides what is proven', 'Every dead end is kept, with why'].map((text) => ({ text }))
+  const rows = [
+    'Ride a lemma, a program or the whole swarm',
+    'Money flows down to work that can start now',
+    'Lean decides what is proven',
+    'Every dead end is kept, with why',
+  ].map((text) => ({ text }))
   return card(fonts, width, height, { kicker: 'Swarms', rows, title: 'How it works' }, (hub, k) => draw(flock('about'), hub, k, 'about'))
 }
 
 export function docs(fonts: Fonts, width: number, height: number): Scene {
-  const rows = [{ text: 'GET /v1/swarms/:id/tree' }, { text: 'POST /v1/swarms/:id/contributions' }, { text: 'MCP swarm_tree · swarm_node' }, { fill: quiet, text: 'Reading is free and needs no account' }]
+  const rows = [
+    { text: 'GET /v1/swarms/:id/tree' },
+    { text: 'POST /v1/swarms/:id/contributions' },
+    { text: 'MCP swarm_tree · swarm_node' },
+    { fill: quiet, text: 'Reading is free and needs no account' },
+  ]
   return card(fonts, width, height, { kicker: 'Swarms', rows, title: 'Use swarms from code' }, (hub, k) => draw(flock('docs'), hub, k, 'docs'))
 }
 
+export type Grove = {
+  cells: Cell[]
+  deadEnds: number
+  frontier: number
+  id: string
+  inFlight: number
+  perProven: number | null
+  proven: number
+  ridden: number
+  spent: number
+  title: string
+  twigs: Twig[]
+}
 
-export type Grove = { cells: Cell[]; deadEnds: number; frontier: number; id: string; inFlight: number; perProven: number | null; proven: number; ridden: number; spent: number; title: string; twigs: Twig[] }
-
-export type Leaf = { at: number; checked: string | null; counts: Record<Tree.Status, number>; form: Tree.Form; id: string; review: boolean; ridden: number; riders: number; spent: number; status: Tree.Status; swarm: string; title: string; twigs: Twig[]; why: string; working: boolean }
+export type Leaf = {
+  at: number
+  checked: string | null
+  counts: Record<Tree.Status, number>
+  form: Tree.Form
+  id: string
+  review: boolean
+  ridden: number
+  riders: number
+  spent: number
+  status: Tree.Status
+  swarm: string
+  title: string
+  twigs: Twig[]
+  why: string
+  working: boolean
+}
 
 const ends: Record<Tree.End['kind'], string> = {
   barrier: 'Stopped by a known barrier',
@@ -321,7 +453,8 @@ const ends: Record<Tree.End['kind'], string> = {
 export const words: Record<Tree.Status, string> = { 'dead end': 'Dead end', funded: 'Ridden', 'in flight': 'In flight', proposed: 'Proposed', proven: 'Proven' }
 
 export function why(node: Tree.Node) {
-  if (node.status === 'proven') return node.proof ? `Lean checked ${node.proof.theorem} against its frozen statement.` : 'Lean checked it against its frozen statement.'
+  if (node.status === 'proven')
+    return node.proof ? `Lean checked ${node.proof.theorem} against its frozen statement.` : 'Lean checked it against its frozen statement.'
   if (node.status === 'dead end') {
     const kind = node.end ? (node.end.kind === 'refuted' && node.end.check ? 'Refuted, checked by Lean' : ends[node.end.kind]) : 'Ended'
     return node.end?.why ? `${kind}: ${node.end.why}` : `${kind}.`
@@ -386,7 +519,8 @@ export function grove(swarm: string, view: View): Grove {
 
 function alone(node: Tree.Node, counts: Record<Tree.Status, number>): Twig[] {
   const out: Twig[] = [{ cell: cell(node.status), up: -1 }]
-  for (const status of ['proven', 'in flight', 'dead end', 'funded', 'proposed'] as const) for (let index = 0; index < Math.min(counts[status], Limits.WorkerCards.alonePerStatus); index++) out.push({ cell: cell(status), up: 0 })
+  for (const status of ['proven', 'in flight', 'dead end', 'funded', 'proposed'] as const)
+    for (let index = 0; index < Math.min(counts[status], Limits.WorkerCards.alonePerStatus); index++) out.push({ cell: cell(status), up: 0 })
   return out
 }
 
@@ -414,7 +548,12 @@ export function leaf(title: string, node: Tree.Node & { review?: boolean }, view
 }
 
 export function below(counts: Record<Tree.Status, number>) {
-  const parts = [counts.proven ? `${counts.proven.toLocaleString('en-US')} proven` : '', counts['in flight'] ? `${counts['in flight'].toLocaleString('en-US')} in flight` : '', counts['dead end'] ? plural(counts['dead end'], 'dead end') : '', counts.funded + counts.proposed ? `${(counts.funded + counts.proposed).toLocaleString('en-US')} open` : '']
+  const parts = [
+    counts.proven ? `${counts.proven.toLocaleString('en-US')} proven` : '',
+    counts['in flight'] ? `${counts['in flight'].toLocaleString('en-US')} in flight` : '',
+    counts['dead end'] ? plural(counts['dead end'], 'dead end') : '',
+    counts.funded + counts.proposed ? `${(counts.funded + counts.proposed).toLocaleString('en-US')} open` : '',
+  ]
   return parts.filter(Boolean).join(' · ')
 }
 
@@ -452,5 +591,7 @@ export function node(fonts: Fonts, item: Leaf, width: number, height: number): S
     ...(under ? [{ text: `Under it: ${under}` }] : []),
     { text: spent(item.spent) },
   ]
-  return card(fonts, width, height, { biggest: Limits.WorkerCards.leafBiggest, kicker: item.swarm, rows, title: item.title }, (hub, k) => draw(item.twigs, hub, k, item.swarm, item.at))
+  return card(fonts, width, height, { biggest: Limits.WorkerCards.leafBiggest, kicker: item.swarm, rows, title: item.title }, (hub, k) =>
+    draw(item.twigs, hub, k, item.swarm, item.at),
+  )
 }

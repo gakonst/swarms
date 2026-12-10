@@ -81,11 +81,19 @@ function Grid(props: { rows: string[][] }) {
     <div className="artifact-table">
       <table>
         <thead>
-          <tr>{head.map((cell, index) => <th key={index}>{cell}</th>)}</tr>
+          <tr>
+            {head.map((cell, index) => (
+              <th key={index}>{cell}</th>
+            ))}
+          </tr>
         </thead>
         <tbody>
           {body.map((row, index) => (
-            <tr key={index}>{row.map((cell, column) => <td key={column}>{cell}</td>)}</tr>
+            <tr key={index}>
+              {row.map((cell, column) => (
+                <td key={column}>{cell}</td>
+              ))}
+            </tr>
           ))}
         </tbody>
       </table>
@@ -105,14 +113,31 @@ function Text(props: { artifact: Artifact }) {
   if (read.at === 'failed') return <p className="viewer-note">{read.why}</p>
   if (read.at === 'loading') return <p className="viewer-note">Loading…</p>
   const state = { text: read.value }
-  if (artifact.form === 'markdown') return <div className="viewer-prose"><Markdown base={artifact.url} text={state.text} /></div>
+  if (artifact.form === 'markdown')
+    return (
+      <div className="viewer-prose">
+        <Markdown base={artifact.url} text={state.text} />
+      </div>
+    )
   if (artifact.form === 'table') return <Grid rows={rows(state.text, artifact.entry.endsWith('.tsv') ? '\t' : ',')} />
   if (artifact.form === 'json') {
     try {
       const value: unknown = JSON.parse(state.text)
       if (Array.isArray(value) && value.length && value.every((item) => typeof item === 'object' && item !== null && !Array.isArray(item))) {
         const keys = [...new Set(value.flatMap((item) => Object.keys(item as object)))]
-        return <Grid rows={[keys, ...value.slice(0, Limits.WebArtifacts.rowsMost).map((item) => keys.map((key) => { const cell = (item as Record<string, unknown>)[key]; return typeof cell === 'string' ? cell : JSON.stringify(cell) ?? '' }))]} />
+        return (
+          <Grid
+            rows={[
+              keys,
+              ...value.slice(0, Limits.WebArtifacts.rowsMost).map((item) =>
+                keys.map((key) => {
+                  const cell = (item as Record<string, unknown>)[key]
+                  return typeof cell === 'string' ? cell : (JSON.stringify(cell) ?? '')
+                }),
+              ),
+            ]}
+          />
+        )
       }
       return <pre className="viewer-pre">{JSON.stringify(value, null, 2)}</pre>
     } catch {
@@ -139,15 +164,33 @@ export function Viewer(props: { artifact: Artifact; onClose: () => void }) {
   return (
     <section aria-label={artifact.title} aria-modal="true" className="viewer" data-form={artifact.form} role="dialog">
       <header className="viewer-bar">
-        <button aria-label="Close" className="viewer-close" onClick={props.onClose} type="button">←</button>
-        <h2><Inline text={artifact.title} /></h2>
-        {link && <a className="viewer-open" href={source(artifact)} rel="noreferrer" target="_blank">Open ↗</a>}
+        <button aria-label="Close" className="viewer-close" onClick={props.onClose} type="button">
+          ←
+        </button>
+        <h2>
+          <Inline text={artifact.title} />
+        </h2>
+        {link && (
+          <a className="viewer-open" href={source(artifact)} rel="noreferrer" target="_blank">
+            Open ↗
+          </a>
+        )}
       </header>
       <div className="viewer-body">
         {artifact.form === 'page' ? (
-          <iframe allow="fullscreen" className="viewer-frame" key={`${artifact.slug}:${artifact.version}`} referrerPolicy="no-referrer" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals" src={source(artifact)} title={artifact.title} />
+          <iframe
+            allow="fullscreen"
+            className="viewer-frame"
+            key={`${artifact.slug}:${artifact.version}`}
+            referrerPolicy="no-referrer"
+            sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals"
+            src={source(artifact)}
+            title={artifact.title}
+          />
         ) : artifact.form === 'image' ? (
-          <div className="viewer-image"><img alt={artifact.title} src={source(artifact)} /></div>
+          <div className="viewer-image">
+            <img alt={artifact.title} src={source(artifact)} />
+          </div>
         ) : (
           <Text artifact={artifact} />
         )}

@@ -4,7 +4,9 @@ import { redact } from '../shared/Trail.ts'
 import type { Swarm } from './Swarm.ts'
 import * as Limits from '../shared/Limits.ts'
 
-export const schema = ['CREATE TABLE IF NOT EXISTS chat_reactions (message INTEGER NOT NULL, emoji TEXT NOT NULL, author TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (message, emoji, author)) WITHOUT ROWID']
+export const schema = [
+  'CREATE TABLE IF NOT EXISTS chat_reactions (message INTEGER NOT NULL, emoji TEXT NOT NULL, author TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (message, emoji, author)) WITHOUT ROWID',
+]
 
 export const columns = [
   ['chat', 'parent', 'ALTER TABLE chat ADD COLUMN parent INTEGER'],
@@ -12,7 +14,11 @@ export const columns = [
   ['chat', 'peer', 'ALTER TABLE chat ADD COLUMN peer TEXT'],
 ] as const
 
-export const indexes = ['CREATE INDEX IF NOT EXISTS chat_top ON chat (id) WHERE parent IS NULL', 'CREATE INDEX IF NOT EXISTS chat_thread ON chat (parent, id) WHERE parent IS NOT NULL', 'CREATE INDEX IF NOT EXISTS chat_node ON chat (node) WHERE node IS NOT NULL']
+export const indexes = [
+  'CREATE INDEX IF NOT EXISTS chat_top ON chat (id) WHERE parent IS NULL',
+  'CREATE INDEX IF NOT EXISTS chat_thread ON chat (parent, id) WHERE parent IS NOT NULL',
+  'CREATE INDEX IF NOT EXISTS chat_node ON chat (node) WHERE node IS NOT NULL',
+]
 
 const selected = 'SELECT id, at, author, text, mentions, steer, artifact, parent, node, peer FROM chat'
 
@@ -57,7 +63,15 @@ export const repliersShown = Limits.Chat.repliersShown
 
 export const threadedEvents: ReadonlySet<string> = new Set(['funded', 'started', 'progress', 'checking', 'proven', 'ended', 'steered', 'moved'])
 
-export function speak(self: Swarm, author: Address | null, text: string, mentions: Address[], steer: Steer | null, artifact: Shown | null = null, place: Place = {}): Said {
+export function speak(
+  self: Swarm,
+  author: Address | null,
+  text: string,
+  mentions: Address[],
+  steer: Steer | null,
+  artifact: Shown | null = null,
+  place: Place = {},
+): Said {
   const at = Date.now()
   const row = self.ctx.storage.sql
     .exec<{ id: number }>(
@@ -73,7 +87,18 @@ export function speak(self: Swarm, author: Address | null, text: string, mention
       place.peer ? JSON.stringify(place.peer) : null,
     )
     .one()
-  const message: Said = { artifact, at, author, id: Number(row.id), mentions, steer, text, ...(place.node !== undefined ? { node: place.node } : {}), ...(place.parent !== undefined ? { parent: place.parent } : {}), ...(place.peer ? { peer: place.peer } : {}) }
+  const message: Said = {
+    artifact,
+    at,
+    author,
+    id: Number(row.id),
+    mentions,
+    steer,
+    text,
+    ...(place.node !== undefined ? { node: place.node } : {}),
+    ...(place.parent !== undefined ? { parent: place.parent } : {}),
+    ...(place.peer ? { peer: place.peer } : {}),
+  }
   self.touch()
   broadcast(self, { message, type: 'said' })
   if (place.parent !== undefined) {
@@ -107,7 +132,11 @@ export function follow(self: Swarm, node: string, text: string) {
 
 export function reactions(self: Swarm, low: number, high: number) {
   const out = new Map<number, Reaction[]>()
-  const rows = self.ctx.storage.sql.exec<{ author: string; emoji: string; message: number }>('SELECT message, emoji, author FROM chat_reactions WHERE message BETWEEN ? AND ? ORDER BY message, at, emoji', low, high)
+  const rows = self.ctx.storage.sql.exec<{ author: string; emoji: string; message: number }>(
+    'SELECT message, emoji, author FROM chat_reactions WHERE message BETWEEN ? AND ? ORDER BY message, at, emoji',
+    low,
+    high,
+  )
   for (const row of rows) {
     const id = Number(row.message)
     const list = out.get(id) ?? []
@@ -159,7 +188,8 @@ export function react(self: Swarm, input: { author: Address; emoji: string; mess
   const sql = self.ctx.storage.sql
   if (!sql.exec('SELECT id FROM chat WHERE id = ?', input.message).toArray().length) return null
   const author = input.author.toLowerCase()
-  if (input.on) sql.exec('INSERT OR IGNORE INTO chat_reactions (message, emoji, author, at) VALUES (?, ?, ?, ?)', input.message, input.emoji, author, Date.now())
+  if (input.on)
+    sql.exec('INSERT OR IGNORE INTO chat_reactions (message, emoji, author, at) VALUES (?, ?, ?, ?)', input.message, input.emoji, author, Date.now())
   else sql.exec('DELETE FROM chat_reactions WHERE message = ? AND emoji = ? AND author = ?', input.message, input.emoji, author)
   const list = reactions(self, input.message, input.message).get(input.message) ?? []
   self.touch()
@@ -167,7 +197,11 @@ export function react(self: Swarm, input: { author: Address; emoji: string; mess
   return list
 }
 
-export function thread(self: Swarm, id: number, query: { after: number; limit: number; topic?: string | undefined }): { next: number; parent: Said; replies: Said[] } | null {
+export function thread(
+  self: Swarm,
+  id: number,
+  query: { after: number; limit: number; topic?: string | undefined },
+): { next: number; parent: Said; replies: Said[] } | null {
   const top = root(self, id)
   if (top === null) return null
   const sql = self.ctx.storage.sql
@@ -176,7 +210,13 @@ export function thread(self: Swarm, id: number, query: { after: number; limit: n
   const replies = (
     query.topic === undefined
       ? sql.exec<Record<string, SqlStorageValue>>(`${selected} WHERE parent = ? AND node IS NULL AND id > ? ORDER BY id LIMIT ?`, top, query.after, query.limit)
-      : sql.exec<Record<string, SqlStorageValue>>(`${selected} WHERE parent = ? AND node = ? AND id > ? ORDER BY id LIMIT ?`, top, query.topic, query.after, query.limit)
+      : sql.exec<Record<string, SqlStorageValue>>(
+          `${selected} WHERE parent = ? AND node = ? AND id > ? ORDER BY id LIMIT ?`,
+          top,
+          query.topic,
+          query.after,
+          query.limit,
+        )
   )
     .toArray()
     .map(said)

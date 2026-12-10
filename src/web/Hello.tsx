@@ -5,7 +5,7 @@ import { boot } from './boot.ts'
 
 let state: Hello.Hello | undefined
 
-const watchers = new Set<() => void>()
+const watchers = new Set<() => void>([])
 
 function read() {
   state ??= boot()?.hello ?? Hello.parse(document.cookie)

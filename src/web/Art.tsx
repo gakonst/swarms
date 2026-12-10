@@ -48,13 +48,22 @@ export function Art(props: { id: string; mood: Mood; wide?: boolean }) {
   while (y < height) {
     const tall = Math.min(height - y, Limits.WebArt.runHeights[Math.floor(hash(props.id, Limits.WebArt.heightSeed + row) * Limits.WebArt.runHeights.length)]!)
     let runs: [number, number, number][] = []
-    if (row > 0 && hash(props.id, Limits.WebArt.shiftSeed + row) < Limits.WebArt.shiftShare) runs = last.map(([x, w, c]) => [Math.max(0, Math.min(width - w, x + Math.round((hash(props.id, Limits.WebArt.shiftBySeed + row) - Limits.WebArt.centre) * Limits.WebArt.shiftMost))), w, c])
+    if (row > 0 && hash(props.id, Limits.WebArt.shiftSeed + row) < Limits.WebArt.shiftShare)
+      runs = last.map(([x, w, c]) => [
+        Math.max(0, Math.min(width - w, x + Math.round((hash(props.id, Limits.WebArt.shiftBySeed + row) - Limits.WebArt.centre) * Limits.WebArt.shiftMost))),
+        w,
+        c,
+      ])
     else {
       const count = 1 + Math.floor(hash(props.id, Limits.WebArt.countSeed + row) * (props.wide ? Limits.WebArt.wideRuns : Limits.WebArt.runs))
       for (let index = 0; index < count; index++) {
         const w = 2 + Math.floor(hash(props.id, Limits.WebArt.widthSeed + row * Limits.WebArt.seedStride + index) ** 2 * width * Limits.WebArt.widthShare)
         const x = Math.floor(hash(props.id, Limits.WebArt.xSeed + row * Limits.WebArt.seedStride + index) * (width - 1))
-        runs.push([x, Math.min(w, width - x), 1 + Math.floor(hash(props.id, Limits.WebArt.colorSeed + row * Limits.WebArt.seedStride + index) ** Limits.WebArt.colorSkew * Limits.WebArt.colors)])
+        runs.push([
+          x,
+          Math.min(w, width - x),
+          1 + Math.floor(hash(props.id, Limits.WebArt.colorSeed + row * Limits.WebArt.seedStride + index) ** Limits.WebArt.colorSkew * Limits.WebArt.colors),
+        ])
       }
     }
     for (const [x, w, c] of runs) paths[c] += `M${x} ${y}h${w}v${tall}h-${w}z`

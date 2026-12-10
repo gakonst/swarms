@@ -10,7 +10,8 @@ type Polled = { status: 'pending' } | { address: string; status: 'approved'; tok
 export async function login(ctx: Context) {
   const Auth = await import('../auth.ts')
   let token = ctx.flag('token')
-  if (ctx.flags['token'] === true) throw new Failure('--token needs a value.', { code: 'usage', exit: 2, next: 'Pass --token <token>, or leave it out to sign in in the browser.' })
+  if (ctx.flags['token'] === true)
+    throw new Failure('--token needs a value.', { code: 'usage', exit: 2, next: 'Pass --token <token>, or leave it out to sign in in the browser.' })
   if (!token) {
     const started = await ctx.api<Started>('POST', '/v1/auth/device', {}, { token: '' })
     const opened = await browse(ctx, started.verification_uri_complete)
@@ -19,17 +20,24 @@ export async function login(ctx: Context) {
     const every = Math.max(Limits.Cli.pollFloorMs, Number(process.env['SWARMS_POLL_MS'] ?? started.interval * 1000))
     let polled: Polled | undefined
     while (polled?.status !== 'approved') {
-      if (polled && Date.now() > until) throw new Failure('The sign-in code expired before it was approved.', { code: 'expired', next: 'Run swarms login again.' })
+      if (polled && Date.now() > until)
+        throw new Failure('The sign-in code expired before it was approved.', { code: 'expired', next: 'Run swarms login again.' })
       await sleep(every)
       polled = await ctx.api<Polled>('POST', '/v1/auth/device/token', { device_code: started.device_code }, { token: '' }).catch((error: unknown) => {
-        if (error instanceof Failure && error.status === Limits.Http.gone) throw new Failure('The sign-in code expired.', { code: 'expired', next: 'Run swarms login again.', status: Limits.Http.gone })
+        if (error instanceof Failure && error.status === Limits.Http.gone)
+          throw new Failure('The sign-in code expired.', { code: 'expired', next: 'Run swarms login again.', status: Limits.Http.gone })
         throw error
       })
     }
     token = polled.token
   }
   const me = await ctx.api<Account>('GET', '/v1/me', undefined, { token }).catch((error: unknown) => {
-    if (error instanceof Failure && error.status === Limits.Http.unauthorized) throw new Failure('That token is not a live session.', { code: 'unauthorized', next: 'Run swarms login without --token to sign in in the browser.', status: Limits.Http.unauthorized })
+    if (error instanceof Failure && error.status === Limits.Http.unauthorized)
+      throw new Failure('That token is not a live session.', {
+        code: 'unauthorized',
+        next: 'Run swarms login without --token to sign in in the browser.',
+        status: Limits.Http.unauthorized,
+      })
     throw error
   })
   const stored = await Auth.save(ctx.host, { address: me.address, token })
@@ -46,7 +54,13 @@ export async function logout(ctx: Context) {
   const Auth = await import('../auth.ts')
   const saved = await Auth.load(ctx.host)
   if (!saved) return ctx.out({ ended: false, host: ctx.host, removed: false }, `Not signed in to ${ctx.host}.`)
-  const ended = await ctx.api<{ ended: boolean }>('POST', '/v1/auth/logout', {}, { token: saved.token }).then((done) => done.ended, () => false)
+  const ended = await ctx.api<{ ended: boolean }>('POST', '/v1/auth/logout', {}, { token: saved.token }).then(
+    (done) => done.ended,
+    () => false,
+  )
   const removed = saved.where === 'env' ? false : await Auth.remove(ctx.host)
-  ctx.out({ ended, host: ctx.host, removed }, saved.where === 'env' ? `Ended the SWARMS_TOKEN session on ${ctx.host}; unset SWARMS_TOKEN too.` : `Signed out of ${ctx.host}.`)
+  ctx.out(
+    { ended, host: ctx.host, removed },
+    saved.where === 'env' ? `Ended the SWARMS_TOKEN session on ${ctx.host}; unset SWARMS_TOKEN too.` : `Signed out of ${ctx.host}.`,
+  )
 }

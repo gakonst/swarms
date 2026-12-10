@@ -10,12 +10,7 @@ export type Payment =
   | { at: 'refused'; id: string; why: string }
 
 export type Event =
-  | { now: number; type: 'pay' }
-  | { type: 'landed' }
-  | { type: 'found' }
-  | { type: 'short'; why: string }
-  | { type: 'lost' }
-  | { now: number; type: 'expired' }
+  { now: number; type: 'pay' } | { type: 'landed' } | { type: 'found' } | { type: 'short'; why: string } | { type: 'lost' } | { now: number; type: 'expired' }
 
 export type Transfer =
   | { at: 'seen'; hash: string }
@@ -25,11 +20,7 @@ export type Transfer =
   | { at: 'refused'; hash: string; why: string }
 
 export type Delivery =
-  | { amount: bigint; from: string; type: 'credited' }
-  | { type: 'uncredited'; why: string }
-  | { type: 'gave' }
-  | { type: 'held' }
-  | { type: 'told' }
+  { amount: bigint; from: string; type: 'credited' } | { type: 'uncredited'; why: string } | { type: 'gave' } | { type: 'held' } | { type: 'told' }
 
 export type Kv = { delete(key: string): unknown; get<T>(key: string): T | undefined; put(key: string, value: unknown): void }
 
@@ -53,7 +44,8 @@ export function step(payment: Payment, event: Event): Payment | null {
 function advance(payment: Payment, event: Event): Payment | null {
   switch (event.type) {
     case 'pay':
-      if (payment.at === 'owed') return { at: 'paying', id: payment.id, resumed: payment.tries > 0, tries: payment.tries + 1, until: event.now + limits.payingMs }
+      if (payment.at === 'owed')
+        return { at: 'paying', id: payment.id, resumed: payment.tries > 0, tries: payment.tries + 1, until: event.now + limits.payingMs }
       if (payment.at === 'paying') return { at: 'paying', id: payment.id, resumed: true, tries: payment.tries + 1, until: event.now + limits.payingMs }
       return null
     case 'landed':
@@ -130,7 +122,8 @@ function read(kv: Kv, payment: string): Payment | null {
 }
 
 function keep(kv: Kv, payment: Payment) {
-  if (payment.at === 'owed' || payment.at === 'paying') kv.put(slot(payment.id), { at: payment.at, tries: payment.tries, until: payment.at === 'paying' ? payment.until : 0, v: version } satisfies Record)
+  if (payment.at === 'owed' || payment.at === 'paying')
+    kv.put(slot(payment.id), { at: payment.at, tries: payment.tries, until: payment.at === 'paying' ? payment.until : 0, v: version } satisfies Record)
   else kv.delete(slot(payment.id))
 }
 
@@ -149,7 +142,12 @@ export function close(kv: Kv, payment: string) {
 export async function within<T>(work: Promise<T>, ms: number, what: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
-    return await Promise.race([work, new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Busy(what + ' took longer than ' + ms + ' ms')), ms)))])
+    return await Promise.race([
+      work,
+      new Promise<never>(
+        (_, reject) => (timer = setTimeout(() => reject(new Busy(what + ' took longer than ' + ms + ' ms')), Math.min(ms, Limits.Timer.ceilMs))),
+      ),
+    ])
   } finally {
     clearTimeout(timer)
   }

@@ -94,7 +94,10 @@ function escape(value: string) {
 }
 
 function json(value: unknown) {
-  return JSON.stringify(value).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029')
+  return JSON.stringify(value)
+    .replace(/</g, '\\u003c')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029')
 }
 
 function face(cookie: string | null): Face | undefined {
@@ -106,7 +109,15 @@ function face(cookie: string | null): Face | undefined {
     const handle = value.account?.handle
     return {
       address: value.address,
-      ...(value.account && typeof handle === 'string' && handle.length <= Limits.Page.handleMost ? { account: { address: value.address, handle, name: typeof value.account.name === 'string' ? value.account.name.slice(0, Limits.Page.nameChars) : null } } : {}),
+      ...(value.account && typeof handle === 'string' && handle.length <= Limits.Page.handleMost
+        ? {
+            account: {
+              address: value.address,
+              handle,
+              name: typeof value.account.name === 'string' ? value.account.name.slice(0, Limits.Page.nameChars) : null,
+            },
+          }
+        : {}),
       ...(typeof value.balance === 'string' && /^\d{1,30}$/.test(value.balance) ? { balance: value.balance } : {}),
       ...(typeof value.email === 'string' && value.email.length <= Limits.Page.emailMost && value.email.includes('@') ? { email: value.email } : {}),
     }
@@ -141,19 +152,34 @@ async function gather(env: Cloudflare.Env, url: URL, calling: Calling): Promise<
   const lost = Share.share(site, Share.listing('home', []), { title: 'Not found · Swarms' })
   const data: Record<string, unknown> = {}
   if (path === '/' || path === '/ideas' || path === '/new') {
-    const [list, hall] = await Promise.all([within(Operations.list(env, {}), Limits.Page.quickMs), path === '/' ? within(Operations.general(env, { limit: firstChat }), Limits.Page.quickMs) : undefined])
+    const [list, hall] = await Promise.all([
+      within(Operations.list(env, {}), Limits.Page.quickMs),
+      path === '/' ? within(Operations.general(env, { limit: firstChat }), Limits.Page.quickMs) : undefined,
+    ])
     if (list?.ok) data['swarms'] = Operations.listed(list.value)
     if (hall?.ok) data['general'] = hall.value
     const problem = path === '/new' ? Share.problem(url.searchParams.get('q')) : undefined
-    const subject = problem ? Share.idea(problem) : Share.listing(path === '/ideas' ? 'ideas' : path === '/new' ? 'new' : 'home', list?.ok ? list.value.swarms : [])
+    const subject = problem
+      ? Share.idea(problem)
+      : Share.listing(path === '/ideas' ? 'ideas' : path === '/new' ? 'new' : 'home', list?.ok ? list.value.swarms : [])
     return { data, head: Share.share(site, subject), status: Limits.Http.ok, whole: !!list?.ok && (path !== '/' || !!hall?.ok) }
   }
-  if (path === '/about' || path === '/docs') return { data, head: Share.share(site, Share.plain(path === '/about' ? 'about' : 'docs')), status: Limits.Http.ok, whole: true }
-  if (path === '/faq') return { data, head: Share.share(site, Share.plain('about'), { description: Share.faq, path: '/faq', title: 'Questions · Swarms' }), status: Limits.Http.ok, whole: true }
+  if (path === '/about' || path === '/docs')
+    return { data, head: Share.share(site, Share.plain(path === '/about' ? 'about' : 'docs')), status: Limits.Http.ok, whole: true }
+  if (path === '/faq')
+    return {
+      data,
+      head: Share.share(site, Share.plain('about'), { description: Share.faq, path: '/faq', title: 'Questions · Swarms' }),
+      status: Limits.Http.ok,
+      whole: true,
+    }
   if (!rendered(path)) return { data, head: lost, status: Limits.Http.missing, whole: false }
-  if (path === '/me') return { data, head: Share.share(site, Share.listing('home', []), { path, title: 'Your profile · Swarms' }), status: Limits.Http.ok, whole: true }
-  if (path === '/cli/login') return { data, head: Share.share(site, Share.listing('home', []), { path, title: 'Sign in to the CLI · Swarms' }), status: Limits.Http.ok, whole: true }
-  if (path === '/me/ai') return { data, head: Share.share(site, Share.listing('home', []), { path, title: 'Your own AI · Swarms' }), status: Limits.Http.ok, whole: true }
+  if (path === '/me')
+    return { data, head: Share.share(site, Share.listing('home', []), { path, title: 'Your profile · Swarms' }), status: Limits.Http.ok, whole: true }
+  if (path === '/cli/login')
+    return { data, head: Share.share(site, Share.listing('home', []), { path, title: 'Sign in to the CLI · Swarms' }), status: Limits.Http.ok, whole: true }
+  if (path === '/me/ai')
+    return { data, head: Share.share(site, Share.listing('home', []), { path, title: 'Your own AI · Swarms' }), status: Limits.Http.ok, whole: true }
   const profiled = /^\/u\/([^/]+)$/.exec(path)?.[1]
   if (profiled) {
     const who = decodeURIComponent(profiled).trim().replace(/^@/, '').toLowerCase()
@@ -161,13 +187,25 @@ async function gather(env: Cloudflare.Env, url: URL, calling: Calling): Promise<
     if (read?.ok) data[`rider:${who}`] = read.value
     else if (read) data[`!rider:${who}`] = read.detail
     const handle = read?.ok ? (read.value.rider.name ? `@${read.value.rider.name}` : read.value.rider.handle) : `@${who}`
-    return { data, head: Share.share(site, Share.listing('home', []), { description: read?.ok ? `Rode ${read.value.swarms.length} swarm${read.value.swarms.length === 1 ? '' : 's'} with $${Number(read.value.ridden).toFixed(2)}.` : 'A rider on Swarms.', path, title: `${handle} · Swarms` }), status: read && !read.ok && read.status === Limits.Http.missing ? Limits.Http.missing : Limits.Http.ok, whole: false }
+    return {
+      data,
+      head: Share.share(site, Share.listing('home', []), {
+        description: read?.ok
+          ? `Rode ${read.value.swarms.length} swarm${read.value.swarms.length === 1 ? '' : 's'} with $${Number(read.value.ridden).toFixed(2)}.`
+          : 'A rider on Swarms.',
+        path,
+        title: `${handle} · Swarms`,
+      }),
+      status: read && !read.ok && read.status === Limits.Http.missing ? Limits.Http.missing : Limits.Http.ok,
+      whole: false,
+    }
   }
   const named = Nickname.parse(path)
   assert(!named || calling, 'a nickname page looks its name up')
   const looked = calling && (await calling)
   if (looked?.at === 'late') return { data, head: Share.share(site, Share.listing('home', [])), status: Limits.Http.unavailable, whole: false }
-  if (named && looked?.at === 'unclaimed') return named.tail ? { data, head: lost, status: Limits.Http.missing, whole: false } : unclaimed(env, site, named.name)
+  if (named && looked?.at === 'unclaimed')
+    return named.tail ? { data, head: lost, status: Limits.Http.missing, whole: false } : unclaimed(env, site, named.name)
   const found = looked?.at === 'found' ? looked.called : undefined
   const [, raw = '', tail] = named ? [path, '', named.tail] : (swarmed.exec(path) ?? [])
   const picked = /^\/[nt]\/([0-9a-z]+)$/.exec(tail ?? '')?.[1]
@@ -187,7 +225,12 @@ async function gather(env: Cloudflare.Env, url: URL, calling: Calling): Promise<
   const shelved = within(Operations.artifacts(env, { swarm: id }, site), Limits.Page.slowMs)
   const laid = shelved.then((read) => {
     const found = read?.ok ? read.value.artifacts.find(Surface.is) : undefined
-    return found ? within(Artifacts.read(env, id, found.slug, found.entry).catch(() => undefined), Limits.Page.quickMs) : undefined
+    return found
+      ? within(
+          Artifacts.read(env, id, found.slug, found.entry).catch(() => undefined),
+          Limits.Page.quickMs,
+        )
+      : undefined
   })
   const [detail, room, updates, shelf, branched, progressed, snapshot, surface] = await Promise.all([
     detailing,
@@ -221,16 +264,35 @@ async function gather(env: Cloudflare.Env, url: URL, calling: Calling): Promise<
   }
 }
 
-async function unclaimed(env: Cloudflare.Env, site: string, name: string): Promise<{ data: Record<string, unknown>; head: Head; status: number; whole: boolean }> {
+async function unclaimed(
+  env: Cloudflare.Env,
+  site: string,
+  name: string,
+): Promise<{ data: Record<string, unknown>; head: Head; status: number; whole: boolean }> {
   const data: Record<string, unknown> = { [`name:${name}`]: null }
   const list = await within(Operations.list(env, {}), Limits.Page.quickMs)
   if (list?.ok) data['swarms'] = Operations.listed(list.value)
   const problem = Share.problem(name)
   const subject = problem ? Share.idea(problem) : Share.listing('new', list?.ok ? list.value.swarms : [])
-  return { data, head: Share.share(site, subject, { path: `/${name}`, ...(problem ? {} : { title: `Start a swarm on ${Nickname.topic(name)} · Swarms` }) }), status: Limits.Http.ok, whole: false }
+  return {
+    data,
+    head: Share.share(site, subject, { path: `/${name}`, ...(problem ? {} : { title: `Start a swarm on ${Nickname.topic(name)} · Swarms` }) }),
+    status: Limits.Http.ok,
+    whole: false,
+  }
 }
 
-async function grove(env: Cloudflare.Env, site: string, url: URL, id: string, nid: string, lost: Head, data: Record<string, unknown>, detailing: Detailing, rooming: Rooming): Promise<{ data: Record<string, unknown>; head: Head; status: number; whole: boolean }> {
+async function grove(
+  env: Cloudflare.Env,
+  site: string,
+  url: URL,
+  id: string,
+  nid: string,
+  lost: Head,
+  data: Record<string, unknown>,
+  detailing: Detailing,
+  rooming: Rooming,
+): Promise<{ data: Record<string, unknown>; head: Head; status: number; whole: boolean }> {
   const [detail, tree, node, burn, proofs, room, headed] = await Promise.all([
     detailing,
     within(Operations.tree(env, { depth: 2, swarm: id }), Limits.Page.slowMs),
@@ -238,7 +300,10 @@ async function grove(env: Cloudflare.Env, site: string, url: URL, id: string, ni
     within(Operations.burn(env, { every: 'hour', swarm: id }), Limits.Page.slowMs),
     within(Operations.proofs(env, { swarm: id }), Limits.Page.slowMs),
     rooming,
-    within(Og.head(env, site, url).catch(() => undefined), Limits.Page.slowMs),
+    within(
+      Og.head(env, site, url).catch(() => undefined),
+      Limits.Page.slowMs,
+    ),
   ])
   if (!detail) return { data, head: Share.share(site, Share.listing('home', [])), status: Limits.Http.ok, whole: false }
   if (!detail.ok) {
@@ -252,7 +317,12 @@ async function grove(env: Cloudflare.Env, site: string, url: URL, id: string, ni
   if (burn?.ok) data['burn:' + id] = burn.value
   if (proofs?.ok) data['proofs:' + id] = proofs.value
   if (room?.ok) data['room:' + id] = { ...room.value, messages: room.value.messages.slice(-firstChat) }
-  return { data, head: headed ?? Share.share(site, Share.swarm(detail.value)), status: node && !node.ok && node.status === Limits.Http.missing ? Limits.Http.missing : Limits.Http.ok, whole: !!tree?.ok && !!node?.ok }
+  return {
+    data,
+    head: headed ?? Share.share(site, Share.swarm(detail.value)),
+    status: node && !node.ok && node.status === Limits.Http.missing ? Limits.Http.missing : Limits.Http.ok,
+    whole: !!tree?.ok && !!node?.ok,
+  }
 }
 
 export async function lost(request: Request, env: Cloudflare.Env) {
@@ -262,14 +332,22 @@ export async function lost(request: Request, env: Cloudflare.Env) {
 export async function page(request: Request, env: Cloudflare.Env) {
   const url = new URL(request.url)
   const own = url.pathname.replace(/\/$/, '') === '/me' ? face(request.headers.get('cookie')) : undefined
-  if (own) return new Response(null, { headers: { 'cache-control': 'no-store', location: Site.at(`/u/${own.account?.name ?? own.address.toLowerCase()}`, Site.prefix(url)) }, status: Limits.Http.found })
+  if (own)
+    return new Response(null, {
+      headers: { 'cache-control': 'no-store', location: Site.at(`/u/${own.account?.name ?? own.address.toLowerCase()}`, Site.prefix(url)) },
+      status: Limits.Http.found,
+    })
   if (Share.bot(request)) waitUntil(Og.warm(env, url).catch((error: unknown) => console.error('Preview warm-up failed', error)))
   const cookie = request.headers.get('cookie')
   const build = await built(env, url.origin).catch(() => '')
   const named = Nickname.parse(url.pathname)
   const looked = named ? await lookup(env, request, named.name) : undefined
   const swarm = looked?.at === 'found' ? looked.called.swarm : ''
-  return Edge.page(request, `${build}|${mobile(request) ? 'm' : 'd'}|${zone(cookie) ?? ''}|${Rail.parse(cookie)}|${swarm}|${url.pathname === '/' ? Hello.parse(cookie) : ''}`, (given) => draw(given, env))
+  return Edge.page(
+    request,
+    `${build}|${mobile(request) ? 'm' : 'd'}|${zone(cookie) ?? ''}|${Rail.parse(cookie)}|${swarm}|${url.pathname === '/' ? Hello.parse(cookie) : ''}`,
+    (given) => draw(given, env),
+  )
 }
 
 let build: { html: string; value: string } | undefined
@@ -290,7 +368,14 @@ function mobile(request: Request) {
 async function draw(request: Request, env: Cloudflare.Env) {
   const url = new URL(request.url)
   const html = await shell(env, url.origin)
-  if (url.searchParams.has('fixture') || url.searchParams.has('scene') || url.pathname === '/board') return { response: new Response(html.replace('</head>', '<title>Swarms</title></head>'), { headers: { 'cache-control': 'no-store', 'content-type': 'text/html; charset=utf-8' }, status: rendered(url.pathname) ? Limits.Http.ok : Limits.Http.missing }), whole: Promise.resolve(false) }
+  if (url.searchParams.has('fixture') || url.searchParams.has('scene') || url.pathname === '/board')
+    return {
+      response: new Response(html.replace('</head>', '<title>Swarms</title></head>'), {
+        headers: { 'cache-control': 'no-store', 'content-type': 'text/html; charset=utf-8' },
+        status: rendered(url.pathname) ? Limits.Http.ok : Limits.Http.missing,
+      }),
+      whole: Promise.resolve(false),
+    }
   const [before = '', after = ''] = html.split('<div id="root"></div>')
   const encoder = new TextEncoder()
   const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>()
@@ -305,13 +390,30 @@ async function draw(request: Request, env: Cloudflare.Env) {
 
   const work = (async () => {
     const { data, head, whole } = await gathering
-    const boot: Boot = { base: Site.prefix(url), config: await configuring, data, face: face(request.headers.get('cookie')), hello: Hello.parse(request.headers.get('cookie')), mobile: mobile(request), now: Date.now(), rail: Rail.parse(request.headers.get('cookie')), site: Site.url(env, url), socket: `${url.protocol === 'https:' ? 'wss' : 'ws'}://${url.host}${Site.prefix(url)}`, url: url.href, zone: zone(request.headers.get('cookie')) }
-    await writer.write(encoder.encode(`<title>${escape(head.title)}</title><meta name="description" content="${escape(head.description)}">${Share.tags(head)}${closing}<div id="root">`))
+    const boot: Boot = {
+      base: Site.prefix(url),
+      config: await configuring,
+      data,
+      face: face(request.headers.get('cookie')),
+      hello: Hello.parse(request.headers.get('cookie')),
+      mobile: mobile(request),
+      now: Date.now(),
+      rail: Rail.parse(request.headers.get('cookie')),
+      site: Site.url(env, url),
+      socket: `${url.protocol === 'https:' ? 'wss' : 'ws'}://${url.host}${Site.prefix(url)}`,
+      url: url.href,
+      zone: zone(request.headers.get('cookie')),
+    }
+    await writer.write(
+      encoder.encode(
+        `<title>${escape(head.title)}</title><meta name="description" content="${escape(head.description)}">${Share.tags(head)}${closing}<div id="root">`,
+      ),
+    )
     try {
       const { render } = await import('#ssr')
       const stream = await store.run(boot, () => render(request.signal))
       const reader = stream.getReader()
-      for (;;) {
+      for (let _chunk = 0; _chunk < Limits.Loop.pagesMost; _chunk++) {
         const chunk = await store.run(boot, () => reader.read())
         if (chunk.done) break
         await writer.write(chunk.value)
@@ -332,6 +434,26 @@ async function draw(request: Request, env: Cloudflare.Env) {
   })
   const id = /^\/s\/([^/]+)/.exec(url.pathname)?.[1]
   const looked = calling && (await calling)
-  const status = !rendered(url.pathname) ? Limits.Http.missing : id ? ((await Store.exists(env, decodeURIComponent(id)).catch(() => true)) ? Limits.Http.ok : Limits.Http.missing) : looked?.at === 'late' ? Limits.Http.unavailable : named?.tail && looked?.at === 'unclaimed' ? Limits.Http.missing : Limits.Http.ok
-  return { response: new Response(readable, { headers: { 'cache-control': 'private, no-cache', 'content-type': 'text/html; charset=utf-8', link: `<${Site.base}/fonts/ParadigmSerif-BetaRegular.woff2>; rel=preload; as=font; crossorigin` }, status }), whole }
+  const status = !rendered(url.pathname)
+    ? Limits.Http.missing
+    : id
+      ? (await Store.exists(env, decodeURIComponent(id)).catch(() => true))
+        ? Limits.Http.ok
+        : Limits.Http.missing
+      : looked?.at === 'late'
+        ? Limits.Http.unavailable
+        : named?.tail && looked?.at === 'unclaimed'
+          ? Limits.Http.missing
+          : Limits.Http.ok
+  return {
+    response: new Response(readable, {
+      headers: {
+        'cache-control': 'private, no-cache',
+        'content-type': 'text/html; charset=utf-8',
+        link: `<${Site.base}/fonts/ParadigmSerif-BetaRegular.woff2>; rel=preload; as=font; crossorigin`,
+      },
+      status,
+    }),
+    whole,
+  }
 }

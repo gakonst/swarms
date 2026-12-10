@@ -2,7 +2,7 @@ import type { Lent, Terms } from '../shared/Api.ts'
 import * as Runtime from './Runtime.ts'
 import * as Machine from './machines/Hand.ts'
 import type { Swarm } from './Swarm.ts'
-import type * as Work from './Work.ts'
+import * as Work from './Work.ts'
 import * as Limits from '../shared/Limits.ts'
 
 export type Row = {
@@ -184,7 +184,7 @@ async function mint(self: Swarm, swarm: string, name: string, label: string, con
   const board = self.board
   const posted = await board.post({ id: task(name), labels: slot, spec: label })
   if (!posted.ok) return 'again'
-  const claimed = await board.claim(task(name), { cap, leaseMs: unseenMs })
+  const claimed = await Work.claimed(board, task(name), { cap, leaseMs: unseenMs })
   if (!claimed.ok) return { ok: false, reason: 'full' }
   step(self, name, { at: Date.now(), kind: 'issue', life: life(self) })
   await self.env.DB.prepare('insert or ignore into hands (swarm, name, label, contributor, created_at) values (?, ?, ?, ?, ?)')
@@ -233,7 +233,7 @@ export async function free(self: Swarm, swarm: string, name: string) {
     self.env.DB.prepare('delete from hands where swarm = ? and name = ? and seen_at is null').bind(swarm, name),
     self.env.DB.prepare('update hands set returned_at = ? where swarm = ? and name = ? and returned_at is null').bind(Date.now(), swarm, name),
   ])
-  const claim = found?.phase === 'open' ? await board.claim(found.id, { leaseMs: unseenMs }) : undefined
+  const claim = found?.phase === 'open' ? await Work.claimed(board, found.id, { leaseMs: unseenMs }) : undefined
   const holder = claim?.ok ? claim.claim : found?.phase === 'claimed' ? found.claim : undefined
   if (found && holder) await board.finish(found.id, holder, { done: 'returned' })
 }

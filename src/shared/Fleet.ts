@@ -23,7 +23,19 @@ export type Machine = {
   started: number | null
 }
 
-export type Command = { at: number; clipped: boolean; exit: number | null; failed: boolean; log: string | null; machine: string; ms: number | null; output: number | null; seq: number; text: string; who: string | null }
+export type Command = {
+  at: number
+  clipped: boolean
+  exit: number | null
+  failed: boolean
+  log: string | null
+  machine: string
+  ms: number | null
+  output: number | null
+  seq: number
+  text: string
+  who: string | null
+}
 
 export type Answer = Pick<Command, 'clipped' | 'exit' | 'failed' | 'log' | 'ms' | 'output' | 'seq'>
 
@@ -33,11 +45,34 @@ export type Shown = Listed & { full: boolean; input: string | null; output: stri
 
 export type Line = { at: number; id: number; stream: string; text: string }
 
-export type Logged = { complete: boolean; error: string | null; fetchedAt: number | null; lines: Line[]; next: string | null; sandbox: string; sandboxes: string[] }
+export type Logged = {
+  complete: boolean
+  error: string | null
+  fetchedAt: number | null
+  lines: Line[]
+  next: string | null
+  sandbox: string
+  sandboxes: string[]
+}
 
-export type Job = { data: string; done: boolean; error: string | null; exit: number | null; fetchedAt: number | null; held: number; log: string; offset: number; sandbox: string; seq: number }
+export type Job = {
+  data: string
+  done: boolean
+  error: string | null
+  exit: number | null
+  fetchedAt: number | null
+  held: number
+  log: string
+  offset: number
+  sandbox: string
+  seq: number
+}
 
-export type Tracker = { pending: { at: number; left: number; seq: number; who: string | null }[]; sandboxes: Record<string, string>; starting: { name: string | null; who: string | null } | null }
+export type Tracker = {
+  pending: { at: number; left: number; seq: number; who: string | null }[]
+  sandboxes: Record<string, string>
+  starting: { name: string | null; who: string | null } | null
+}
 
 export type Tracked = { command: Command; kind: 'command' } | { answer: Answer; kind: 'answer' }
 
@@ -93,7 +128,8 @@ function value(key: string, raw: unknown): string {
   if (key === 'env' && typeof raw === 'object' && raw !== null) return Object.keys(raw).join(', ')
   if (key === 'blockNetwork') return raw ? 'blocked' : 'open'
   if (Array.isArray(raw)) return raw.map((item) => (typeof item === 'object' && item !== null ? JSON.stringify(item) : String(item))).join(', ')
-  if ((key === 'memory' || key === 'memoryMax') && typeof raw === 'number') return raw >= 1024 ? `${Math.round((raw / 1024) * Limits.SharedFleet.gbTenths) / Limits.SharedFleet.gbTenths} GB` : `${raw} MB`
+  if ((key === 'memory' || key === 'memoryMax') && typeof raw === 'number')
+    return raw >= 1024 ? `${Math.round((raw / 1024) * Limits.SharedFleet.gbTenths) / Limits.SharedFleet.gbTenths} GB` : `${raw} MB`
   if ((key === 'lease' || key === 'timeout' || key === 'idleTimeout') && typeof raw === 'number') return raw >= 60 ? `${Math.round(raw / 60)} min` : `${raw} s`
   if (typeof raw === 'boolean') return raw ? 'yes' : 'no'
   if (typeof raw === 'object' && raw !== null) return JSON.stringify(raw)
@@ -101,9 +137,15 @@ function value(key: string, raw: unknown): string {
 }
 
 function settings(input: Record<string, unknown>) {
-  const capped = (key: string) => (key === 'cpu' && input['cpuMax'] !== undefined) || (key === 'memory' && input['memoryMax'] !== undefined) || (key === 'gpuCount' && input['gpuCount'] === 1)
+  const capped = (key: string) =>
+    (key === 'cpu' && input['cpuMax'] !== undefined) ||
+    (key === 'memory' && input['memoryMax'] !== undefined) ||
+    (key === 'gpuCount' && input['gpuCount'] === 1)
   return Object.entries(input)
-    .filter(([key, raw]) => key !== 'attach' && key !== 'name' && !capped(key) && raw !== null && raw !== undefined && raw !== '' && !(Array.isArray(raw) && !raw.length))
+    .filter(
+      ([key, raw]) =>
+        key !== 'attach' && key !== 'name' && !capped(key) && raw !== null && raw !== undefined && raw !== '' && !(Array.isArray(raw) && !raw.length),
+    )
     .map(([key, raw]): [string, string] => [shown[key] ?? key, value(key, raw)])
 }
 
@@ -113,7 +155,7 @@ export function sandbox(text: string | null) {
 
 function reason(text: string | null) {
   const found = /\\*"detail\\*"\s*:\s*\\*"(.*?)\\*"\s*[,}]/.exec(text ?? '')?.[1]
-  return found ? found.replace(/\\+"/g, '"') : text?.slice(0, Limits.SharedFleet.reasonChars) ?? null
+  return found ? found.replace(/\\+"/g, '"') : (text?.slice(0, Limits.SharedFleet.reasonChars) ?? null)
 }
 
 function called(text: string, args: Record<string, unknown> | undefined, detail: string | null) {
@@ -129,7 +171,13 @@ function called(text: string, args: Record<string, unknown> | undefined, detail:
 }
 
 function target(entry: Entry, boxed: string | undefined, named: (id: string) => string | undefined) {
-  return boxed ? (named(boxed) ?? boxed) : (/ on (\S+)$/.exec(entry.text)?.[1] ?? /"hand"\s*:\s*"([^"]+)"|hand:\s*["']([^"']+)["']/.exec(entry.detail ?? '')?.slice(1).find(Boolean))
+  return boxed
+    ? (named(boxed) ?? boxed)
+    : (/ on (\S+)$/.exec(entry.text)?.[1] ??
+        /"hand"\s*:\s*"([^"]+)"|hand:\s*["']([^"']+)["']/
+          .exec(entry.detail ?? '')
+          ?.slice(1)
+          .find(Boolean))
 }
 
 export function fleet(entries: readonly Entry[], hands: readonly Hand[], lent: readonly Lent[]): Machine[] {
@@ -140,7 +188,23 @@ function finder(found: Map<string, Machine>) {
   return (name: string, kind: Machine['kind'], at: number, by: string | null) => {
     let machine = found.get(name)
     if (!machine) {
-      machine = { by, charged: null, commands: [], config: [], connected: false, ended: null, failed: null, kind, label: null, name, price: null, requests: null, runs: null, sandboxes: [], started: at }
+      machine = {
+        by,
+        charged: null,
+        commands: [],
+        config: [],
+        connected: false,
+        ended: null,
+        failed: null,
+        kind,
+        label: null,
+        name,
+        price: null,
+        requests: null,
+        runs: null,
+        sandboxes: [],
+        started: at,
+      }
       found.set(name, machine)
     }
     return machine
@@ -197,7 +261,8 @@ export function folded(entries: readonly Entry[], hands: readonly Hand[]): Machi
       machine.config = settings(input)
       continue
     }
-    const joined = /^A contributor's machine joined the swarm as hand (\S+?)(?: \((.+)\))?\.$/.exec(entry.text) ?? /^Machine (\S+) joined the swarm\.$/.exec(entry.text)
+    const joined =
+      /^A contributor's machine joined the swarm as hand (\S+?)(?: \((.+)\))?\.$/.exec(entry.text) ?? /^Machine (\S+) joined the swarm\.$/.exec(entry.text)
     if (entry.kind === 'machine' && joined?.[1]) {
       const machine = get(joined[1], 'hand', entry.at, null)
       machine.label = joined[2] ?? machine.label
@@ -238,7 +303,14 @@ export function folded(entries: readonly Entry[], hands: readonly Hand[]): Machi
         break
       }
     }
-    machine.commands.push({ at: entry.at, failed, output, seq: entry.seq, text: boxed ? called(entry.text, args, entry.detail) : entry.text.replace(/ on \S+$/, ''), who: entry.who })
+    machine.commands.push({
+      at: entry.at,
+      failed,
+      output,
+      seq: entry.seq,
+      text: boxed ? called(entry.text, args, entry.detail) : entry.text.replace(/ on \S+$/, ''),
+      who: entry.who,
+    })
   }
 
   for (const hand of hands) {
@@ -316,7 +388,19 @@ export function track(state: Tracker, entry: Entry, ms: number | null = null): T
   const on = target(entry, boxed, (id) => state.sandboxes[id])
   if (!on) return found
   found.push({
-    command: { at: entry.at, clipped: false, exit: null, failed: false, log: null, machine: on, ms: null, output: null, seq: entry.seq, text: boxed ? called(entry.text, args, entry.detail) : entry.text.replace(/ on \S+$/, ''), who },
+    command: {
+      at: entry.at,
+      clipped: false,
+      exit: null,
+      failed: false,
+      log: null,
+      machine: on,
+      ms: null,
+      output: null,
+      seq: entry.seq,
+      text: boxed ? called(entry.text, args, entry.detail) : entry.text.replace(/ on \S+$/, ''),
+      who,
+    },
     kind: 'command',
   })
   state.pending.push({ at: entry.at, left: Limits.SharedFleet.pendingLeft, seq: entry.seq, who })
@@ -324,10 +408,11 @@ export function track(state: Tracker, entry: Entry, ms: number | null = null): T
 }
 
 export function named(state: Tracker, name: string) {
-  const ids = Object.entries(state.sandboxes).filter(([, known]) => known === name).map(([id]) => id)
+  const ids = Object.entries(state.sandboxes)
+    .filter(([, known]) => known === name)
+    .map(([id]) => id)
   return ids.length ? ids : name.startsWith('sb-') ? [name] : []
 }
-
 
 function parsed(text: string): unknown {
   try {
@@ -338,9 +423,22 @@ function parsed(text: string): unknown {
 }
 
 function unwrapped(value: unknown): string | undefined {
-  if (typeof value === 'object' && value !== null && !Array.isArray(value) && Array.isArray((value as { content?: unknown }).content)) return unwrapped((value as { content: unknown }).content)
-  if (typeof value === 'object' && value !== null && !Array.isArray(value) && Object.keys(value).length === 1 && typeof (value as { text?: unknown }).text === 'string') return (value as { text: string }).text
-  if (Array.isArray(value) && value.length && value.every((part) => typeof part === 'object' && part !== null && typeof (part as { text?: unknown }).text === 'string')) return (value as { text: string }[]).map((part) => part.text).join('\n')
+  if (typeof value === 'object' && value !== null && !Array.isArray(value) && Array.isArray((value as { content?: unknown }).content))
+    return unwrapped((value as { content: unknown }).content)
+  if (
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.keys(value).length === 1 &&
+    typeof (value as { text?: unknown }).text === 'string'
+  )
+    return (value as { text: string }).text
+  if (
+    Array.isArray(value) &&
+    value.length &&
+    value.every((part) => typeof part === 'object' && part !== null && typeof (part as { text?: unknown }).text === 'string')
+  )
+    return (value as { text: string }[]).map((part) => part.text).join('\n')
   return undefined
 }
 
@@ -350,7 +448,11 @@ export function readable(text: string) {
     const value = parsed(current)
     if (typeof value === 'object' && value !== null && !Array.isArray(value) && ('stdout' in value || 'stderr' in value)) {
       const { stderr, stdout } = value as { stderr?: unknown; stdout?: unknown }
-      return [typeof stdout === 'string' ? stdout.replace(/\n$/, '') : '', typeof stderr === 'string' && stderr ? `stderr:\n${stderr.replace(/\n$/, '')}` : ''].filter(Boolean).join('\n') || 'No output.'
+      return (
+        [typeof stdout === 'string' ? stdout.replace(/\n$/, '') : '', typeof stderr === 'string' && stderr ? `stderr:\n${stderr.replace(/\n$/, '')}` : '']
+          .filter(Boolean)
+          .join('\n') || 'No output.'
+      )
     }
     const inner = unwrapped(value)
     if (inner === undefined || !guards.unwrap) return current

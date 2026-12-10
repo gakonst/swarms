@@ -77,7 +77,15 @@ function rows(progress: Progress.Progress): Row[] {
     if (count) out.push({ count, key: `w-${position}`, kind: 'tweaks' })
     for (const branch of [...(tried.get(position) ?? [])].reverse()) out.push({ branch, key: `t-${branch.name}`, kind: 'tried' })
     if (position === 0 && !step.merged) out.push({ key: `s-${step.commit}`, kind: 'start', step })
-    else if (step.merged) out.push({ branch: progress.branches.find((branch) => branch.name === step.merged), key: `m-${step.commit}`, kind: 'merge', name: step.merged, step, was })
+    else if (step.merged)
+      out.push({
+        branch: progress.branches.find((branch) => branch.name === step.merged),
+        key: `m-${step.commit}`,
+        kind: 'merge',
+        name: step.merged,
+        step,
+        was,
+      })
     else out.push({ key: `c-${step.commit}`, kind: 'main', step, was })
   }
   return out
@@ -108,7 +116,17 @@ function Chart(props: { progress: Progress.Progress }) {
       {shownGoal !== null && <line className="flow-goal" x1="0" x2={width} y1={y(shownGoal)} y2={y(shownGoal)} />}
       <path className="flow-area" d={`${path}V${height}H${x(0)}Z`} />
       <path className="flow-line" d={path} vectorEffect="non-scaling-stroke" />
-      {kept.map((step, index) => <circle className="flow-point" cx={x(index)} cy={y(step.value)} data-merged={step.merged} key={index} r={step.merged ? Limits.WebExplored.mergedRadius : Limits.WebExplored.radius} vectorEffect="non-scaling-stroke" />)}
+      {kept.map((step, index) => (
+        <circle
+          className="flow-point"
+          cx={x(index)}
+          cy={y(step.value)}
+          data-merged={step.merged}
+          key={index}
+          r={step.merged ? Limits.WebExplored.mergedRadius : Limits.WebExplored.radius}
+          vectorEffect="non-scaling-stroke"
+        />
+      ))}
     </svg>
   )
 }
@@ -121,7 +139,9 @@ function Node(props: { row: Row; progress: Progress.Progress }) {
     return (
       <li className="flow-row" data-kind="tweaks">
         <i aria-hidden="true" className="flow-dot" />
-        <p className="flow-quiet">{row.count} small tweak{row.count === 1 ? '' : 's'} on main, not kept</p>
+        <p className="flow-quiet">
+          {row.count} small tweak{row.count === 1 ? '' : 's'} on main, not kept
+        </p>
       </li>
     )
   const value = row.kind === 'merge' || row.kind === 'main' || row.kind === 'start' ? row.step.value : null
@@ -129,12 +149,27 @@ function Node(props: { row: Row; progress: Progress.Progress }) {
   const branch = row.kind === 'merge' || row.kind === 'tried' || row.kind === 'live' ? row.branch : undefined
   const name = row.kind === 'merge' ? row.name : branch?.name
   const said =
-    row.kind === 'merge' ? sentence(row.step.text.replace(/^merg(?:e|ed)\s+[\w.-]+\s*[:,-]?\s*/i, '')) || sentence(branch?.explores ?? '')
-    : row.kind === 'main' ? sentence(row.step.text)
-    : row.kind === 'start' ? sentence(row.step.text.replace(/^baseline\s*[:,-]?\s*/i, '')) || 'The baseline'
-    : row.kind === 'tried' ? sentence(branch?.found || branch?.explores || '')
-    : sentence(branch?.explores ?? '')
-  const title = row.kind === 'merge' ? 'Merged into main' : row.kind === 'main' ? 'On main' : row.kind === 'start' ? 'Started here' : row.kind === 'tried' ? (progress.source === 'git' ? 'Tried, not merged' : "Tried, didn't beat main") : 'Exploring now'
+    row.kind === 'merge'
+      ? sentence(row.step.text.replace(/^merg(?:e|ed)\s+[\w.-]+\s*[:,-]?\s*/i, '')) || sentence(branch?.explores ?? '')
+      : row.kind === 'main'
+        ? sentence(row.step.text)
+        : row.kind === 'start'
+          ? sentence(row.step.text.replace(/^baseline\s*[:,-]?\s*/i, '')) || 'The baseline'
+          : row.kind === 'tried'
+            ? sentence(branch?.found || branch?.explores || '')
+            : sentence(branch?.explores ?? '')
+  const title =
+    row.kind === 'merge'
+      ? 'Merged into main'
+      : row.kind === 'main'
+        ? 'On main'
+        : row.kind === 'start'
+          ? 'Started here'
+          : row.kind === 'tried'
+            ? progress.source === 'git'
+              ? 'Tried, not merged'
+              : "Tried, didn't beat main"
+            : 'Exploring now'
   const more = branch && (row.kind === 'merge' ? branch.found : row.kind === 'tried' ? branch.explores : '')
   return (
     <li className="flow-row" data-kind={row.kind}>
@@ -143,7 +178,12 @@ function Node(props: { row: Row; progress: Progress.Progress }) {
         <span className="flow-top">
           {name && <span className="flow-name">{name}</span>}
           <b>{title}</b>
-          {value !== null && <span className="flow-value">{amount(value, progress.metric)}{delta && <small>{delta}</small>}</span>}
+          {value !== null && (
+            <span className="flow-value">
+              {amount(value, progress.metric)}
+              {delta && <small>{delta}</small>}
+            </span>
+          )}
         </span>
         {said && <Inline className="flow-said" text={Prose.clip(said, open ? Limits.WebExplored.openChars : Limits.WebExplored.saidChars)} />}
         {open && more && <Inline className="flow-more" text={sentence(more)} />}
@@ -168,17 +208,39 @@ function Tree(props: { progress: Progress.Progress; running: boolean }) {
     <div className="flow">
       <div className="flow-head" data-live={props.running}>
         {now !== null ? (
-          <p className="flow-now"><b>{amount(now, progress.metric)}</b><span>{progress.title || progress.metric}</span></p>
+          <p className="flow-now">
+            <b>{amount(now, progress.metric)}</b>
+            <span>{progress.title || progress.metric}</span>
+          </p>
         ) : (
-          <p className="flow-now flow-now-plain"><span>main has {kept.length} change{kept.length === 1 ? '' : 's'}</span></p>
+          <p className="flow-now flow-now-plain">
+            <span>
+              main has {kept.length} change{kept.length === 1 ? '' : 's'}
+            </span>
+          </p>
         )}
         <p className="flow-stats">
-          {[`${merged} merged into main`, tried ? `${tried} tried and not merged` : '', live ? `${live} exploring now` : '', goal !== null ? `goal ${amount(goal, progress.metric)}` : ''].filter(Boolean).join(' · ')}
+          {[
+            `${merged} merged into main`,
+            tried ? `${tried} tried and not merged` : '',
+            live ? `${live} exploring now` : '',
+            goal !== null ? `goal ${amount(goal, progress.metric)}` : '',
+          ]
+            .filter(Boolean)
+            .join(' · ')}
         </p>
-        {reach !== null && <span aria-hidden="true" className="flow-reach"><i style={{ width: `${Math.round(reach * 1000) / Limits.Web.tenths}%` }} /></span>}
+        {reach !== null && (
+          <span aria-hidden="true" className="flow-reach">
+            <i style={{ width: `${Math.round(reach * 1000) / Limits.Web.tenths}%` }} />
+          </span>
+        )}
         <Chart progress={progress} />
       </div>
-      <ol className="flow-list">{listed.map((row) => <Node key={row.key} progress={progress} row={row} />)}</ol>
+      <ol className="flow-list">
+        {listed.map((row) => (
+          <Node key={row.key} progress={progress} row={row} />
+        ))}
+      </ol>
     </div>
   )
 }
@@ -202,19 +264,27 @@ function named(role: string) {
 function Flat(props: { branches: readonly Branch[]; running: boolean }) {
   const branches = [...props.branches].sort((a, b) => b.id - a.id)
   const live = branches.filter((branch) => look(branch) === 'exploring').length
-  if (!branches.length) return <p className="result-quiet">{props.running ? 'The AI is working on it directly. Directions it splits off show up here.' : 'No directions tried yet.'}</p>
+  if (!branches.length)
+    return (
+      <p className="result-quiet">{props.running ? 'The AI is working on it directly. Directions it splits off show up here.' : 'No directions tried yet.'}</p>
+    )
   return (
     <div className="flow">
-      <p className="flow-stats">{branches.length} direction{branches.length === 1 ? '' : 's'} tried{live ? `, ${live} still going` : ''}</p>
+      <p className="flow-stats">
+        {branches.length} direction{branches.length === 1 ? '' : 's'} tried{live ? `, ${live} still going` : ''}
+      </p>
       <ol className="flow-list">
         {branches.map((branch) => {
           const state = look(branch)
-          const said = state === 'done' ? Crew.member(branch).told ?? '' : state === 'exploring' ? branch.task.replace(/^\s*CONTEXT\.[\s\S]*?\n\n/, '') : ''
+          const said = state === 'done' ? (Crew.member(branch).told ?? '') : state === 'exploring' ? branch.task.replace(/^\s*CONTEXT\.[\s\S]*?\n\n/, '') : ''
           return (
             <li className="flow-row" data-kind={state === 'exploring' ? 'live' : state === 'done' ? 'branch' : 'tried'} key={branch.id}>
               <i aria-hidden="true" className="flow-dot" />
               <div className="flow-card">
-                <span className="flow-top"><b>{named(branch.role)}</b><span className="flow-state">{looks[state]}</span></span>
+                <span className="flow-top">
+                  <b>{named(branch.role)}</b>
+                  <span className="flow-state">{looks[state]}</span>
+                </span>
                 {said && <Inline className="flow-said" text={Prose.clip(sentence(said), Limits.WebExplored.saidChars)} />}
               </div>
             </li>

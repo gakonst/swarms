@@ -26,8 +26,15 @@ const reaches = { check: 'checking', quiet: 'quieted', split: 'splitting', tell:
 export function readFold(raw: unknown): Fold | undefined {
   if (!raw || typeof raw !== 'object') return undefined
   const kept = raw as Partial<Fold>
-  const state: FoldState = kept.state && kept.state in rank ? kept.state : kept.quieted ? 'quieted' : kept.fresh ? 'splitting' : kept.checking ? 'checking' : 'told'
-  return { ...(kept.checking ? { checking: true } : {}), ...(kept.fresh ? { fresh: kept.fresh } : {}), ...(kept.quieted ? { quieted: true } : {}), state, v: version }
+  const state: FoldState =
+    kept.state && kept.state in rank ? kept.state : kept.quieted ? 'quieted' : kept.fresh ? 'splitting' : kept.checking ? 'checking' : 'told'
+  return {
+    ...(kept.checking ? { checking: true } : {}),
+    ...(kept.fresh ? { fresh: kept.fresh } : {}),
+    ...(kept.quieted ? { quieted: true } : {}),
+    state,
+    v: version,
+  }
 }
 
 export function fold(at: Fold | undefined, event: FoldEvent): Stepped<Fold> {
@@ -154,7 +161,10 @@ export function node(at: NodeState, event: NodeEvent): Stepped<NodeState> {
   if (event.kind === 'post') return at.kind === 'proposed' ? { ok: true, state: { kind: 'open' } } : { ok: false, why: 'replayed' }
   if (at.kind === 'proposed') return { ok: false, why: 'illegal' }
   if (terminalNode(at)) return { ok: false, why: event.kind === 'prove' || event.kind === 'end' ? 'replayed' : 'stale' }
-  if (event.kind === 'start') return at.kind === 'open' ? { ok: true, state: { kind: 'running', run: event.run } } : { ok: false, why: at.kind === 'running' && at.run === event.run ? 'replayed' : 'illegal' }
+  if (event.kind === 'start')
+    return at.kind === 'open'
+      ? { ok: true, state: { kind: 'running', run: event.run } }
+      : { ok: false, why: at.kind === 'running' && at.run === event.run ? 'replayed' : 'illegal' }
   if (event.kind === 'settle') {
     if (at.kind !== 'running' || at.run !== event.run) return { ok: false, why: 'stale' }
     return { ok: true, state: at.check === undefined ? { kind: 'open' } : { check: at.check, kind: 'checking' } }
@@ -175,7 +185,11 @@ export type CheckState = 'expired' | 'failed' | 'passed' | 'requested' | 'waitin
 
 export type Check = { at: number; deadline?: number; sha: string; state: CheckState; v: typeof version }
 
-export type CheckEvent = { at: number; kind: 'ask'; sha: string } | { at: number; deadline: number; kind: 'asked' } | { at: number; kind: 'came'; passed: boolean } | { at: number; kind: 'expire' }
+export type CheckEvent =
+  | { at: number; kind: 'ask'; sha: string }
+  | { at: number; deadline: number; kind: 'asked' }
+  | { at: number; kind: 'came'; passed: boolean }
+  | { at: number; kind: 'expire' }
 
 export function terminalCheck(state: CheckState) {
   return state === 'passed' || state === 'failed' || state === 'expired'
@@ -183,9 +197,13 @@ export function terminalCheck(state: CheckState) {
 
 export function check(at: Check | undefined, event: CheckEvent): Stepped<Check> {
   if (event.kind === 'ask') return at ? { ok: false, why: 'replayed' } : { ok: true, state: { at: event.at, sha: event.sha, state: 'requested', v: version } }
-  if (!at) return event.kind === 'came' ? { ok: true, state: { at: event.at, sha: '', state: event.passed ? 'passed' : 'failed', v: version } } : { ok: false, why: 'illegal' }
+  if (!at)
+    return event.kind === 'came'
+      ? { ok: true, state: { at: event.at, sha: '', state: event.passed ? 'passed' : 'failed', v: version } }
+      : { ok: false, why: 'illegal' }
   if (terminalCheck(at.state)) return { ok: false, why: event.kind === 'came' ? 'stale' : 'replayed' }
-  if (event.kind === 'asked') return at.state === 'requested' ? { ok: true, state: { ...at, at: event.at, deadline: event.deadline, state: 'waiting' } } : { ok: false, why: 'replayed' }
+  if (event.kind === 'asked')
+    return at.state === 'requested' ? { ok: true, state: { ...at, at: event.at, deadline: event.deadline, state: 'waiting' } } : { ok: false, why: 'replayed' }
   if (event.kind === 'came') return { ok: true, state: { ...at, at: event.at, state: event.passed ? 'passed' : 'failed' } }
   if (at.state !== 'waiting' || (at.deadline ?? Infinity) > event.at) return { ok: false, why: 'illegal' }
   return { ok: true, state: { ...at, at: event.at, state: 'expired' } }
@@ -212,7 +230,13 @@ export type CheckIo<R> = {
 
 export type Waited<R> = { kind: 'came'; outcome: R } | { detail: string; kind: 'refused' } | { kind: 'expired' }
 
-export async function waitCheck<R>(io: CheckIo<R>, key: string, sha: string, limits: { pollMs: number; waitMs: number }, machine: CheckMachine = checkMachine): Promise<Waited<R>> {
+export async function waitCheck<R>(
+  io: CheckIo<R>,
+  key: string,
+  sha: string,
+  limits: { pollMs: number; waitMs: number },
+  machine: CheckMachine = checkMachine,
+): Promise<Waited<R>> {
   const step = (event: CheckEvent) => {
     const stepped = machine.step(machine.read(io.kv.get(key)), event)
     if (stepped.ok) io.kv.put(key, stepped.state)
@@ -231,14 +255,15 @@ export async function waitCheck<R>(io: CheckIo<R>, key: string, sha: string, lim
     }
     step({ at: io.now(), deadline: io.now() + limits.waitMs, kind: 'asked' })
   }
-  for (;;) {
+  for (let _poll = 0; _poll < Limits.Loop.pagesMost; _poll++) {
     const outcome = io.outcome()
     if (outcome !== undefined) return { kind: 'came', outcome }
     at = machine.read(io.kv.get(key))
     if (at?.state === 'expired' || step({ at: io.now(), kind: 'expire' }).ok) return { kind: 'expired' }
     const deadline = at?.deadline ?? io.now()
-    await io.wait(Math.max(1, Math.min(limits.pollMs, deadline - io.now())))
+    await io.wait(Math.min(Math.max(1, Math.min(limits.pollMs, deadline - io.now())), Limits.Timer.ceilMs))
   }
+  return { kind: 'expired' }
 }
 
 export function came(kv: Kv, key: string, sha: string, passed: boolean, at: number, machine: CheckMachine = checkMachine) {

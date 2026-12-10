@@ -1,4 +1,43 @@
-import type { Account, Artifact, Branch, Branches, Chatter, Config, Contributed, Detail, Entry, Hall, Heard, Issued, Lent, Listing, Live, Lobby, Named, NodeUpdates, NodeView, OwnAi, Plan, Posted, Problem, Profile, ProgressView, ProofsView, Proposed, Reacted, Replied, Room, Shouted, SignIn, Snapshot, Suggested, Summary, Thought, TreeView, Update } from '../shared/Api.ts'
+import type {
+  Account,
+  Artifact,
+  Branch,
+  Branches,
+  Chatter,
+  Config,
+  Contributed,
+  Detail,
+  Entry,
+  Hall,
+  Heard,
+  Issued,
+  Lent,
+  Listing,
+  Live,
+  Lobby,
+  Named,
+  NodeUpdates,
+  NodeView,
+  OwnAi,
+  Plan,
+  Posted,
+  Problem,
+  Profile,
+  ProgressView,
+  ProofsView,
+  Proposed,
+  Reacted,
+  Replied,
+  Room,
+  Shouted,
+  SignIn,
+  Snapshot,
+  Suggested,
+  Summary,
+  Thought,
+  TreeView,
+  Update,
+} from '../shared/Api.ts'
 import type * as Tree from '../shared/Tree.ts'
 import type { Chosen } from '../shared/Setup.ts'
 import type { Crew } from '../shared/Drive.ts'
@@ -76,7 +115,14 @@ function request<T>(path: string, body?: unknown, method?: 'DELETE' | 'PATCH'): 
 
 async function send<T>(path: string, body?: unknown, method?: 'DELETE' | 'PATCH'): Promise<T> {
   const headers: Record<string, string> = bearer ? { authorization: `Bearer ${bearer}` } : {}
-  const response = await fetch(Site.at(path), method === 'DELETE' ? { headers, method } : body === undefined ? { headers } : { body: JSON.stringify(body), headers: { ...headers, 'content-type': 'application/json' }, method: method ?? 'POST' })
+  const response = await fetch(
+    Site.at(path),
+    method === 'DELETE'
+      ? { headers, method }
+      : body === undefined
+        ? { headers }
+        : { body: JSON.stringify(body), headers: { ...headers, 'content-type': 'application/json' }, method: method ?? 'POST' },
+  )
   const data: unknown = await response.json().catch(() => undefined)
   if (response.ok) return data as T
   throw new Failure((data ?? {}) as Partial<Problem>, response.status)
@@ -173,10 +219,12 @@ export function live(id: string, after: () => number, listener: (event: Live | {
 }
 
 export function named(name: string) {
-  return fixture ? Promise.resolve(null) : request<Named>(`/api/names/${encodeURIComponent(name)}`).catch((error: unknown) => {
-    if (error instanceof Failure && error.status === Limits.Http.missing) return null
-    throw error
-  })
+  return fixture
+    ? Promise.resolve(null)
+    : request<Named>(`/api/names/${encodeURIComponent(name)}`).catch((error: unknown) => {
+        if (error instanceof Failure && error.status === Limits.Http.missing) return null
+        throw error
+      })
 }
 
 export function nickname(id: string, nickname: string | null) {
@@ -245,13 +293,28 @@ export function exported(id: string, machine?: string) {
 export function hand(id: string, label: string) {
   return signed(() =>
     fixture
-      ? Promise.resolve({ cli: "nc hand 'https://gateway.tempo.xyz/v1/hands/attach' --token hand_demo_4f2a", command: 'curl -fsSL https://nanocode.xyz/install | sh && nc hand ...', label: label ?? '', library: Connect.library({ name: (label || 'my-machine') + '-3c1f', token: 'hand_demo_4f2a', url: 'https://gateway.tempo.xyz/v1/hands/attach' }), name: (label || 'my-machine') + '-3c1f', npm: Connect.install, swarm: id, tab: null, token: 'hand_demo_4f2a', url: 'https://gateway.tempo.xyz/v1/hands/attach' } as Issued)
+      ? Promise.resolve({
+          cli: "nc hand 'https://gateway.tempo.xyz/v1/hands/attach' --token hand_demo_4f2a",
+          command: 'curl -fsSL https://nanocode.xyz/install | sh && nc hand ...',
+          label: label ?? '',
+          library: Connect.library({ name: (label || 'my-machine') + '-3c1f', token: 'hand_demo_4f2a', url: 'https://gateway.tempo.xyz/v1/hands/attach' }),
+          name: (label || 'my-machine') + '-3c1f',
+          npm: Connect.install,
+          swarm: id,
+          tab: null,
+          token: 'hand_demo_4f2a',
+          url: 'https://gateway.tempo.xyz/v1/hands/attach',
+        } as Issued)
       : request<Issued>(`${path(id)}/hands`, label ? { label } : {}),
   )
 }
 
 export function unhand(id: string, hand: string) {
-  return signed(() => (fixture ? Promise.resolve({ hand, removed: true as const, swarm: id }) : request<{ hand: string; removed: true; swarm: string }>(`${path(id)}/hands/${encodeURIComponent(hand)}`, undefined, 'DELETE')))
+  return signed(() =>
+    fixture
+      ? Promise.resolve({ hand, removed: true as const, swarm: id })
+      : request<{ hand: string; removed: true; swarm: string }>(`${path(id)}/hands/${encodeURIComponent(hand)}`, undefined, 'DELETE'),
+  )
 }
 
 export function progress(id: string) {
@@ -310,7 +373,7 @@ export function hostAi(swarm: string, on: boolean) {
 }
 
 export function rename(name: string | null) {
-  return signed(() => fixture ? staged((fixtures) => fixtures.rename(who(), name)) : request<Account>('/api/me', { name }))
+  return signed(() => (fixture ? staged((fixtures) => fixtures.rename(who(), name)) : request<Account>('/api/me', { name })))
 }
 
 export function room(id: string, query: { after?: number; before?: number; items?: number } = {}) {
@@ -322,7 +385,7 @@ export function room(id: string, query: { after?: number; before?: number; items
 }
 
 export function say(id: string, input: { artifact?: boolean; btw?: readonly Btw.Exchange[]; parent?: number; steer?: string; text: string; topic?: string }) {
-  return signed(() => fixture ? staged((fixtures) => fixtures.say(id, input, who())) : request<Posted>(`${path(id)}/chat`, input))
+  return signed(() => (fixture ? staged((fixtures) => fixtures.say(id, input, who())) : request<Posted>(`${path(id)}/chat`, input)))
 }
 
 export function replies(id: string, message: number, after = 0, topic?: string) {
@@ -330,11 +393,15 @@ export function replies(id: string, message: number, after = 0, topic?: string) 
   if (after) search.set('after', String(after))
   if (topic) search.set('topic', topic)
   const query = search.size ? `?${search}` : ''
-  return fixture ? staged((fixtures) => fixtures.replies(id, message, after, bearer ? visitor : undefined, topic)) : request<Replied>(`${path(id)}/chat/${message}${query}`)
+  return fixture
+    ? staged((fixtures) => fixtures.replies(id, message, after, bearer ? visitor : undefined, topic))
+    : request<Replied>(`${path(id)}/chat/${message}${query}`)
 }
 
 export function react(id: string, message: number, input: { emoji: string; on: boolean }) {
-  return signed(() => (fixture ? staged((fixtures) => fixtures.react(id, message, input, who())) : request<Reacted>(`${path(id)}/chat/${message}/reactions`, input)))
+  return signed(() =>
+    fixture ? staged((fixtures) => fixtures.react(id, message, input, who())) : request<Reacted>(`${path(id)}/chat/${message}/reactions`, input),
+  )
 }
 
 export function general(query: { after?: number; before?: number } = {}) {
@@ -349,7 +416,7 @@ export function ideas(text: string) {
 }
 
 export function shout(text: string) {
-  return signed(() => fixture ? staged((fixtures) => fixtures.shout(text, who())) : request<Shouted>('/api/general/chat', { text }))
+  return signed(() => (fixture ? staged((fixtures) => fixtures.shout(text, who())) : request<Shouted>('/api/general/chat', { text })))
 }
 
 export function branches(id: string) {
@@ -357,19 +424,21 @@ export function branches(id: string) {
 }
 
 export function fund(id: string, branch: number, input: { amount: string; artifact?: boolean; message?: string }) {
-  return signed(() => fixture ? staged((fixtures) => fixtures.fund(id, branch, input, who())) : request<Branch>(`${path(id)}/branches/${branch}/fund`, input))
+  return signed(() => (fixture ? staged((fixtures) => fixtures.fund(id, branch, input, who())) : request<Branch>(`${path(id)}/branches/${branch}/fund`, input)))
 }
 
 export function stop(id: string, branch: number) {
-  return signed(() => fixture ? staged((fixtures) => fixtures.stop(id, branch, who())) : request<Branch>(`${path(id)}/branches/${branch}/stop`, {}))
+  return signed(() => (fixture ? staged((fixtures) => fixtures.stop(id, branch, who())) : request<Branch>(`${path(id)}/branches/${branch}/stop`, {})))
 }
 
 export function move(id: string, branch: number, input: { amount: string; to: number }) {
-  return signed(() => fixture ? staged((fixtures) => fixtures.move(id, branch, input, who())) : request<Branch[]>(`${path(id)}/branches/${branch}/move`, input))
+  return signed(() =>
+    fixture ? staged((fixtures) => fixtures.move(id, branch, input, who())) : request<Branch[]>(`${path(id)}/branches/${branch}/move`, input),
+  )
 }
 
 export function btw(id: string, input: { branch?: number; question: string; thread: readonly Btw.Exchange[] }) {
-  return signed(() => fixture ? staged((fixtures) => fixtures.btw(id, input, who())) : request<Btw.Exchange>(`${path(id)}/btw`, input))
+  return signed(() => (fixture ? staged((fixtures) => fixtures.btw(id, input, who())) : request<Btw.Exchange>(`${path(id)}/btw`, input)))
 }
 
 function v1(id: string) {
@@ -428,8 +497,6 @@ export function moveNode(id: string, node: string, input: { amount: string; to: 
 }
 
 export type Line = { close: () => void; hello: () => void; typing: () => void }
-
-
 
 function socket(url: string, listener: (event: { data: string } | { type: 'open' | 'closed' }) => void, opened?: (send: (data: string) => void) => void) {
   let alive = true
@@ -511,9 +578,13 @@ export function chatter(id: string, listen: boolean, listener: (event: Chatter |
     }
   }
   const hello = (send: (data: string) => void) => send(JSON.stringify({ token: bearer ?? '', type: 'hello' }))
-  const line = socket(`${path(id)}/chat/live${listen ? '?listen=1' : ''}`, (event) => listener('data' in event ? (JSON.parse(event.data) as Chatter) : event), (send) => {
-    if (bearer && !listen) hello(send)
-  })
+  const line = socket(
+    `${path(id)}/chat/live${listen ? '?listen=1' : ''}`,
+    (event) => listener('data' in event ? (JSON.parse(event.data) as Chatter) : event),
+    (send) => {
+      if (bearer && !listen) hello(send)
+    },
+  )
   return {
     close: line.close,
     hello: () => {

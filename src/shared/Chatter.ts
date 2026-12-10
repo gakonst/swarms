@@ -11,11 +11,21 @@ const idlers = [
 ]
 
 export function opening(text: string) {
-  return text.replace(/^update:\s*/i, '').trim().split(/(?<=[.!?:])\s|\n/)[0]?.trim() ?? ''
+  return (
+    text
+      .replace(/^update:\s*/i, '')
+      .trim()
+      .split(/(?<=[.!?:])\s|\n/)[0]
+      ?.trim() ?? ''
+  )
 }
 
 export function clause(text: string) {
-  return opening(text).split(/[,:;.](?:\s|$)| and /)[0]?.trim() ?? ''
+  return (
+    opening(text)
+      .split(/[,:;.](?:\s|$)| and /)[0]
+      ?.trim() ?? ''
+  )
 }
 
 export function idle(text: string) {
@@ -25,5 +35,9 @@ export function idle(text: string) {
 
 export function gist(text: string) {
   if (idle(text)) return 'idle'
-  return text.toLowerCase().replace(/\$?\d[\d,.]*/g, '#').replace(/[^a-z#]+/g, ' ').trim()
+  return text
+    .toLowerCase()
+    .replace(/\$?\d[\d,.]*/g, '#')
+    .replace(/[^a-z#]+/g, ' ')
+    .trim()
 }

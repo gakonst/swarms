@@ -9,7 +9,7 @@ export type Lookup = { at: 'loading' } | { at: 'found'; named: Named } | { at: '
 
 const names = new Capped<string, Lookup>(Limits.WebCache.namesMost)
 
-const listeners = new Set<() => void>()
+const listeners = new Set<() => void>([])
 
 function watch(listener: () => void) {
   listeners.add(listener)

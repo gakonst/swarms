@@ -15,7 +15,12 @@ before(async () => {
   dev = await Dev.start()
   ana = await rider(dev, 'ana')
   await ana.call('POST', '/v1/me', { name: 'ana' })
-  const made = await ana.call<{ id: string }>('POST', '/v1/swarms', { form: 'tree', goal: 'Does every read stream? An end-to-end run on mocks.', template: 'cheap', title: 'Streams (e2e)' })
+  const made = await ana.call<{ id: string }>('POST', '/v1/swarms', {
+    form: 'tree',
+    goal: 'Does every read stream? An end-to-end run on mocks.',
+    template: 'cheap',
+    title: 'Streams (e2e)',
+  })
   assert.ok(made.status === 201 || made.status === 200, JSON.stringify(made.body))
   id = made.body.id
 })
@@ -98,12 +103,18 @@ test('the list, the tree, the books, the riders and the room stream a snapshot a
   const resumed = await follow('/v1/swarms/' + id + '/tree', first?.id)
   const missed = await resumed.until('the missed funded delta', (frame) => frame.event === 'delta' && frame.data['event'] === 'funded')
   assert.equal(missed.id, funded.id)
-  assert.equal(resumed.frames.some((frame) => frame.event === 'snapshot'), false)
+  assert.equal(
+    resumed.frames.some((frame) => frame.event === 'snapshot'),
+    false,
+  )
 
   const books = ledger.frames.at(-1)
   const fresh = await follow('/v1/swarms/' + id + '/ledger', books?.id)
   await new Promise((resolve) => setTimeout(resolve, 1500))
-  assert.ok(fresh.frames.every((frame) => frame.id !== books?.id), JSON.stringify(fresh.frames.map((frame) => frame.id)))
+  assert.ok(
+    fresh.frames.every((frame) => frame.id !== books?.id),
+    JSON.stringify(fresh.frames.map((frame) => frame.id)),
+  )
 
   const json = await fetch(dev.url + '/v1/swarms/' + id + '/tree')
   assert.equal(json.headers.get('content-type'), 'application/json')

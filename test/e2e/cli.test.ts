@@ -22,7 +22,16 @@ type Ran = { code: number; json: <T = Record<string, unknown>>() => T; stderr: s
 
 function spawn(args: string[], env: Record<string, string> = {}) {
   const started = child.spawn(process.execPath, ['--experimental-strip-types', '--no-warnings', main, ...args], {
-    env: { ...process.env, SWARMS_BROWSER: 'none', SWARMS_CONFIG_DIR: config, SWARMS_HOST: dev.url, SWARMS_KEYCHAIN: '0', SWARMS_POLL_MS: '300', SWARMS_TOKEN: '', ...env },
+    env: {
+      ...process.env,
+      SWARMS_BROWSER: 'none',
+      SWARMS_CONFIG_DIR: config,
+      SWARMS_HOST: dev.url,
+      SWARMS_KEYCHAIN: '0',
+      SWARMS_POLL_MS: '300',
+      SWARMS_TOKEN: '',
+      ...env,
+    },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   let stdout = ''
@@ -84,7 +93,30 @@ test('version, help and errors need no account', async () => {
   const version = await cli('--version')
   assert.match(version.stdout, /^\d+\.\d+\.\d+\n$/)
   const help = ok<{ commands: { command: string }[] }>(await cli('help', '--json'))
-  for (const command of ['login', 'logout', 'whoami', 'ls', 'new', 'open', 'status', 'watch', 'logs', 'ideas', 'tree', 'fund', 'hands', 'machines', 'edit', 'archive', 'byok', 'completion']) assert.ok(help.commands.some((each) => each.command === command), command)
+  for (const command of [
+    'login',
+    'logout',
+    'whoami',
+    'ls',
+    'new',
+    'open',
+    'status',
+    'watch',
+    'logs',
+    'ideas',
+    'tree',
+    'fund',
+    'hands',
+    'machines',
+    'edit',
+    'archive',
+    'byok',
+    'completion',
+  ])
+    assert.ok(
+      help.commands.some((each) => each.command === command),
+      command,
+    )
   assert.equal(ok<{ usage: string }>(await cli('fund', '--help', '--json')).usage.startsWith('swarms fund'), true)
   failed(await cli('lss', '--json'), 'usage', 2)
   failed(await cli('ls', '--json', '--host', 'http://127.0.0.1:9'), 'unreachable')
@@ -119,10 +151,14 @@ test('login signs in through the browser page with a device code, kept in a priv
 
 test('new, ls, status, open, logs, tree and watch read and make swarms', async () => {
   failed(await spawn(['new', name, '--json']).done, 'usage', 2)
-  const made = ok<{ swarm: { id: string; nickname: string; title: string }; url: string; funded: null }>(await cli('new', name, '--goal', 'Settle a small lemma end to end on mocks.', '--form', 'tree', '--template', 'cheap', '--json'))
+  const made = ok<{ swarm: { id: string; nickname: string; title: string }; url: string; funded: null }>(
+    await cli('new', name, '--goal', 'Settle a small lemma end to end on mocks.', '--form', 'tree', '--template', 'cheap', '--json'),
+  )
   tree = made.swarm.id
   assert.deepEqual([made.swarm.nickname, made.url, made.funded], [name, `${dev.url}/${name}`, null])
-  const second = ok<{ swarm: { id: string } }>(await cli('new', branch, '--goal', 'A second swarm for edits and hands.', '--title', 'Second', '--template', 'cheap', '--json'))
+  const second = ok<{ swarm: { id: string } }>(
+    await cli('new', branch, '--goal', 'A second swarm for edits and hands.', '--title', 'Second', '--template', 'cheap', '--json'),
+  )
   agent = second.swarm.id
   failed(await cli('new', name, '--goal', 'Taken names are refused, said plainly.', '--json'), 'conflict')
 

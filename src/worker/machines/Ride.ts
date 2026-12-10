@@ -10,7 +10,15 @@ export type Fault = { detail: string; status: (typeof Limits.Http)['invalid' | '
 
 export type Task = 'open' | 'closed' | 'missing'
 
-export type Proposal = { by: string; form: Tree.Form; parent: string; said?: { mentions: Address[]; text: string } | null; statement: string | null; title: string; words: string }
+export type Proposal = {
+  by: string
+  form: Tree.Form
+  parent: string
+  said?: { mentions: Address[]; text: string } | null
+  statement: string | null
+  title: string
+  words: string
+}
 
 export type Reviewed = { at: number; by: string; v: number }
 
@@ -38,7 +46,10 @@ const record = z.object({
   by: z.string(),
   form: z.enum(forms),
   parent: z.string(),
-  said: z.object({ mentions: z.array(address), text: z.string() }).nullable().optional(),
+  said: z
+    .object({ mentions: z.array(address), text: z.string() })
+    .nullable()
+    .optional(),
   statement: z.string().nullable(),
   title: z.string(),
   v: z.number().int().optional(),
@@ -114,7 +125,8 @@ export function movable(from: Spot, to: Spot): Fault | null {
         continue
       case 'node':
         if (spot.task === 'missing' || spot.triage) return { detail: 'No node has this id.', status: Limits.Http.missing }
-        if (to.at === 'node' && spot.nid === to.nid && spot.task === 'closed') return { detail: 'Money moves only onto an open node.', status: Limits.Http.conflict }
+        if (to.at === 'node' && spot.nid === to.nid && spot.task === 'closed')
+          return { detail: 'Money moves only onto an open node.', status: Limits.Http.conflict }
         continue
       default:
         return never(spot, 'money spot')
@@ -127,6 +139,7 @@ export function movable(from: Spot, to: Spot): Fault | null {
 export function endable(input: { admin: boolean; fixed: boolean; mine: bigint; task: Task; total: bigint }): Fault | null {
   if (input.task === 'missing' || input.fixed) return { detail: 'No node you can end has this id.', status: Limits.Http.missing }
   if (input.task === 'closed') return { detail: 'This node has ended already.', status: Limits.Http.conflict }
-  if (!input.admin && (input.total === 0n || input.mine * 2n <= input.total)) return { detail: 'Only whoever holds more than half of what is behind a node, or an admin, can end it.', status: Limits.Http.forbidden }
+  if (!input.admin && (input.total === 0n || input.mine * 2n <= input.total))
+    return { detail: 'Only whoever holds more than half of what is behind a node, or an admin, can end it.', status: Limits.Http.forbidden }
   return null
 }

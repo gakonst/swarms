@@ -12,16 +12,15 @@ type Table = (typeof tables)[number]
 
 const keep = Limits.WebLocal.keep
 
-
 const refetched = new Set<Tree.Delta['event']>(['proven', 'ended', 'started', 'progress', 'checking', 'funded', 'moved', 'steered'])
 
-const rows = new Map<string, Row>()
-const cold = new Set<string>()
-const listeners = new Map<string, Set<() => void>>()
-const flights = new Map<string, Promise<unknown>>()
-const versions = new Map<string, string>()
-const cursors = new Map<string, number>()
-const linked = new Set<string>()
+const rows = new Map<string, Row>([])
+const cold = new Set<string>([])
+const listeners = new Map<string, Set<() => void>>([])
+const flights = new Map<string, Promise<unknown>>([])
+const versions = new Map<string, string>([])
+const cursors = new Map<string, number>([])
+const linked = new Set<string>([])
 const dirty = { meta: new Set<string>(), rows: new Set<string>() }
 let timer: ReturnType<typeof setTimeout> | undefined
 let database: Promise<IDBDatabase | undefined> | undefined
@@ -259,8 +258,13 @@ function threads(swarm: string) {
 }
 
 export function said(swarm: string, message: Message) {
-  if (message.parent === undefined) return patch<{ messages: readonly Message[] }>(`room:${swarm}`, (room) => ({ ...room, messages: placed(room.messages, message) }))
-  patch<Thread>(`replies:${swarm}:${message.parent}`, (thread) => ({ ...thread, next: Math.max(thread.next, message.id), replies: placed(thread.replies, message) }))
+  if (message.parent === undefined)
+    return patch<{ messages: readonly Message[] }>(`room:${swarm}`, (room) => ({ ...room, messages: placed(room.messages, message) }))
+  patch<Thread>(`replies:${swarm}:${message.parent}`, (thread) => ({
+    ...thread,
+    next: Math.max(thread.next, message.id),
+    replies: placed(thread.replies, message),
+  }))
 }
 
 function edited<T extends Message>(list: readonly T[], id: number, update: (message: T) => T) {
@@ -289,7 +293,10 @@ export function delta(swarm: string, event: Tree.Delta) {
     dirty.meta.add(swarm)
     soon()
   }
-  patch<{ deltas: Tree.Delta[]; next: number }>(`updates:${swarm}:${event.node.id}`, (current) => ({ deltas: [event, ...current.deltas.filter((each) => each.seq !== event.seq)], next: Math.max(current.next, event.seq) }))
+  patch<{ deltas: Tree.Delta[]; next: number }>(`updates:${swarm}:${event.node.id}`, (current) => ({
+    deltas: [event, ...current.deltas.filter((each) => each.seq !== event.seq)],
+    next: Math.max(current.next, event.seq),
+  }))
   if (refetched.has(event.event)) stale(node)
   for (const key of [`tree:${swarm}`, `burn:${swarm}`, `proofs:${swarm}`, swarm]) if (!watched(key)) chill(key)
   if (event.node.parent) chill(`node:${swarm}:${event.node.parent}`)
@@ -372,7 +379,9 @@ async function hydrate() {
   for (const [at, name] of tables.entries()) {
     const store = transaction.objectStore(name)
     const [keys, values] = read[at]!
-    const found = keys.flatMap((key, index) => (typeof key === 'string' ? [[key, values[index] as { at: number; settled: boolean; value: unknown; version: string | undefined }] as const] : []))
+    const found = keys.flatMap((key, index) =>
+      typeof key === 'string' ? [[key, values[index] as { at: number; settled: boolean; value: unknown; version: string | undefined }] as const] : [],
+    )
     found.sort((a, b) => b[1].at - a[1].at)
     for (const [key] of found.slice(keep)) store.delete(key)
     for (const [key, held] of found.slice(0, keep)) {

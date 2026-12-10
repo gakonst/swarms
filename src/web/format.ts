@@ -80,7 +80,12 @@ export function day(at: number, now: number) {
   const key = (time: number) => new Date(time).toLocaleDateString('en-CA', { timeZone: zone() })
   if (key(at) === key(now)) return 'Today'
   if (key(at) === key(now - Limits.Clock.dayMs)) return 'Yesterday'
-  return new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: zone(), ...(new Date(at).getFullYear() === new Date(now).getFullYear() ? {} : { year: 'numeric' }) })
+  return new Date(at).toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    timeZone: zone(),
+    ...(new Date(at).getFullYear() === new Date(now).getFullYear() ? {} : { year: 'numeric' }),
+  })
 }
 
 function zone() {

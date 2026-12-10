@@ -24,7 +24,14 @@ export function face(data: ArrayBuffer, family: string): Face {
   const total = view.getUint16(table('maxp') + sfnt.glyphCountAt)
   const advances = new Uint16Array(total)
   for (let index = 0; index < total; index++) advances[index] = view.getUint16(hmtx + Math.min(index, metrics - 1) * sfnt.metricSize)
-  return { advances, ascent: view.getInt16(hhea + sfnt.ascentAt), descent: -view.getInt16(hhea + sfnt.descentAt), family, glyphs: cmap(view, table('cmap')), units: view.getUint16(head + sfnt.unitsAt) }
+  return {
+    advances,
+    ascent: view.getInt16(hhea + sfnt.ascentAt),
+    descent: -view.getInt16(hhea + sfnt.descentAt),
+    family,
+    glyphs: cmap(view, table('cmap')),
+    units: view.getUint16(head + sfnt.unitsAt),
+  }
 }
 
 function cmap(view: DataView, at: number) {
@@ -65,7 +72,11 @@ function cmap(view: DataView, at: number) {
 }
 
 export function clean(face: Face, text: string) {
-  return [...text.normalize('NFC').replace(/\s+/g, ' ')].filter((char) => char === ' ' || face.glyphs.has(char.codePointAt(0) ?? 0)).join('').replace(/\s+/g, ' ').trim()
+  return [...text.normalize('NFC').replace(/\s+/g, ' ')]
+    .filter((char) => char === ' ' || face.glyphs.has(char.codePointAt(0) ?? 0))
+    .join('')
+    .replace(/\s+/g, ' ')
+    .trim()
 }
 
 export function width(face: Face, text: string, size: number, spacing = 0) {

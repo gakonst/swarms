@@ -39,19 +39,30 @@ function run(command: string, args: string[], input?: string) {
 }
 
 function read(kind: 'macos' | 'linux', host: string) {
-  const value = kind === 'macos' ? run('/usr/bin/security', ['find-generic-password', '-s', service, '-a', host, '-w']) : run('secret-tool', ['lookup', 'service', service, 'host', host])
+  const value =
+    kind === 'macos'
+      ? run('/usr/bin/security', ['find-generic-password', '-s', service, '-a', host, '-w'])
+      : run('secret-tool', ['lookup', 'service', service, 'host', host])
   const token = value?.trim()
   return token && plain.test(token) ? token : undefined
 }
 
 function write(kind: 'macos' | 'linux', host: string, token: string) {
   if (!plain.test(token) || /["\s]/.test(host)) return false
-  if (kind === 'macos') return run('/usr/bin/security', ['-i'], `add-generic-password -U -s ${service} -a "${host}" -l "Swarms CLI" -w "${token}"\n`) !== undefined && read(kind, host) === token
+  if (kind === 'macos')
+    return (
+      run('/usr/bin/security', ['-i'], `add-generic-password -U -s ${service} -a "${host}" -l "Swarms CLI" -w "${token}"\n`) !== undefined &&
+      read(kind, host) === token
+    )
   return run('secret-tool', ['store', '--label', `Swarms CLI (${host})`, 'service', service, 'host', host], token) !== undefined && read(kind, host) === token
 }
 
 function forget(kind: 'macos' | 'linux', host: string) {
-  return (kind === 'macos' ? run('/usr/bin/security', ['delete-generic-password', '-s', service, '-a', host]) : run('secret-tool', ['clear', 'service', service, 'host', host])) !== undefined
+  return (
+    (kind === 'macos'
+      ? run('/usr/bin/security', ['delete-generic-password', '-s', service, '-a', host])
+      : run('secret-tool', ['clear', 'service', service, 'host', host])) !== undefined
+  )
 }
 
 function filed(): Filed {

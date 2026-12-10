@@ -17,7 +17,16 @@ function doingOf(node: Tree.Node) {
 
 function thread(node: Tree.Node): Thread {
   const said = doingOf(node)
-  return { at: said?.at ?? node.updatedAt, checking: !!node.run?.checking, doing: said?.text ?? null, id: node.id, live: busy(node), money: node.money.subtree.pledged, status: node.status, title: node.title }
+  return {
+    at: said?.at ?? node.updatedAt,
+    checking: !!node.run?.checking,
+    doing: said?.text ?? null,
+    id: node.id,
+    live: busy(node),
+    money: node.money.subtree.pledged,
+    status: node.status,
+    title: node.title,
+  }
 }
 
 function order(a: Thread, b: Thread) {
@@ -25,14 +34,19 @@ function order(a: Thread, b: Thread) {
 }
 
 export function fromTree(nodes: readonly Tree.Node[]): Shape {
-  return { threads: nodes.filter((node) => node.id !== 'root').map(thread).sort(order) }
+  return {
+    threads: nodes
+      .filter((node) => node.id !== 'root')
+      .map(thread)
+      .sort(order),
+  }
 }
 
-const shapes = new Map<string, { key: string; shape: Shape }>()
+const shapes = new Map<string, { key: string; shape: Shape }>([])
 
-const planted = new Map<string, { from: unknown; shape: Shape }>()
+const planted = new Map<string, { from: unknown; shape: Shape }>([])
 
-const watchers = new Set<() => void>()
+const watchers = new Set<() => void>([])
 
 const nothing: readonly (readonly [string, Shape])[] = Object.freeze([])
 
@@ -79,5 +93,9 @@ function watch(listener: () => void) {
 }
 
 export function useShapes() {
-  return useSyncExternalStore(watch, () => every, () => nothing)
+  return useSyncExternalStore(
+    watch,
+    () => every,
+    () => nothing,
+  )
 }

@@ -8,7 +8,20 @@ import { Inline } from './Markdown.tsx'
 import { Link } from './router.tsx'
 import * as Limits from '../shared/Limits.ts'
 
-export type Idea = { archived?: boolean; backers: number; balance: number; cover: Cover | null; href: string; id: string; left: number; money: string | null; mood: Status.Mood; pitch: string; title: string; word: Status.Word }
+export type Idea = {
+  archived?: boolean
+  backers: number
+  balance: number
+  cover: Cover | null
+  href: string
+  id: string
+  left: number
+  money: string | null
+  mood: Status.Mood
+  pitch: string
+  title: string
+  word: Status.Word
+}
 
 export const pill = Status.pill
 
@@ -18,11 +31,36 @@ export const lead = Answer.opening
 
 export function fromSwarm(swarm: Summary): Idea {
   const stood = Status.standing(swarm)
-  return { archived: !!swarm.archivedAt, backers: swarm.contributors, balance: Number(swarm.balance), cover: swarm.cover, href: Nickname.path(swarm), id: swarm.id, left: Number(Status.spendable(swarm)), money: Status.money(swarm), mood: stood.mood, pitch: lead(swarm.goal, swarm.title), title: swarm.title, word: stood.word }
+  return {
+    archived: !!swarm.archivedAt,
+    backers: swarm.contributors,
+    balance: Number(swarm.balance),
+    cover: swarm.cover,
+    href: Nickname.path(swarm),
+    id: swarm.id,
+    left: Number(Status.spendable(swarm)),
+    money: Status.money(swarm),
+    mood: stood.mood,
+    pitch: lead(swarm.goal, swarm.title),
+    title: swarm.title,
+    word: stood.word,
+  }
 }
 
 export function fromProblem(problem: Problem): Idea {
-  return { backers: 0, balance: 0, cover: null, href: Nickname.usable(problem.id) ? `/${problem.id}` : `/new?q=${problem.id}`, id: `idea:${problem.id}`, left: 0, money: null, mood: 'new', pitch: problem.hint, title: problem.label, word: 'Not started' }
+  return {
+    backers: 0,
+    balance: 0,
+    cover: null,
+    href: Nickname.usable(problem.id) ? `/${problem.id}` : `/new?q=${problem.id}`,
+    id: `idea:${problem.id}`,
+    left: 0,
+    money: null,
+    mood: 'new',
+    pitch: problem.hint,
+    title: problem.label,
+    word: 'Not started',
+  }
 }
 
 export function Pill(props: { word: Status.Word; mood: Status.Mood }) {
@@ -50,13 +88,20 @@ export function Card(props: { idea: Idea }) {
       <Link className="card" data={{ 'data-mood': idea.archived ? 'new' : idea.mood }} to={idea.href}>
         <Tile className="card-art" cover={idea.cover} id={idea.id} mood={idea.mood} />
         <span className="card-body">
-          <b className="card-title"><Inline text={idea.title} /></b>
+          <b className="card-title">
+            <Inline text={idea.title} />
+          </b>
           {idea.pitch && <Inline className="card-pitch" text={idea.pitch} />}
           <span className="card-stats">
             <i />
             {pill(idea.word)}
             {idea.money && <> · {idea.money}</>}
-            {idea.backers > 0 && <> · {idea.backers} backer{idea.backers === 1 ? '' : 's'}</>}
+            {idea.backers > 0 && (
+              <>
+                {' '}
+                · {idea.backers} backer{idea.backers === 1 ? '' : 's'}
+              </>
+            )}
           </span>
         </span>
       </Link>

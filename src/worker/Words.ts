@@ -30,4 +30,3 @@ export function same(a: string, b: string) {
   const right = new TextEncoder().encode(b)
   return left.length === right.length && crypto.subtle.timingSafeEqual(left, right)
 }
-

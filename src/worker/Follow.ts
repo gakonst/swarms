@@ -163,7 +163,7 @@ export async function listen(self: Swarm, row: Store.Row, agent: Lead, run: Turn
   const stop = new AbortController()
   const opened = Date.now()
   let closing = Math.max(until(self, opened), opened + Clock.refreshMs)
-  const timer = setTimeout(() => stop.abort(), closing - opened)
+  const timer = setTimeout(() => stop.abort(), Math.min(closing - opened, Limits.Timer.ceilMs))
   self.window = { close: (at) => (closing = Math.min(closing, Math.max(at, opened + Clock.refreshMs))), stop }
   let ended = false
   let cursor = agent.cursor
@@ -175,7 +175,7 @@ export async function listen(self: Swarm, row: Store.Row, agent: Lead, run: Turn
     }
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
     let buffer = ''
-    for (;;) {
+    for (let _chunk = 0; _chunk < Limits.Loop.pagesMost; _chunk++) {
       const read = await reader.read().catch(() => undefined)
       if (!read || read.done) {
         await reader.cancel().catch(() => undefined)

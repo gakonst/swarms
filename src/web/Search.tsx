@@ -140,7 +140,7 @@ export function find(query: string, listing: Listing | undefined, shapes: readon
   return [...ranked(problems, most.problems), ...ranked(rest, most.rest)]
 }
 
-const gathered = new Set<string>()
+const gathered = new Set<string>([])
 
 function gather(swarms: readonly Summary[], known: readonly (readonly [string, Shape])[]) {
   const held = new Set(known.map(([id]) => id))
@@ -289,7 +289,7 @@ export function remember(id: string) {
 
 let opened = false
 
-const openWatchers = new Set<() => void>()
+const openWatchers = new Set<() => void>([])
 
 function watchOpen(listener: () => void) {
   openWatchers.add(listener)

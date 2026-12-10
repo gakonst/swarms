@@ -39,13 +39,13 @@ export async function list(self: Swarm, swarm: string, agent: string): Promise<R
 
 const budgetLeaseMs = Limits.Branching.budgetLeaseMs
 
-export function rebudget(self: Swarm, swarm: string, agent: string, branch: number) {
-  return Work.serial(self.board, 'budgeting', budgetLeaseMs, async () => {
-    const money = await Store.funds(self.env, swarm, agent)
-    const funded = [...(money.shares.get(branch)?.values() ?? [])].reduce((sum, amount) => sum + amount, 0n)
-    const total = (money.bases.get(branch) ?? 0n) + funded
-    return Runtime.budget(self.env, swarm, agent, branch, Number(total > 0n ? total : 1n) / Limits.SharedSetup.microsPerDollar)
-  })
+export async function rebudget(self: Swarm, swarm: string, agent: string, branch: number) {
+  const money = await Store.funds(self.env, swarm, agent)
+  const funded = [...(money.shares.get(branch)?.values() ?? [])].reduce((sum, amount) => sum + amount, 0n)
+  const total = (money.bases.get(branch) ?? 0n) + funded
+  return Work.serial(self.board, 'budgeting', budgetLeaseMs, () =>
+    Runtime.budget(self.env, swarm, agent, branch, Number(total > 0n ? total : 1n) / Limits.SharedSetup.microsPerDollar),
+  )
 }
 
 const settleLeaseMs = Limits.Branching.settleLeaseMs

@@ -238,6 +238,10 @@ export const Hands = {
 
 export const Land = { attempts: 3 } as const
 
+export const Loop = {
+  pagesMost: 100_000,
+} as const
+
 export const Lobby = {
   socketsMost: 10_000,
   quietMs: 30_000,
@@ -436,6 +440,11 @@ export const Relay = {
 export const Storage = {
   unpaid: 503,
 }
+
+export const Timer = {
+  ceilMs: 7_200_000,
+  deferMs: 0,
+} as const
 
 export const Boundless = {
   baseUrl: 'https://api.inference.boundless.network/mpp/v1',

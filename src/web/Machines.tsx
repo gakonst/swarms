@@ -42,16 +42,26 @@ export function Machines(props: { config: Config | undefined; swarm: Pick<Detail
             {admin &&
               (asking === hand.name ? (
                 <>
-                  <button disabled={busy} onClick={() => void remove(hand)} type="button">Remove it?</button>
-                  <button disabled={busy} onClick={() => setAsking(undefined)} type="button">Keep</button>
+                  <button disabled={busy} onClick={() => void remove(hand)} type="button">
+                    Remove it?
+                  </button>
+                  <button disabled={busy} onClick={() => setAsking(undefined)} type="button">
+                    Keep
+                  </button>
                 </>
               ) : (
-                <button disabled={busy} onClick={() => setAsking(hand.name)} type="button">Remove</button>
+                <button disabled={busy} onClick={() => setAsking(hand.name)} type="button">
+                  Remove
+                </button>
               ))}
           </li>
         ))}
       </ul>
-      {error && <Alert title={explain(error).title} tone="bad">{explain(error).detail}</Alert>}
+      {error && (
+        <Alert title={explain(error).title} tone="bad">
+          {explain(error).detail}
+        </Alert>
+      )}
     </section>
   )
 }

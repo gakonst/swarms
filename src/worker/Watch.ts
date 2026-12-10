@@ -13,7 +13,16 @@ export type Query = Record<string, string | null>
 
 export type Log = { after: (cursor: number) => Query; cursor: (body: unknown) => number; items: (body: unknown) => Item[]; path?: string }
 
-export type Topic = { events: string[]; gap?: number; items?: (signal: Signal) => Item[]; log?: Log; name: string; scope: Scope; snapshot?: Query; stirs: (signal: Signal) => boolean }
+export type Topic = {
+  events: string[]
+  gap?: number
+  items?: (signal: Signal) => Item[]
+  log?: Log
+  name: string
+  scope: Scope
+  snapshot?: Query
+  stirs: (signal: Signal) => boolean
+}
 
 export type Read = { body: unknown; status: number; text: string }
 
@@ -106,7 +115,10 @@ function deltas(nid?: string): Log {
   return {
     after: (cursor) => ({ ...after(cursor), limit: '500' }),
     cursor: (body) => Math.max(0, ...numbers([field(body, 'seq'), field(body, 'next')])),
-    items: (body) => (field<Tree.Delta[]>(body, 'deltas') ?? []).filter((each) => nid === undefined || each.node.id === nid).map((each) => ({ data: each, event: 'delta', id: each.seq })),
+    items: (body) =>
+      (field<Tree.Delta[]>(body, 'deltas') ?? [])
+        .filter((each) => nid === undefined || each.node.id === nid)
+        .map((each) => ({ data: each, event: 'delta', id: each.seq })),
   }
 }
 
@@ -150,9 +162,26 @@ function swarmTopic(swarm: string, rest: string[], search: URLSearchParams): Top
       ...(search.has('after') || search.has('before') ? {} : { snapshot: { before: newest } }),
       stirs: () => false,
     }
-  if (head === 'tree' && nid === undefined) return { events: ['snapshot', 'delta'], items: treeItems(), log: { ...deltas(), path: '/v1/swarms/' + encodeURIComponent(swarm) + '/deltas' }, name: 'tree', scope, stirs: (signal) => signal.type === 'pulse' }
-  if (head === 'deltas' && nid === undefined) return { events: ['snapshot', 'delta'], items: treeItems(), log: deltas(), name: 'deltas', scope, stirs: () => false }
-  if (head === 'nodes' && nid !== undefined && tail === 'updates' && more === undefined) return { events: ['snapshot', 'delta'], items: (signal) => treeItems(nid)(signal).filter((item) => item.id !== undefined), log: deltas(nid), name: 'node updates', scope, stirs: () => false }
+  if (head === 'tree' && nid === undefined)
+    return {
+      events: ['snapshot', 'delta'],
+      items: treeItems(),
+      log: { ...deltas(), path: '/v1/swarms/' + encodeURIComponent(swarm) + '/deltas' },
+      name: 'tree',
+      scope,
+      stirs: (signal) => signal.type === 'pulse',
+    }
+  if (head === 'deltas' && nid === undefined)
+    return { events: ['snapshot', 'delta'], items: treeItems(), log: deltas(), name: 'deltas', scope, stirs: () => false }
+  if (head === 'nodes' && nid !== undefined && tail === 'updates' && more === undefined)
+    return {
+      events: ['snapshot', 'delta'],
+      items: (signal) => treeItems(nid)(signal).filter((item) => item.id !== undefined),
+      log: deltas(nid),
+      name: 'node updates',
+      scope,
+      stirs: () => false,
+    }
   if (head === 'nodes' && nid !== undefined && tail === undefined) {
     return {
       events: ['snapshot'],
@@ -164,7 +193,14 @@ function swarmTopic(swarm: string, rest: string[], search: URLSearchParams): Top
       },
     }
   }
-  if (head === 'machines') return { events: ['snapshot'], gap: Limits.Watch.gapMs, name: 'machines', scope, stirs: (signal) => signal.type === 'pulse' || signal.type === 'entry' || changed(signal, 'hands') }
+  if (head === 'machines')
+    return {
+      events: ['snapshot'],
+      gap: Limits.Watch.gapMs,
+      name: 'machines',
+      scope,
+      stirs: (signal) => signal.type === 'pulse' || signal.type === 'entry' || changed(signal, 'hands'),
+    }
   if (head === 'chat' && nid !== undefined && /^\d+$/.test(nid) && tail === undefined) return { events: ['snapshot'], name: 'chat', scope, stirs: anything }
   const stirs = nid === undefined ? documents(head) : undefined
   return stirs && { events: ['snapshot'], name: head, scope, stirs }
@@ -201,18 +237,32 @@ export function topic(path: string, search: URLSearchParams = new URLSearchParam
   if (parts[0] !== 'v1') return undefined
   const [, first, second, ...rest] = parts
   const decoded = second === undefined ? undefined : decodeURIComponent(second)
-  if (first === 'swarms' && decoded === undefined) return { events: ['snapshot', 'swarm'], items: (signal) => (signal.type === 'swarm' ? [{ data: signal.swarm, event: 'swarm' }] : []), name: 'swarms', scope: { kind: 'lobby' }, stirs: () => false }
+  if (first === 'swarms' && decoded === undefined)
+    return {
+      events: ['snapshot', 'swarm'],
+      items: (signal) => (signal.type === 'swarm' ? [{ data: signal.swarm, event: 'swarm' }] : []),
+      name: 'swarms',
+      scope: { kind: 'lobby' },
+      stirs: () => false,
+    }
   if (first === 'swarms' && decoded === 'live') return undefined
   if (first === 'swarms' && decoded !== undefined) return swarmTopic(decoded, rest, search)
-  if (first === 'me' && second === 'swarms' && rest.length === 1) return { events: ['snapshot'], name: 'standing', scope: { kind: 'swarm', swarm: decodeURIComponent(rest[0] ?? '') }, stirs: money }
+  if (first === 'me' && second === 'swarms' && rest.length === 1)
+    return { events: ['snapshot'], name: 'standing', scope: { kind: 'swarm', swarm: decodeURIComponent(rest[0] ?? '') }, stirs: money }
   if (first === 'general' && second === 'chat' && !rest.length)
     return {
       events: ['snapshot', 'said'],
-      items: (signal) => (signal.type === 'said' && 'name' in signal ? [{ data: { message: signal.message, name: signal.name }, event: 'said', id: signal.message.id }] : []),
+      items: (signal) =>
+        signal.type === 'said' && 'name' in signal ? [{ data: { message: signal.message, name: signal.name }, event: 'said', id: signal.message.id }] : [],
       log: {
         after,
         cursor: (body) => Math.max(0, ...numbers([field(body, 'next')])),
-        items: (body) => (field<{ author: string; id: number }[]>(body, 'messages') ?? []).map((message) => ({ data: { message, name: field<Record<string, string>>(body, 'names')?.[message.author] ?? null }, event: 'said', id: message.id })),
+        items: (body) =>
+          (field<{ author: string; id: number }[]>(body, 'messages') ?? []).map((message) => ({
+            data: { message, name: field<Record<string, string>>(body, 'names')?.[message.author] ?? null },
+            event: 'said',
+            id: message.id,
+          })),
       },
       name: '#general',
       scope: { kind: 'hall' },
@@ -227,8 +277,18 @@ export const about =
 
 export function explain(topic: Topic) {
   const items = topic.events.filter((event) => event !== 'snapshot')
-  if (topic.log) return 'Streams with Accept: text/event-stream: event: snapshot with this body and the newest seq as its id, then event: ' + items.join(', ') + ' for each new one with its seq as the id, and a new snapshot if the body changes otherwise. Last-Event-ID or ?since=<seq> sends only what came after it.'
-  if (items.length) return 'Streams with Accept: text/event-stream: event: snapshot with this body and its hash as the id, then event: ' + items.join(', ') + ' with one changed summary to put in its place. Last-Event-ID or ?since=<hash> skips the snapshot while the list is unchanged.'
+  if (topic.log)
+    return (
+      'Streams with Accept: text/event-stream: event: snapshot with this body and the newest seq as its id, then event: ' +
+      items.join(', ') +
+      ' for each new one with its seq as the id, and a new snapshot if the body changes otherwise. Last-Event-ID or ?since=<seq> sends only what came after it.'
+    )
+  if (items.length)
+    return (
+      'Streams with Accept: text/event-stream: event: snapshot with this body and its hash as the id, then event: ' +
+      items.join(', ') +
+      ' with one changed summary to put in its place. Last-Event-ID or ?since=<hash> skips the snapshot while the list is unchanged.'
+    )
   return 'Streams with Accept: text/event-stream: event: snapshot with this body and its hash as the id, and again each time the body changes. Last-Event-ID or ?since=<hash> skips the snapshot while the body is unchanged.'
 }
 
@@ -275,13 +335,23 @@ async function begin(topic: Topic, read: (query: Query, path?: string) => Promis
   return { cursor: 0, frames: last === id ? [] : [frame('snapshot', text, id)], text }
 }
 
-export async function open(input: { last: string | null; listen: (on: (signal: Signal) => void) => Promise<Tap | Response>; read: (query: Query, path?: string) => Promise<Read>; signal: AbortSignal; topic: Topic }): Promise<Response> {
+export async function open(input: {
+  last: string | null
+  listen: (on: (signal: Signal) => void) => Promise<Tap | Response>
+  read: (query: Query, path?: string) => Promise<Read>
+  signal: AbortSignal
+  topic: Topic
+}): Promise<Response> {
   const { topic } = input
   const queue: Signal[] = []
   let take: (signal: Signal) => void = (signal) => void queue.push(signal)
   const tapped = await input.listen((signal) => take(signal))
   if (tapped instanceof Response) return tapped
-  const begun = await begin(topic, input.read, input.last).catch((error: unknown) => ({ body: null, status: Limits.Http.upstream, text: JSON.stringify({ code: 'upstream_failed', detail: String(error), status: Limits.Http.upstream }) }))
+  const begun = await begin(topic, input.read, input.last).catch((error: unknown) => ({
+    body: null,
+    status: Limits.Http.upstream,
+    text: JSON.stringify({ code: 'upstream_failed', detail: String(error), status: Limits.Http.upstream }),
+  }))
   if ('status' in begun) {
     tapped.close()
     return new Response(begun.text, { headers: { 'content-type': 'application/problem+json' }, status: begun.status })
@@ -315,10 +385,13 @@ export async function open(input: { last: string | null; listen: (on: (signal: S
     }
     const wait = readAt + (topic.gap ?? 0) - Date.now()
     if (wait > 0) {
-      later ??= setTimeout(() => {
-        later = undefined
-        void refresh()
-      }, wait)
+      later ??= setTimeout(
+        () => {
+          later = undefined
+          void refresh()
+        },
+        Math.min(wait, Limits.Timer.ceilMs),
+      )
       return
     }
     reading = true
@@ -363,7 +436,8 @@ export async function open(input: { last: string | null; listen: (on: (signal: S
 
 export function tap(response: Response, on: (signal: Signal) => void): Tap | Response {
   const socket = response.webSocket
-  if (response.status !== Limits.Http.switching || !socket) return response.status === Limits.Http.switching ? new Response('The stream could not open.', { status: Limits.Http.unavailable }) : response
+  if (response.status !== Limits.Http.switching || !socket)
+    return response.status === Limits.Http.switching ? new Response('The stream could not open.', { status: Limits.Http.unavailable }) : response
   socket.accept()
   let quiet: ReturnType<typeof setTimeout> | undefined
   let closed = false

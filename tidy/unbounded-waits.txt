@@ -1,23 +1,2 @@
 # Every timer, sleep and poll waits a deadline from src/shared/Limits.ts; no while (true) or for (;;).
-# path count why; 31 allowed. Counts only fall: pnpm tidy --update lowers them; raising one is a reviewed edit with its why.
-cli/src/commands/watch.ts 1 pre-existing; bound it with a Limits deadline
-cli/src/context.ts 1 pre-existing; bound it with a Limits deadline
-src/web/Board.tsx 1 pre-existing; bound it with a Limits deadline
-src/web/fixtures.ts 3 pre-existing; bound it with a Limits deadline
-src/web/hooks.ts 2 pre-existing; bound it with a Limits deadline
-src/web/wire.ts 2 pre-existing; bound it with a Limits deadline
-src/worker/Cards.ts 1 pre-existing; bound it with a Limits deadline
-src/worker/Clock.ts 1 pre-existing; bound it with a Limits deadline
-src/worker/Film.ts 1 pre-existing; bound it with a Limits deadline
-src/worker/Follow.ts 2 pre-existing; bound it with a Limits deadline
-src/worker/Machines.ts 3 pre-existing; bound it with a Limits deadline
-src/worker/machines/Payment.ts 1 pre-existing; bound it with a Limits deadline
-src/worker/machines/Tree.ts 2 pre-existing; bound it with a Limits deadline
-src/worker/Mcp.ts 2 pre-existing; bound it with a Limits deadline
-src/worker/Operations.ts 1 pre-existing; bound it with a Limits deadline
-src/worker/Page.ts 1 pre-existing; bound it with a Limits deadline
-src/worker/Rest.ts 1 pre-existing; bound it with a Limits deadline
-src/worker/Runner.ts 1 pre-existing; bound it with a Limits deadline
-src/worker/Runs.ts 2 pre-existing; bound it with a Limits deadline
-src/worker/Swarm.ts 1 pre-existing; bound it with a Limits deadline
-src/worker/Watch.ts 1 pre-existing; bound it with a Limits deadline
+# path count why; 0 allowed. Counts only fall: pnpm tidy --update lowers them; raising one is a reviewed edit with its why.

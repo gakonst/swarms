@@ -47,12 +47,7 @@ export async function query(
     where search match ? and exists (select 1 from contributions c where c.swarm = s.id)${filters.map((filter) => ' and ' + filter).join('')}
     order by search.rank limit ?`,
   )
-    .bind(
-      input.terms.map((term) => `"${term}"`).join(' OR '),
-      ...(input.swarm ? [input.swarm] : []),
-      ...(kind ? [kind] : []),
-      input.limit,
-    )
+    .bind(input.terms.map((term) => `"${term}"`).join(' OR '), ...(input.swarm ? [input.swarm] : []), ...(kind ? [kind] : []), input.limit)
     .all<Row>()
   return results.map((row) => ({
     at: row.at,

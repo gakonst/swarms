@@ -18,16 +18,38 @@ export function Username(props: { why?: string }) {
   }
 
   return (
-    <form className="rename username" onSubmit={(event) => { event.preventDefault(); void save() }}>
+    <form
+      className="rename username"
+      onSubmit={(event) => {
+        event.preventDefault()
+        void save()
+      }}
+    >
       {props.why && <p className="username-why">{props.why}</p>}
       <div className="username-row">
         <label className="rename-field field">
           <span aria-hidden="true">@</span>
-          <input aria-label="Username" autoCapitalize="none" autoComplete="username" disabled={busy} maxLength={Mention.maxName} onChange={(event) => setName(event.target.value.replace(/^@/, '').toLowerCase().trim())} placeholder="pick a username" spellCheck={false} value={name} />
+          <input
+            aria-label="Username"
+            autoCapitalize="none"
+            autoComplete="username"
+            disabled={busy}
+            maxLength={Mention.maxName}
+            onChange={(event) => setName(event.target.value.replace(/^@/, '').toLowerCase().trim())}
+            placeholder="pick a username"
+            spellCheck={false}
+            value={name}
+          />
         </label>
-        <button className="btn btn-high" disabled={busy || name.length < Limits.WebUsername.nameLeast || !!wrong} type="submit">{busy ? 'Saving…' : 'Save'}</button>
+        <button className="btn btn-high" disabled={busy || name.length < Limits.WebUsername.nameLeast || !!wrong} type="submit">
+          {busy ? 'Saving…' : 'Save'}
+        </button>
       </div>
-      {(error ?? wrong) && <p className="error" role="alert">{error ?? wrong}</p>}
+      {(error ?? wrong) && (
+        <p className="error" role="alert">
+          {error ?? wrong}
+        </p>
+      )}
     </form>
   )
 }

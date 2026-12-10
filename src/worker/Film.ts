@@ -26,7 +26,8 @@ export function where(scene: Scene, mark: Mark, t: number) {
   const near = 1 - Math.min(1, r / Math.max(1, scene.hub.r))
   const turn = mark.sway * Math.sin((Math.PI * 2 * t) / seconds) * (Limits.WorkerFilm.swayBase + Limits.WorkerFilm.swayNear * near)
   const angle = Math.atan2(dy, dx) + turn
-  const breathe = 1 + mark.sway * Limits.WorkerFilm.breathe * Math.sin((Math.PI * Limits.WorkerFilm.breatheTurns * t) / seconds + r / Limits.WorkerFilm.breatheSpread)
+  const breathe =
+    1 + mark.sway * Limits.WorkerFilm.breathe * Math.sin((Math.PI * Limits.WorkerFilm.breatheTurns * t) / seconds + r / Limits.WorkerFilm.breatheSpread)
   return { x: scene.hub.x + Math.cos(angle) * r * breathe, y: scene.hub.y + Math.sin(angle) * r * breathe }
 }
 
@@ -56,7 +57,7 @@ export async function film(kit: Kit, scene: Scene) {
     data.set(bare)
     paint(scene, { data, height: scene.height, width: scene.width }, index / fps)
     frames.push(encoder.encode(Limits.WorkerFilm.quality, index % (fps * 2) === 0))
-    if (index % Limits.WorkerFilm.yieldEvery === Limits.WorkerFilm.yieldEvery - 1) await new Promise((resolve) => setTimeout(resolve, 0))
+    if (index % Limits.WorkerFilm.yieldEvery === Limits.WorkerFilm.yieldEvery - 1) await new Promise((resolve) => setTimeout(resolve, Limits.Timer.deferMs))
   }
   return Mp4.mux(frames, { fps, height: scene.height, width: scene.width })
 }
@@ -64,7 +65,13 @@ export async function film(kit: Kit, scene: Scene) {
 export function encoder(module: WebAssembly.Module) {
   return (width: number, height: number, gop: number): Encoder => {
     const instance = new WebAssembly.Instance(module, {})
-    const exports = instance.exports as { encode: (quality: number, key: number) => number; memory: WebAssembly.Memory; output: () => number; pixels: () => number; start: (width: number, height: number, gop: number) => number }
+    const exports = instance.exports as {
+      encode: (quality: number, key: number) => number
+      memory: WebAssembly.Memory
+      output: () => number
+      pixels: () => number
+      start: (width: number, height: number, gop: number) => number
+    }
     const failed = exports.start(width, height, gop)
     if (failed !== 0) throw new Error(`The video encoder did not start (${failed})`)
     return {

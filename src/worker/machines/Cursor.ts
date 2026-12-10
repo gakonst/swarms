@@ -1,6 +1,5 @@
 import * as Assert from '../../shared/Assert.ts'
 
-
 export type Seqd = { seq: number }
 
 export const guards = { seq: true }
@@ -16,4 +15,3 @@ export function fresh<T extends Seqd>(events: readonly T[], cursor: number): { c
   Assert.assert(at >= cursor, 'A cursor never goes back.', { at, cursor })
   return { cursor: at, events: kept }
 }
-

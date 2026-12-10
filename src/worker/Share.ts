@@ -41,7 +41,8 @@ export const video = Limits.Share.video
 
 export const player = Limits.Share.player
 
-const blurb = 'Make a breakthrough. Ride a swarm: put a few dollars on a lemma, a program or a whole hard problem, and AI agents work on it in public. Lean decides what is proven.'
+const blurb =
+  'Make a breakthrough. Ride a swarm: put a few dollars on a lemma, a program or a whole hard problem, and AI agents work on it in public. Lean decides what is proven.'
 
 function backers(count: number) {
   return `${count} rider${count === 1 ? '' : 's'}`
@@ -71,7 +72,13 @@ export function tree(swarm: string, view: { headline: Tree.Headline; nodes: read
   return { item: Cards.grove(swarm, view), kind: 'tree', name, swarm }
 }
 
-export function node(swarm: string, title: string, value: Tree.Node & { review?: boolean }, view?: { nodes: readonly Tree.Node[] }, name: string | null = null): Subject {
+export function node(
+  swarm: string,
+  title: string,
+  value: Tree.Node & { review?: boolean },
+  view?: { nodes: readonly Tree.Node[] },
+  name: string | null = null,
+): Subject {
   return { item: Cards.leaf(title, value, view), kind: 'node', name, node: value.id, swarm }
 }
 
@@ -100,7 +107,9 @@ export function page(url: URL) {
 }
 
 export function bot(request: Request) {
-  return /bot|crawl|spider|preview|facebookexternalhit|facebot|whatsapp|mastodon|bluesky|embedly|iframely|skypeuripreview|vkshare|pinterest|tumblr|snapchat|linkedin/i.test(request.headers.get('user-agent') ?? '')
+  return /bot|crawl|spider|preview|facebookexternalhit|facebot|whatsapp|mastodon|bluesky|embedly|iframely|skypeuripreview|vkshare|pinterest|tumblr|snapchat|linkedin/i.test(
+    request.headers.get('user-agent') ?? '',
+  )
 }
 
 export function key(subject: Subject) {
@@ -115,7 +124,16 @@ export function moving(subject: Subject) {
 }
 
 function steady(subject: Subject) {
-  if (subject.kind === 'tree') return { ...subject, item: { ...subject.item, perProven: subject.item.perProven === null ? null : Math.round(subject.item.perProven), ridden: Math.round(subject.item.ridden), spent: Math.round(subject.item.spent) } }
+  if (subject.kind === 'tree')
+    return {
+      ...subject,
+      item: {
+        ...subject.item,
+        perProven: subject.item.perProven === null ? null : Math.round(subject.item.perProven),
+        ridden: Math.round(subject.item.ridden),
+        spent: Math.round(subject.item.spent),
+      },
+    }
   if (subject.kind === 'node') return { ...subject, item: { ...subject.item, ridden: Math.round(subject.item.ridden), spent: Math.round(subject.item.spent) } }
   if (subject.kind !== 'swarm') return subject
   const item = subject.item
@@ -141,16 +159,27 @@ function alt(subject: Subject) {
     const money = item.balance > 0 ? `${Answer.cash(item.balance)} balance from ${backers(item.backers)}` : 'no riders yet'
     return `${item.title}. ${Status.pill(item.word)}, ${money}.`
   }
-  if (subject.kind === 'about') return 'How it works: ride a lemma, a program or the whole swarm; dollars flow down to work that can start now; Lean decides what is proven; every dead end is kept.'
+  if (subject.kind === 'about')
+    return 'How it works: ride a lemma, a program or the whole swarm; dollars flow down to work that can start now; Lean decides what is proven; every dead end is kept.'
   if (subject.kind === 'docs') return 'Use swarms from code: a public REST API and an MCP server.'
-  if (subject.kind === 'ideas') return `All ideas on Swarms: ${subject.field.swarms.slice(0, Limits.Share.named).map((item) => item.title).join(', ')}.`
+  if (subject.kind === 'ideas')
+    return `All ideas on Swarms: ${subject.field.swarms
+      .slice(0, Limits.Share.named)
+      .map((item) => item.title)
+      .join(', ')}.`
   if (subject.kind === 'new') return 'What breakthrough are you after? Start a swarm.'
   return `Swarms: back an idea, AI builds it. ${subject.field.working} working now, ${subject.field.open + subject.field.ideas.length} ideas.`
 }
 
 export function title(subject: Subject) {
   if (subject.kind === 'swarm' || subject.kind === 'idea' || subject.kind === 'tree' || subject.kind === 'node') return `${subject.item.title} · Swarms`
-  return { about: 'Swarm riders · Swarms', docs: 'API and MCP · Swarms', home: 'Swarms · Make a breakthrough. Ride a swarm.', ideas: 'All swarms · Swarms', new: 'Start a swarm · Swarms' }[subject.kind]
+  return {
+    about: 'Swarm riders · Swarms',
+    docs: 'API and MCP · Swarms',
+    home: 'Swarms · Make a breakthrough. Ride a swarm.',
+    ideas: 'All swarms · Swarms',
+    new: 'Start a swarm · Swarms',
+  }[subject.kind]
 }
 
 export function playing(origin: string, subject: Subject) {
@@ -201,7 +230,11 @@ function labels(subject: Subject): [string, string][] {
       ['Balance', item.balance > 0 ? `${Answer.cash(item.balance)} from ${backers(item.backers)}` : 'Be the first rider'],
     ]
   }
-  if (subject.kind === 'idea') return [['Status', 'No riders yet'], ['Balance', 'Be the first rider']]
+  if (subject.kind === 'idea')
+    return [
+      ['Status', 'No riders yet'],
+      ['Balance', 'Be the first rider'],
+    ]
   if (subject.kind === 'home' || subject.kind === 'ideas' || subject.kind === 'new')
     return [
       ['Working now', String(subject.field.working)],
@@ -215,7 +248,8 @@ export function headline(item: Cards.Grove) {
 }
 
 export function describe(subject: Subject) {
-  if (subject.kind === 'tree') return `${headline(subject.item)} Ride a lemma, a program or the whole swarm. Lean decides what is proven, and every dead end is kept.`
+  if (subject.kind === 'tree')
+    return `${headline(subject.item)} Ride a lemma, a program or the whole swarm. Lean decides what is proven, and every dead end is kept.`
   if (subject.kind === 'node') {
     const item = subject.item
     const money = item.ridden > 0 ? `${Answer.cash(item.ridden)} ridden, ${Answer.cash(item.spent)} spent.` : 'No riders yet.'
@@ -228,7 +262,8 @@ export function describe(subject: Subject) {
   }
   if (subject.kind === 'idea') return `${subject.item.pitch} Ride it with a few dollars and AI agents start on it, in public.`
   if (subject.kind === 'new') return 'Ask AI to figure out or build anything. Chip in a few dollars and AI agents work on it, in public.'
-  if (subject.kind === 'about') return 'Ride a lemma, a program or the whole swarm. Your dollars flow down the tree to work that can start now, Lean decides what is proven, and every dead end is kept.'
+  if (subject.kind === 'about')
+    return 'Ride a lemma, a program or the whole swarm. Your dollars flow down the tree to work that can start now, Lean decides what is proven, and every dead end is kept.'
   if (subject.kind === 'docs') return 'Everything on Swarms is a public REST API and an MCP server. Reading is free and needs no account.'
   return blurb
 }
@@ -248,11 +283,20 @@ export function notice(origin: string, swarm: string, title: string, value: Tree
   if (value.status !== 'proven' && value.status !== 'dead end') return undefined
   const subject = node(swarm, title, value)
   if (subject.kind !== 'node') return undefined
-  const said = value.status === 'proven' ? `Proven, checked by Lean${subject.item.checked ? ` at ${subject.item.checked}` : ''}: ${value.title}` : `Dead end, kept in the tree: ${value.title}. ${subject.item.why}`
+  const said =
+    value.status === 'proven'
+      ? `Proven, checked by Lean${subject.item.checked ? ` at ${subject.item.checked}` : ''}: ${value.title}`
+      : `Dead end, kept in the tree: ${value.title}. ${subject.item.why}`
   const whole = `${title}\n${said}`
   const text = clip(whole, Limits.Share.textChars)
   const frame = playing(origin, subject) ?? `${origin}${path(subject)}`
-  return { frame, intent: `https://x.com/intent/post?text=${encodeURIComponent(text)}&url=${encodeURIComponent(frame)}`, text, url: `${origin}${path(subject)}`, whole }
+  return {
+    frame,
+    intent: `https://x.com/intent/post?text=${encodeURIComponent(text)}&url=${encodeURIComponent(frame)}`,
+    text,
+    url: `${origin}${path(subject)}`,
+    whole,
+  }
 }
 
 function escape(value: string) {

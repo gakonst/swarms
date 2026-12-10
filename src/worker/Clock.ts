@@ -22,7 +22,7 @@ export const shelfMs = Limits.Clock.shelfMs
 export async function within<T>(work: Promise<T>, ms: number): Promise<T | undefined> {
   let timer: Parameters<typeof clearTimeout>[0]
   try {
-    return await Promise.race([work, new Promise<undefined>((resolve) => (timer = setTimeout(resolve, ms)))])
+    return await Promise.race([work, new Promise<undefined>((resolve) => (timer = setTimeout(resolve, Math.min(ms, Limits.Timer.ceilMs))))])
   } catch {
     return undefined
   } finally {

@@ -329,7 +329,7 @@ export function initial(): State {
 
 Api.authorize(state.session?.token)
 
-const listeners = new Set<() => void>()
+const listeners = new Set<() => void>([])
 
 function wallet(config: Config) {
   instance ??= load(config).then((accounts) => (ready = accounts))

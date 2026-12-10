@@ -42,14 +42,22 @@ function start() {
       compatibilityDate: '2026-10-01',
       compatibilityFlags: ['nodejs_compat'],
       durableObjects: { BOARDS: { className: 'Boards', useSQLite: true } },
-      modules: [{ contents: code, path: '/worker/index.js', type: 'ESModule' }, ...imported.map(([name, file]) => ({ contents: readFileSync(file), path: '/worker/' + name, type: 'CompiledWasm' as const }))],
+      modules: [
+        { contents: code, path: '/worker/index.js', type: 'ESModule' },
+        ...imported.map(([name, file]) => ({ contents: readFileSync(file), path: '/worker/' + name, type: 'CompiledWasm' as const })),
+      ],
       modulesRoot: '/worker',
       resourcePersistencePath: persist,
     }),
   )
 }
 
-type Answer = { error?: string; opened: { from: string }[]; task: { claim?: string; phase: string; replies: { body: string }[]; spec: string } | null; tasks?: string[] }
+type Answer = {
+  error?: string
+  opened: { from: string }[]
+  task: { claim?: string; phase: string; replies: { body: string }[]; spec: string } | null
+  tasks?: string[]
+}
 
 async function call(worker: Miniflare, path: string) {
   const response = await worker.dispatchFetch('http://board' + path)
@@ -63,7 +71,10 @@ for (const [name, query] of [
   ["Board.open over Sql.create, the runtime's configure and all", '?sql=create'],
 ] as const)
   test(`${name} opens the board-only wasm over Durable Object SQLite in workerd, and a fresh object reads it back`, { timeout: 60_000 }, async () => {
-    assert.deepEqual(imported.map(([name]) => name), ['nanocode_board.wasm'])
+    assert.deepEqual(
+      imported.map(([name]) => name),
+      ['nanocode_board.wasm'],
+    )
     let claim: string | undefined
     const first = start()
     try {
@@ -71,7 +82,10 @@ for (const [name, query] of [
       assert.equal(wrote.opened[0]?.from, 'replay')
       assert.equal(wrote.task?.spec, 'a task posted in workerd')
       assert.equal(wrote.task?.phase, 'claimed')
-      assert.deepEqual(wrote.task?.replies.map((reply) => reply.body), ['a reply from workerd'])
+      assert.deepEqual(
+        wrote.task?.replies.map((reply) => reply.body),
+        ['a reply from workerd'],
+      )
       claim = wrote.task?.claim
       assert.ok(claim)
     } finally {
@@ -84,7 +98,10 @@ for (const [name, query] of [
       assert.deepEqual(read.tasks, ['t1'])
       assert.equal(read.task?.phase, 'claimed')
       assert.equal(read.task?.claim, claim)
-      assert.deepEqual(read.task?.replies.map((reply) => reply.body), ['a reply from workerd'])
+      assert.deepEqual(
+        read.task?.replies.map((reply) => reply.body),
+        ['a reply from workerd'],
+      )
     } finally {
       await second.dispose()
     }

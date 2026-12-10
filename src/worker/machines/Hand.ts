@@ -28,7 +28,10 @@ function handStep(at: Hand | undefined, event: HandEvent): Stepped<Hand> {
   if (event.kind === 'issue') return at ? { ok: false, why: 'replayed' } : { ok: true, state: { at: event.at, life: event.life, state: 'issued', v: version } }
   if (!at) return { ok: false, why: 'illegal' }
   if (at.state === 'returned') return { ok: false, why: event.kind === 'return' || event.kind === 'revoke' ? 'replayed' : 'stale' }
-  if (event.kind === 'mint') return at.state === 'issued' ? { ok: true, state: { ...at, at: event.at, state: 'minted' } } : { ok: false, why: at.state === 'minted' ? 'replayed' : 'stale' }
+  if (event.kind === 'mint')
+    return at.state === 'issued'
+      ? { ok: true, state: { ...at, at: event.at, state: 'minted' } }
+      : { ok: false, why: at.state === 'minted' ? 'replayed' : 'stale' }
   if (event.kind === 'revoke') return { ok: true, state: { ...at, at: event.at, by: event.by, life: event.life, state: 'revoking' } }
   if (event.kind === 'kept') return at.state === 'revoking' ? { ok: true, state: { ...at, at: event.at, state: 'minted' } } : { ok: false, why: 'stale' }
   return at.state === 'revoking' || at.state === 'issued' ? { ok: true, state: { ...at, at: event.at, state: 'returned' } } : { ok: false, why: 'illegal' }

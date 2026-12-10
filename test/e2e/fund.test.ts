@@ -67,7 +67,13 @@ const finder = `(specs) => {
   return roots
 }`
 
-const wire = (specs: Spec[]) => JSON.stringify(specs.map((spec) => ({ role: spec.role, ...(spec.name === undefined ? {} : { name: typeof spec.name === 'string' ? { text: spec.name } : { flags: spec.name.flags, source: spec.name.source } }) })))
+const wire = (specs: Spec[]) =>
+  JSON.stringify(
+    specs.map((spec) => ({
+      role: spec.role,
+      ...(spec.name === undefined ? {} : { name: typeof spec.name === 'string' ? { text: spec.name } : { flags: spec.name.flags, source: spec.name.source } }),
+    })),
+  )
 
 const watch = `(() => {
   const find = ${finder}
@@ -97,7 +103,10 @@ async function browse(viewport: keyof typeof Chrome.viewports) {
     void chrome.send('Page.handleJavaScriptDialog', { accept: leaving.ok })
   })
   const evaluate = async <value>(expression: string) => {
-    const done = (await chrome.send('Runtime.evaluate', { awaitPromise: true, expression, returnByValue: true })) as { exceptionDetails?: { text?: string }; result?: { value?: value } }
+    const done = (await chrome.send('Runtime.evaluate', { awaitPromise: true, expression, returnByValue: true })) as {
+      exceptionDetails?: { text?: string }
+      result?: { value?: value }
+    }
     if (done.exceptionDetails) errors.push(expression.slice(0, 200) + ': ' + JSON.stringify(done.exceptionDetails).slice(0, 300))
     return done.result?.value as value
   }
@@ -119,7 +128,9 @@ async function browse(viewport: keyof typeof Chrome.viewports) {
     if (watched) await evaluate(watch)
   }
   const point = async (specs: Spec[]) => {
-    const at = await evaluate<{ x: number; y: number } | null>(`(() => { const found = (${all(...specs)})[0]; if (!found) return null; found.scrollIntoView({ block: 'nearest' }); const box = found.getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 } })()`)
+    const at = await evaluate<{ x: number; y: number } | null>(
+      `(() => { const found = (${all(...specs)})[0]; if (!found) return null; found.scrollIntoView({ block: 'nearest' }); const box = found.getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 } })()`,
+    )
     assert.ok(at, 'nothing to tap at ' + wire(specs))
     return at
   }
@@ -127,7 +138,9 @@ async function browse(viewport: keyof typeof Chrome.viewports) {
     if (size.mobile) {
       await chrome.send('Input.dispatchTouchEvent', { touchPoints: [{ x: at.x, y: at.y }], type: 'touchStart' })
       await chrome.send('Input.dispatchTouchEvent', { touchPoints: [], type: 'touchEnd' })
-    } else for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await chrome.send('Input.dispatchMouseEvent', { button: 'left', clickCount: 1, type, x: at.x, y: at.y })
+    } else
+      for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased'])
+        await chrome.send('Input.dispatchMouseEvent', { button: 'left', clickCount: 1, type, x: at.x, y: at.y })
   }
   const tap = async (...specs: Spec[]) => {
     await press(await point(specs))
@@ -144,7 +157,8 @@ async function browse(viewport: keyof typeof Chrome.viewports) {
     await chrome.send('Input.insertText', { text })
     await sleep(150)
   }
-  const read = (...specs: Spec[]) => evaluate<string | null>(`(${all(...specs)}).map((each) => each.textContent.replace(/\\s+/g, ' ').trim()).join(' ') || null`)
+  const read = (...specs: Spec[]) =>
+    evaluate<string | null>(`(${all(...specs)}).map((each) => each.textContent.replace(/\\s+/g, ' ').trim()).join(' ') || null`)
   const label = (...specs: Spec[]) => evaluate<string | null>(`(${all(...specs)})[0]?.textContent.replace(/\\s+/g, ' ').trim() ?? null`)
   const shoot = async (name: string) => {
     const shot = (await chrome.send('Page.captureScreenshot', { format: 'png' })) as { data: string }
@@ -153,7 +167,10 @@ async function browse(viewport: keyof typeof Chrome.viewports) {
     assert.ok((await evaluate<number>('document.documentElement.scrollWidth - innerWidth')) <= 0, name + ' overflows sideways on ' + viewport)
   }
   const raised = async () => Number((await read(channel))?.match(/\$([\d.,]+)\s*raised/)?.[1]?.replace(/,/g, ''))
-  const told = (...within: Spec[]) => evaluate<string>(`[...(${all(...within)})].flatMap((each) => [...each.querySelectorAll('[role=alert],[role=status]')]).map((each) => each.textContent.replace(/\\s+/g, ' ').trim()).join(' | ')`)
+  const told = (...within: Spec[]) =>
+    evaluate<string>(
+      `[...(${all(...within)})].flatMap((each) => [...each.querySelectorAll('[role=alert],[role=status]')]).map((each) => each.textContent.replace(/\\s+/g, ' ').trim()).join(' | ')`,
+    )
   return { all, chrome, dialogs, leaving, errors, evaluate, has, label, open, raised, read, shoot, tap, told, twice, type, until, close: () => chrome.close() }
 }
 
@@ -175,7 +192,11 @@ for (const viewport of ['desktop', 'phone'] as const) {
       const before = await page.raised()
       await page.tap(channel, rideIt)
       assert.ok(await page.until(page.has(riding, go(/^Ride it · \$5$/))), 'the ride sheet opens on Ride it · $5')
-      assert.equal(await page.evaluate('document.activeElement?.getAttribute("aria-label") === "Amount in dollars"'), viewport === 'desktop', 'the amount takes focus on a desktop, and no keyboard pops up on a phone')
+      assert.equal(
+        await page.evaluate('document.activeElement?.getAttribute("aria-label") === "Amount in dollars"'),
+        viewport === 'desktop',
+        'the amount takes focus on a desktop, and no keyboard pops up on a phone',
+      )
       await page.shoot('strip-open')
       await page.twice(riding, go(/^Ride it · \$5$/))
       assert.ok(await page.until(page.has(cheer)), 'the success sheet shows')
@@ -203,7 +224,8 @@ for (const viewport of ['desktop', 'phone'] as const) {
       await page.tap(channel, rideIt)
       assert.ok(await page.until(page.has(riding, go(/^Ride it · /))), 'the ride opens in the shared overlay')
       assert.equal(await page.evaluate(`(${page.all({ role: 'dialog' })}).length`), 1)
-      if (viewport === 'desktop') assert.ok((await page.evaluate<number>(`(${page.all(riding)})[0].getBoundingClientRect().width`)) <= 400, 'a popover, not a full-width sheet')
+      if (viewport === 'desktop')
+        assert.ok((await page.evaluate<number>(`(${page.all(riding)})[0].getBoundingClientRect().width`)) <= 400, 'a popover, not a full-width sheet')
       await page.shoot('agent-open')
       await page.tap(riding, go(/^Ride it · /))
       assert.ok(await page.until(page.has(cheer)), 'the success sheet shows')
@@ -243,7 +265,7 @@ test('a ride on a board item survives a double tap, a cancel, an empty wallet, a
       assert.ok(await page.until(`(${page.all(riding, { name: /Not enough in your wallet/, role: 'alert' })}).length > 0`))
       await page.shoot('item-broke')
       await page.tap(riding, go(/^Add funds/))
-      assert.ok(await page.evaluate(page.has(riding, go('Adding funds…'))) || /Funds added/.test(await told()), 'adding funds says it is working')
+      assert.ok((await page.evaluate(page.has(riding, go('Adding funds…')))) || /Funds added/.test(await told()), 'adding funds says it is working')
       assert.ok(await page.until(`(${page.all(riding, { name: /Funds added/, role: 'status' })}).length > 0`), 'adding funds says it worked')
       assert.match(await told(), /Your wallet has \$25\.00/)
       await page.tap(riding, pay)
@@ -254,7 +276,10 @@ test('a ride on a board item survives a double tap, a cancel, an empty wallet, a
       await page.tap(thread, rideIt)
       const owed = await page.raised()
       await page.tap(riding, pay)
-      assert.ok(await page.until(`(${page.all(riding, { name: /^Sent, but not counted yet/, role: 'status' })}).length > 0`), 'an uncounted ride says it was sent')
+      assert.ok(
+        await page.until(`(${page.all(riding, { name: /^Sent, but not counted yet/, role: 'status' })}).length > 0`),
+        'an uncounted ride says it was sent',
+      )
       assert.match(await told(), /Trying again by itself\. Nothing is paid twice\./)
       await page.shoot('item-owed')
       assert.ok(await page.until(page.has(cheer), 20_000), 'the owed ride is counted by itself')
@@ -452,7 +477,12 @@ test('a sub-item and a new swarm survive a cancel, an empty wallet, a ride sent 
 
       await draft('uncounted', 'A lemma counted late')
       await page.tap(adding, add)
-      assert.ok(await page.until(`/A lemma counted late · \\$1 ?Sent, not counted yet\\. Trying again/.test([...document.querySelectorAll('[role=alert],[role=status]')].map((each) => each.textContent).join(' | '))`), 'the thread keeps the uncounted sub-item and says it is trying again: ' + (await page.told()))
+      assert.ok(
+        await page.until(
+          `/A lemma counted late · \\$1 ?Sent, not counted yet\\. Trying again/.test([...document.querySelectorAll('[role=alert],[role=status]')].map((each) => each.textContent).join(' | '))`,
+        ),
+        'the thread keeps the uncounted sub-item and says it is trying again: ' + (await page.told()),
+      )
       await page.shoot('sub-owed')
       assert.ok(await page.until(page.has(cheer), 20_000), 'the uncounted sub-item is counted by itself, with its sheet closed')
       await sleep(1000)
@@ -498,7 +528,10 @@ test('a sub-item and a new swarm survive a cancel, an empty wallet, a ride sent 
 
       await ask('reject')
       await page.tap(start)
-      assert.ok(await shows('alert', /cannot be counted/), 'a refused start says so: ' + viewport + ' ' + (await page.evaluate<string>('location.pathname')) + ' ' + (await page.told()))
+      assert.ok(
+        await shows('alert', /cannot be counted/),
+        'a refused start says so: ' + viewport + ' ' + (await page.evaluate<string>('location.pathname')) + ' ' + (await page.told()),
+      )
       assert.ok(await page.evaluate(page.has({ name: /^0x/, role: 'link' })), 'a refusal links the transaction')
       await page.shoot('new-refused')
       assert.equal(await page.evaluate('window.__cheers'), 0)
@@ -519,7 +552,11 @@ test('a declined Add funds from the account menu says so and changes nothing', a
       assert.ok(await page.until(page.has(item)), 'the account menu opens')
       await page.tap(item)
       assert.ok(await page.until(`(${page.all({ name: 'Cancelled.', role: 'status' })}).length > 0`), 'a declined top-up says it was cancelled')
-      assert.match(await page.evaluate<string>(`(${page.all(item)})[0]?.closest('[role=menu]')?.textContent ?? ''`), /\$0\.00 in your wallet/, 'and the wallet holds what it held')
+      assert.match(
+        await page.evaluate<string>(`(${page.all(item)})[0]?.closest('[role=menu]')?.textContent ?? ''`),
+        /\$0\.00 in your wallet/,
+        'and the wallet holds what it held',
+      )
       assert.ok(await page.evaluate(`!(${page.all(item)})[0].disabled`), 'Add funds can be tried again')
       await page.shoot('fund-declined')
       await page.tap(channel, { role: 'heading' })
@@ -592,14 +629,23 @@ test('a free nickname page starts its swarm in one go and stays at its address',
 })
 
 async function remember(page: Awaited<ReturnType<typeof browse>>, owed?: unknown) {
-  await page.evaluate(`localStorage.setItem('swarms.session', ${JSON.stringify(JSON.stringify({ address: ana.address, token: ana.token }))})${owed ? `; localStorage.setItem('swarms.owed', ${JSON.stringify(JSON.stringify([owed]))})` : ''}`)
+  await page.evaluate(
+    `localStorage.setItem('swarms.session', ${JSON.stringify(JSON.stringify({ address: ana.address, token: ana.token }))})${owed ? `; localStorage.setItem('swarms.owed', ${JSON.stringify(JSON.stringify([owed]))})` : ''}`,
+  )
 }
 
 test('on the mock gateway, an owed ride waits out a network drop and resumes after a reload, counted once', async () => {
-  const made = await ana.call<{ id: string }>('POST', '/v1/swarms', { form: 'tree', goal: 'Check that owed rides resume, on mocks.', template: 'cheap', title: 'Owed rides (e2e)' })
+  const made = await ana.call<{ id: string }>('POST', '/v1/swarms', {
+    form: 'tree',
+    goal: 'Check that owed rides resume, on mocks.',
+    template: 'cheap',
+    title: 'Owed rides (e2e)',
+  })
   assert.ok(made.status === 201 || made.status === 200, JSON.stringify(made.body))
   const id = made.body.id
-  const pledged = async () => (await dev.call<{ nodes: { id: string; money: { pledged: string } }[] }>('GET', `/v1/swarms/${id}/tree`)).body.nodes.find((node) => node.id === 'root')?.money.pledged
+  const pledged = async () =>
+    (await dev.call<{ nodes: { id: string; money: { pledged: string } }[] }>('GET', `/v1/swarms/${id}/tree`)).body.nodes.find((node) => node.id === 'root')
+      ?.money.pledged
   const owe = (amount: string) => {
     const paid = ana.pay(id, amount, 'n:root')
     return { amount: amount + '.000000', hash: paid.hash, node: 'root', note: '', swarm: id }
@@ -646,7 +692,11 @@ test('on the mock gateway, an owed ride waits out a network drop and resumes aft
 })
 
 test('on the mock gateway, a rider attaches a key under Use your own AI and runs a swarm they ride on it', async () => {
-  const made = await ana.call<{ id: string }>('POST', '/v1/swarms', { goal: 'Check that a rider runs a swarm on their own AI, on mocks.', template: 'cheap', title: 'Own AI (e2e)' })
+  const made = await ana.call<{ id: string }>('POST', '/v1/swarms', {
+    goal: 'Check that a rider runs a swarm on their own AI, on mocks.',
+    template: 'cheap',
+    title: 'Own AI (e2e)',
+  })
   assert.ok(made.status === 201 || made.status === 200, JSON.stringify(made.body))
   const id = made.body.id
   const page = await browse('desktop')
@@ -670,7 +720,10 @@ test('on the mock gateway, a rider attaches a key under Use your own AI and runs
     const own = { name: /^Run on my own AI/, role: 'checkbox' } as const
     assert.ok(await page.until(page.has(riding, own)), 'the ride box offers the rider their own AI')
     await page.tap(riding, own)
-    assert.ok(await page.until(page.has(riding, { name: /runs on Codex: connect an OpenAI key/, role: 'alert' })), 'a Codex swarm asks for an OpenAI key, not the Anthropic one')
+    assert.ok(
+      await page.until(page.has(riding, { name: /runs on Codex: connect an OpenAI key/, role: 'alert' })),
+      'a Codex swarm asks for an OpenAI key, not the Anthropic one',
+    )
     assert.ok(await page.evaluate(page.has(riding, { name: /Use your own AI/, role: 'link' })), 'and links to where it is attached')
     assert.equal(await page.evaluate(`(${page.all(riding, own)})[0]?.checked`), false)
     await page.shoot('own-ai-codex')
@@ -692,9 +745,14 @@ test('on the mock gateway, a rider attaches a key under Use your own AI and runs
     await page.tap(riding, own)
     assert.ok(await page.until(`(${page.all(riding, own)})[0]?.checked === false`), 'the rider hands it back')
     assert.equal((await dev.call<{ ai: unknown }>('GET', `/v1/swarms/${id}`)).body.ai ?? null, null)
-    const tree = await ana.call<{ id: string }>('POST', '/v1/swarms', { form: 'tree', goal: 'A tree swarm, whose items run on its own money.', template: 'cheap', title: 'Own AI tree (e2e)' })
+    const tree = await ana.call<{ id: string }>('POST', '/v1/swarms', {
+      form: 'tree',
+      goal: 'A tree swarm, whose items run on its own money.',
+      template: 'cheap',
+      title: 'Own AI tree (e2e)',
+    })
     const refused = await ana.call<{ detail: string }>('POST', `/v1/swarms/${tree.body.id}/ai`, { on: true })
-    assert.equal(refused.status, 409, 'a tree swarm cannot claim to run on a rider\'s AI, since its items never take credentials')
+    assert.equal(refused.status, 409, "a tree swarm cannot claim to run on a rider's AI, since its items never take credentials")
     assert.deepEqual(page.errors, [])
   } finally {
     await page.close()

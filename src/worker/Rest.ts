@@ -238,7 +238,7 @@ app.get('/v1/swarms/:id/search', async (c) =>
 
 app.get('/v1/swarms/:id/live', async (c) => stream(await Operations.live(c.env, { swarm: c.req.param('id') }, c.req.raw.signal, c.req.query('after'))))
 
-app.get('/v1/swarms/:id/wait', async (c) => Problem.respond(await Operations.wait(c.env, { ...c.req.query(), swarm: c.req.param('id') }, c.req.raw.signal)))
+app.get('/v1/swarms/:id/wait', async (c) => Problem.respond(await Operations.polled(c.env, { ...c.req.query(), swarm: c.req.param('id') }, c.req.raw.signal)))
 
 app.post('/v1/swarms/:id/contributions', async (c) => contributed(await Operations.contribute(c.env, { ...(await body(c.req.raw)), swarm: c.req.param('id') })))
 

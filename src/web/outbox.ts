@@ -14,7 +14,17 @@ export type Event = { type: 'send' } | { type: 'queue' } | { error: string; type
 
 export function step(draft: Draft, event: Event): Draft | null {
   const { after, at, author, client, parent, place, steer, text, topic } = draft
-  const base: Base = { after, at, author, client, place, text, ...(parent !== undefined ? { parent } : {}), ...(steer ? { steer } : {}), ...(topic !== undefined ? { topic } : {}) }
+  const base: Base = {
+    after,
+    at,
+    author,
+    client,
+    place,
+    text,
+    ...(parent !== undefined ? { parent } : {}),
+    ...(steer ? { steer } : {}),
+    ...(topic !== undefined ? { topic } : {}),
+  }
   if (event.type === 'send') return draft.state === 'queued' || draft.state === 'failed' ? { ...base, state: 'sending' } : null
   if (event.type === 'queue') return draft.state === 'sending' ? { ...base, state: 'queued' } : null
   if (event.type === 'fail') return draft.state === 'sending' ? { ...base, error: event.error, state: 'failed' } : null
@@ -25,11 +35,11 @@ export type Shown = Said & { client?: string; error?: string; sending?: Exclude<
 
 export type Sender = (draft: Draft) => Promise<Said>
 
-const drafts = new Map<string, Draft>()
-const listeners = new Map<string, Set<() => void>>()
-const lists = new Map<string, readonly Draft[]>()
-const senders = new Map<string, Sender>()
-const keys = new Map<string, string>()
+const drafts = new Map<string, Draft>([])
+const listeners = new Map<string, Set<() => void>>([])
+const lists = new Map<string, readonly Draft[]>([])
+const senders = new Map<string, Sender>([])
+const keys = new Map<string, string>([])
 const none: readonly Draft[] = Object.freeze([])
 
 function ping(place: string) {
@@ -67,7 +77,20 @@ export function shown(place: string, messages: readonly Said[], list: readonly D
       extra.push({ ...draft.message, client: draft.client })
       return
     }
-    extra.push({ artifact: null, at: draft.at, author: draft.author as `0x${string}`, client: draft.client, id: Number.MAX_SAFE_INTEGER - list.length + index, mentions: [], sending: draft.state, steer: draft.steer ?? null, text: draft.text.trim(), ...(draft.state === 'failed' ? { error: draft.error } : {}), ...(draft.parent !== undefined ? { parent: draft.parent } : {}), ...(draft.topic !== undefined ? { node: draft.topic } : {}) })
+    extra.push({
+      artifact: null,
+      at: draft.at,
+      author: draft.author as `0x${string}`,
+      client: draft.client,
+      id: Number.MAX_SAFE_INTEGER - list.length + index,
+      mentions: [],
+      sending: draft.state,
+      steer: draft.steer ?? null,
+      text: draft.text.trim(),
+      ...(draft.state === 'failed' ? { error: draft.error } : {}),
+      ...(draft.parent !== undefined ? { parent: draft.parent } : {}),
+      ...(draft.topic !== undefined ? { node: draft.topic } : {}),
+    })
   })
   const kept: Shown[] = messages.map((message) => {
     const client = keys.get(`${place}:${message.id}`)
@@ -114,8 +137,22 @@ function again(draft: Draft | undefined) {
   if (next) run(next)
 }
 
-export function send(place: string, input: { after: number; author: string; parent?: number | undefined; steer?: Steer | undefined; text: string; topic?: string | undefined }) {
-  const draft: Draft = { after: input.after, at: Date.now(), author: input.author, client: crypto.randomUUID(), place, state: 'sending', text: input.text, ...(input.parent !== undefined ? { parent: input.parent } : {}), ...(input.steer ? { steer: input.steer } : {}), ...(input.topic !== undefined ? { topic: input.topic } : {}) }
+export function send(
+  place: string,
+  input: { after: number; author: string; parent?: number | undefined; steer?: Steer | undefined; text: string; topic?: string | undefined },
+) {
+  const draft: Draft = {
+    after: input.after,
+    at: Date.now(),
+    author: input.author,
+    client: crypto.randomUUID(),
+    place,
+    state: 'sending',
+    text: input.text,
+    ...(input.parent !== undefined ? { parent: input.parent } : {}),
+    ...(input.steer ? { steer: input.steer } : {}),
+    ...(input.topic !== undefined ? { topic: input.topic } : {}),
+  }
   if (typeof navigator !== 'undefined' && navigator.onLine === false) set({ ...draft, state: 'queued' } satisfies Draft)
   else run(draft)
   return draft.client
@@ -175,7 +212,7 @@ export function flip(list: readonly Reaction[] | undefined, emoji: string, me: s
   return out.filter((each) => each.who.length)
 }
 
-const flights = new Map<string, { emoji: string; me: string; on: boolean; turn: number }>()
+const flights = new Map<string, { emoji: string; me: string; on: boolean; turn: number }>([])
 
 let turns = 0
 

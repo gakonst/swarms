@@ -52,17 +52,31 @@ export function Picker(props: { anchor: HTMLElement | null; onClose: () => void;
     <Overlay anchor={props.anchor} className="emoji-card" label="Add a reaction" onClose={props.onClose}>
       {used.length > 0 && (
         <div className="emoji-row" aria-label="Recent">
-          {used.map((emoji) => <button aria-label={emoji} className="emoji" key={emoji} onClick={() => pick(emoji)} type="button">{emoji}</button>)}
+          {used.map((emoji) => (
+            <button aria-label={emoji} className="emoji" key={emoji} onClick={() => pick(emoji)} type="button">
+              {emoji}
+            </button>
+          ))}
         </div>
       )}
       <div className="emoji-row" aria-label="Reactions">
-        {Emoji.emojis.map((emoji) => <button aria-label={emoji} className="emoji" key={emoji} onClick={() => pick(emoji)} type="button">{emoji}</button>)}
+        {Emoji.emojis.map((emoji) => (
+          <button aria-label={emoji} className="emoji" key={emoji} onClick={() => pick(emoji)} type="button">
+            {emoji}
+          </button>
+        ))}
       </div>
     </Overlay>
   )
 }
 
-export function Chips(props: { me: string | undefined; name: (address: string) => string; onAdd?: ((anchor: HTMLElement) => void) | undefined; onToggle?: ((emoji: string, on: boolean) => void) | undefined; reactions: readonly Reaction[] | undefined }) {
+export function Chips(props: {
+  me: string | undefined
+  name: (address: string) => string
+  onAdd?: ((anchor: HTMLElement) => void) | undefined
+  onToggle?: ((emoji: string, on: boolean) => void) | undefined
+  reactions: readonly Reaction[] | undefined
+}) {
   const list = props.reactions ?? []
   if (!list.length) return null
   const me = props.me?.toLowerCase()
@@ -72,7 +86,16 @@ export function Chips(props: { me: string | undefined; name: (address: string) =
         const mine = !!me && each.who.some((address) => address.toLowerCase() === me)
         const names = each.who.map(props.name).join(', ')
         return (
-          <button aria-label={`${each.emoji} ${each.who.length}: ${names}`} aria-pressed={mine} className="react" disabled={!props.onToggle} key={each.emoji} onClick={() => props.onToggle?.(each.emoji, !mine)} title={names} type="button">
+          <button
+            aria-label={`${each.emoji} ${each.who.length}: ${names}`}
+            aria-pressed={mine}
+            className="react"
+            disabled={!props.onToggle}
+            key={each.emoji}
+            onClick={() => props.onToggle?.(each.emoji, !mine)}
+            title={names}
+            type="button"
+          >
             <span aria-hidden="true">{each.emoji}</span>
             <b>{each.who.length}</b>
           </button>
@@ -109,8 +132,16 @@ export function Acts(props: { onReact?: ((anchor: HTMLElement) => void) | undefi
   if (!props.onReact && !props.onReply) return null
   return (
     <div className="msg-acts">
-      {props.onReact && <button aria-label="Add a reaction" onClick={(event) => props.onReact?.(event.currentTarget)} title="Add a reaction" type="button"><Smile /></button>}
-      {props.onReply && <button aria-label="Reply in thread" onClick={props.onReply} title="Reply in thread" type="button"><Bubble /></button>}
+      {props.onReact && (
+        <button aria-label="Add a reaction" onClick={(event) => props.onReact?.(event.currentTarget)} title="Add a reaction" type="button">
+          <Smile />
+        </button>
+      )}
+      {props.onReply && (
+        <button aria-label="Reply in thread" onClick={props.onReply} title="Reply in thread" type="button">
+          <Bubble />
+        </button>
+      )}
     </div>
   )
 }

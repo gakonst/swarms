@@ -89,7 +89,8 @@ async function browse(viewport: keyof typeof Chrome.viewports) {
   await chrome.send('Network.enable')
   await chrome.send('Emulation.setDeviceMetricsOverride', { deviceScaleFactor: 1, height: size.height, mobile: size.mobile, width: size.width })
   await chrome.send('Emulation.setTouchEmulationEnabled', size.mobile ? { enabled: true, maxTouchPoints: 5 } : { enabled: false })
-  const evaluate = async <value>(expression: string) => ((await chrome.send('Runtime.evaluate', { awaitPromise: true, expression, returnByValue: true })) as { result?: { value?: value } }).result?.value as value
+  const evaluate = async <value>(expression: string) =>
+    ((await chrome.send('Runtime.evaluate', { awaitPromise: true, expression, returnByValue: true })) as { result?: { value?: value } }).result?.value as value
   const until = async (expression: string, ms = 20_000) => {
     const end = Date.now() + ms
     while (Date.now() < end) {
@@ -103,11 +104,23 @@ async function browse(viewport: keyof typeof Chrome.viewports) {
     if (delay.refuse && params.request.method === 'POST' && /\/chat$/.test(params.request.url)) {
       delay.refuse = false
       const body = Buffer.from(JSON.stringify({ code: 'rate_limited', detail: 'At most 10 messages a minute in a room; wait a moment.' })).toString('base64')
-      return void chrome.send('Fetch.fulfillRequest', { body, requestId: params.requestId, responseCode: 429, responseHeaders: [{ name: 'content-type', value: 'application/json' }] }).catch(() => {})
+      return void chrome
+        .send('Fetch.fulfillRequest', {
+          body,
+          requestId: params.requestId,
+          responseCode: 429,
+          responseHeaders: [{ name: 'content-type', value: 'application/json' }],
+        })
+        .catch(() => {})
     }
     setTimeout(() => void chrome.send('Fetch.continueRequest', { requestId: params.requestId }).catch(() => {}), delay.ms)
   })
-  await chrome.send('Fetch.enable', { patterns: [{ requestStage: 'Request', resourceType: 'Fetch', urlPattern: '*' }, { requestStage: 'Request', resourceType: 'XHR', urlPattern: '*' }] })
+  await chrome.send('Fetch.enable', {
+    patterns: [
+      { requestStage: 'Request', resourceType: 'Fetch', urlPattern: '*' },
+      { requestStage: 'Request', resourceType: 'XHR', urlPattern: '*' },
+    ],
+  })
   const open = async (route: string) => {
     delay.ms = 0
     await chrome.send('Page.navigate', { url: dev.url + route })
@@ -118,7 +131,11 @@ async function browse(viewport: keyof typeof Chrome.viewports) {
     delay.ms = latency
   }
   const center = async (selector: string) => {
-    const at = await evaluate<{ x: number; y: number } | null>('(() => { const found = document.querySelector(' + JSON.stringify(selector) + '); if (!found) return null; found.scrollIntoView({ block: "nearest" }); const box = found.getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 } })()')
+    const at = await evaluate<{ x: number; y: number } | null>(
+      '(() => { const found = document.querySelector(' +
+        JSON.stringify(selector) +
+        '); if (!found) return null; found.scrollIntoView({ block: "nearest" }); const box = found.getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 } })()',
+    )
     assert.ok(at, 'nothing at ' + selector)
     return at
   }
@@ -127,7 +144,9 @@ async function browse(viewport: keyof typeof Chrome.viewports) {
     if (size.mobile) {
       await chrome.send('Input.dispatchTouchEvent', { touchPoints: [{ x: at.x, y: at.y }], type: 'touchStart' })
       await chrome.send('Input.dispatchTouchEvent', { touchPoints: [], type: 'touchEnd' })
-    } else for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await chrome.send('Input.dispatchMouseEvent', { button: 'left', clickCount: 1, type, x: at.x, y: at.y })
+    } else
+      for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased'])
+        await chrome.send('Input.dispatchMouseEvent', { button: 'left', clickCount: 1, type, x: at.x, y: at.y })
   }
   const measure = async (spec: { area?: string; attr?: string; node: string; text: string; value?: string }, act: () => Promise<void>) => {
     await evaluate('window.__marks = (' + probe + ')(' + JSON.stringify(spec) + '); 0')
@@ -139,11 +158,15 @@ async function browse(viewport: keyof typeof Chrome.viewports) {
     await chrome.send('Input.insertText', { text })
     await sleep(100)
     if (size.mobile) await press(button)
-    else await chrome.send('Input.dispatchKeyEvent', { code: 'Enter', key: 'Enter', type: 'rawKeyDown', windowsVirtualKeyCode: 13 }), await chrome.send('Input.dispatchKeyEvent', { code: 'Enter', key: 'Enter', type: 'keyUp', windowsVirtualKeyCode: 13 })
+    else
+      (await chrome.send('Input.dispatchKeyEvent', { code: 'Enter', key: 'Enter', type: 'rawKeyDown', windowsVirtualKeyCode: 13 }),
+        await chrome.send('Input.dispatchKeyEvent', { code: 'Enter', key: 'Enter', type: 'keyUp', windowsVirtualKeyCode: 13 }))
   }
   const signIn = async () => {
     await open('/faq')
-    await evaluate('localStorage.setItem("swarms.session", JSON.stringify({ address: ' + JSON.stringify(ana.address) + ', token: ' + JSON.stringify(ana.token) + ' }))')
+    await evaluate(
+      'localStorage.setItem("swarms.session", JSON.stringify({ address: ' + JSON.stringify(ana.address) + ', token: ' + JSON.stringify(ana.token) + ' }))',
+    )
   }
   const shoot = async (name: string) => {
     const shot = (await chrome.send('Page.captureScreenshot', { format: 'png' })) as { data: string }
@@ -154,7 +177,12 @@ async function browse(viewport: keyof typeof Chrome.viewports) {
 }
 
 function note(viewport: string, action: string, marks: Marks) {
-  const row = { action, viewport, latency, ...Object.fromEntries(Object.entries(marks).map(([key, value]) => [key, typeof value === 'number' ? Math.round(value) : value])) }
+  const row = {
+    action,
+    viewport,
+    latency,
+    ...Object.fromEntries(Object.entries(marks).map(([key, value]) => [key, typeof value === 'number' ? Math.round(value) : value])),
+  }
   rows.push(row)
   console.log(JSON.stringify(row))
   return marks
@@ -166,73 +194,133 @@ function instant(marks: Marks, what: string) {
 }
 
 for (const viewport of ['desktop', 'phone'] as const) {
-  test('on a ' + viewport + ' a message, a reply, a reaction and #general show before the server answers, then settle in place', { timeout: 240_000 }, async () => {
-    const page = await browse(viewport)
-    try {
-      await page.signIn()
-      await page.open('/s/' + first)
-      assert.ok(await page.until('!!document.querySelector(".chat textarea[aria-label=Message]")'), 'the room composer shows')
-      await page.slow()
-      const text = 'instant ' + viewport + ' ' + Date.now()
-      const said = note(viewport, 'room message', await page.measure({ area: '.chat textarea[aria-label=Message]', node: '.chat-list .msg', text }, () => page.send('.chat textarea[aria-label=Message]', '.chat .chat-send', text)))
-      await page.shoot('room')
-      instant(said, 'the room message')
-      if (!measuring) {
-        assert.ok(said.cleared !== undefined && said.cleared < 150, 'the composer cleared after ' + said.cleared + ' ms')
-        assert.ok(said.sent !== undefined && said.sent >= latency, 'it settled when the server answered')
-        assert.equal(said.same, true, 'the server copy kept the node')
-        assert.equal(said.shift, 0, 'the server copy did not move anything')
-      }
-      await sleep(1000)
-      assert.equal(await page.evaluate<number>('[...document.querySelectorAll(".chat-list .msg")].filter((each) => each.textContent.includes(' + JSON.stringify(text) + ')).length'), 1, 'one copy after the echo')
-
-      if (!measuring && viewport === 'desktop') {
-        const conditions = { downloadThroughput: -1, latency: 0, uploadThroughput: -1 }
-        await page.chrome.send('Network.emulateNetworkConditions', { ...conditions, offline: true })
-        const away = 'offline ' + Date.now()
-        await page.send('.chat textarea[aria-label=Message]', '.chat .chat-send', away)
-        assert.ok(await page.until('[...document.querySelectorAll(".chat-list .msg[data-sending]")].some((each) => each.textContent.includes(' + JSON.stringify(away) + '))', 5000), 'an offline message shows as waiting')
+  test(
+    'on a ' + viewport + ' a message, a reply, a reaction and #general show before the server answers, then settle in place',
+    { timeout: 240_000 },
+    async () => {
+      const page = await browse(viewport)
+      try {
+        await page.signIn()
+        await page.open('/s/' + first)
+        assert.ok(await page.until('!!document.querySelector(".chat textarea[aria-label=Message]")'), 'the room composer shows')
+        await page.slow()
+        const text = 'instant ' + viewport + ' ' + Date.now()
+        const said = note(
+          viewport,
+          'room message',
+          await page.measure({ area: '.chat textarea[aria-label=Message]', node: '.chat-list .msg', text }, () =>
+            page.send('.chat textarea[aria-label=Message]', '.chat .chat-send', text),
+          ),
+        )
+        await page.shoot('room')
+        instant(said, 'the room message')
+        if (!measuring) {
+          assert.ok(said.cleared !== undefined && said.cleared < 150, 'the composer cleared after ' + said.cleared + ' ms')
+          assert.ok(said.sent !== undefined && said.sent >= latency, 'it settled when the server answered')
+          assert.equal(said.same, true, 'the server copy kept the node')
+          assert.equal(said.shift, 0, 'the server copy did not move anything')
+        }
         await sleep(1000)
-        await page.chrome.send('Network.emulateNetworkConditions', { ...conditions, offline: false })
-        assert.ok(await page.until('[...document.querySelectorAll(".chat-list .msg")].filter((each) => each.textContent.includes(' + JSON.stringify(away) + ') && !each.closest("[data-sending]")).length === 1', 30_000), 'it sends once, back online')
-        await sleep(1000)
-        assert.equal(await page.evaluate<number>('[...document.querySelectorAll(".chat-list .msg")].filter((each) => each.textContent.includes(' + JSON.stringify(away) + ')).length'), 1)
+        assert.equal(
+          await page.evaluate<number>(
+            '[...document.querySelectorAll(".chat-list .msg")].filter((each) => each.textContent.includes(' + JSON.stringify(text) + ')).length',
+          ),
+          1,
+          'one copy after the echo',
+        )
 
-        page.delay.refuse = true
-        const refused = 'refused ' + Date.now()
-        await page.send('.chat textarea[aria-label=Message]', '.chat .chat-send', refused)
-        const failed = '[...document.querySelectorAll(".chat-list .msg[data-sending=failed]")].find((each) => each.textContent.includes(' + JSON.stringify(refused) + '))'
-        assert.ok(await page.until('!!' + failed, 5000), 'a refused message stays, marked not sent')
-        assert.match(await page.evaluate<string>(failed + '.querySelector(".msg-unsent").textContent'), /Not sent: At most 10 messages.*Retry/)
-        await page.shoot('refused')
-        await page.evaluate(failed + '.querySelector(".msg-unsent button").click()')
-        assert.ok(await page.until('[...document.querySelectorAll(".chat-list .msg")].filter((each) => each.textContent.includes(' + JSON.stringify(refused) + ') && !each.closest("[data-sending]")).length === 1', 10_000), 'Retry sends it once')
+        if (!measuring && viewport === 'desktop') {
+          const conditions = { downloadThroughput: -1, latency: 0, uploadThroughput: -1 }
+          await page.chrome.send('Network.emulateNetworkConditions', { ...conditions, offline: true })
+          const away = 'offline ' + Date.now()
+          await page.send('.chat textarea[aria-label=Message]', '.chat .chat-send', away)
+          assert.ok(
+            await page.until(
+              '[...document.querySelectorAll(".chat-list .msg[data-sending]")].some((each) => each.textContent.includes(' + JSON.stringify(away) + '))',
+              5000,
+            ),
+            'an offline message shows as waiting',
+          )
+          await sleep(1000)
+          await page.chrome.send('Network.emulateNetworkConditions', { ...conditions, offline: false })
+          assert.ok(
+            await page.until(
+              '[...document.querySelectorAll(".chat-list .msg")].filter((each) => each.textContent.includes(' +
+                JSON.stringify(away) +
+                ') && !each.closest("[data-sending]")).length === 1',
+              30_000,
+            ),
+            'it sends once, back online',
+          )
+          await sleep(1000)
+          assert.equal(
+            await page.evaluate<number>(
+              '[...document.querySelectorAll(".chat-list .msg")].filter((each) => each.textContent.includes(' + JSON.stringify(away) + ')).length',
+            ),
+            1,
+          )
+
+          page.delay.refuse = true
+          const refused = 'refused ' + Date.now()
+          await page.send('.chat textarea[aria-label=Message]', '.chat .chat-send', refused)
+          const failed =
+            '[...document.querySelectorAll(".chat-list .msg[data-sending=failed]")].find((each) => each.textContent.includes(' + JSON.stringify(refused) + '))'
+          assert.ok(await page.until('!!' + failed, 5000), 'a refused message stays, marked not sent')
+          assert.match(await page.evaluate<string>(failed + '.querySelector(".msg-unsent").textContent'), /Not sent: At most 10 messages.*Retry/)
+          await page.shoot('refused')
+          await page.evaluate(failed + '.querySelector(".msg-unsent button").click()')
+          assert.ok(
+            await page.until(
+              '[...document.querySelectorAll(".chat-list .msg")].filter((each) => each.textContent.includes(' +
+                JSON.stringify(refused) +
+                ') && !each.closest("[data-sending]")).length === 1',
+              10_000,
+            ),
+            'Retry sends it once',
+          )
+        }
+
+        const chip = '.chat-list .msg .reacts .react[aria-label^="👍"]'
+        const pressed = await page.evaluate<string>('document.querySelector(' + JSON.stringify(chip) + ')?.getAttribute("aria-pressed")')
+        const reacted = note(
+          viewport,
+          'reaction',
+          await page.measure({ attr: 'aria-pressed', node: chip, text: '👍', value: pressed === 'true' ? 'false' : 'true' }, () => page.press(chip)),
+        )
+        instant(reacted, 'the reaction')
+        await sleep(800)
+
+        await page.evaluate('document.querySelector(".chat-list .msg button[aria-label=\\"Reply in thread\\"]")?.click()')
+        assert.ok(await page.until('!!document.querySelector("textarea[aria-label=\\"Reply in thread\\"]")'), 'the thread opens')
+        assert.ok(await page.until('!!document.querySelector(".chat-thread .chat-thread-rule")'), 'the thread loads')
+        await page.slow()
+        const reply = 'reply ' + viewport + ' ' + Date.now()
+        const replied = note(
+          viewport,
+          'thread reply',
+          await page.measure({ area: 'textarea[aria-label="Reply in thread"]', node: '.chat-thread .msg', text: reply }, () =>
+            page.send('textarea[aria-label="Reply in thread"]', '.chat-thread .chat-send', reply),
+          ),
+        )
+        instant(replied, 'the reply')
+
+        await page.open('/')
+        assert.ok(await page.until('!!document.querySelector("textarea[aria-label=\\"Message #general\\"]")'), 'the #general composer shows')
+        await page.slow()
+        const shout = 'general ' + viewport + ' ' + Date.now()
+        const shouted = note(
+          viewport,
+          '#general message',
+          await page.measure({ area: 'textarea[aria-label="Message #general"]', node: '.general-row', text: shout }, () =>
+            page.send('textarea[aria-label="Message #general"]', '.general .chat-send', shout),
+          ),
+        )
+        instant(shouted, 'the #general message')
+      } finally {
+        await page.close()
       }
-
-      const chip = '.chat-list .msg .reacts .react[aria-label^="👍"]'
-      const pressed = await page.evaluate<string>('document.querySelector(' + JSON.stringify(chip) + ')?.getAttribute("aria-pressed")')
-      const reacted = note(viewport, 'reaction', await page.measure({ attr: 'aria-pressed', node: chip, text: '👍', value: pressed === 'true' ? 'false' : 'true' }, () => page.press(chip)))
-      instant(reacted, 'the reaction')
-      await sleep(800)
-
-      await page.evaluate('document.querySelector(".chat-list .msg button[aria-label=\\"Reply in thread\\"]")?.click()')
-      assert.ok(await page.until('!!document.querySelector("textarea[aria-label=\\"Reply in thread\\"]")'), 'the thread opens')
-      assert.ok(await page.until('!!document.querySelector(".chat-thread .chat-thread-rule")'), 'the thread loads')
-      await page.slow()
-      const reply = 'reply ' + viewport + ' ' + Date.now()
-      const replied = note(viewport, 'thread reply', await page.measure({ area: 'textarea[aria-label="Reply in thread"]', node: '.chat-thread .msg', text: reply }, () => page.send('textarea[aria-label="Reply in thread"]', '.chat-thread .chat-send', reply)))
-      instant(replied, 'the reply')
-
-      await page.open('/')
-      assert.ok(await page.until('!!document.querySelector("textarea[aria-label=\\"Message #general\\"]")'), 'the #general composer shows')
-      await page.slow()
-      const shout = 'general ' + viewport + ' ' + Date.now()
-      const shouted = note(viewport, '#general message', await page.measure({ area: 'textarea[aria-label="Message #general"]', node: '.general-row', text: shout }, () => page.send('textarea[aria-label="Message #general"]', '.general .chat-send', shout)))
-      instant(shouted, 'the #general message')
-    } finally {
-      await page.close()
-    }
-  })
+    },
+  )
 
   test('on a ' + viewport + ' switching swarms and tabs renders from the store', { timeout: 240_000 }, async () => {
     const page = await browse(viewport)
@@ -243,7 +331,10 @@ for (const viewport of ['desktop', 'phone'] as const) {
       await page.open('/s/' + first)
       assert.ok(await page.until('!!document.querySelector(".chat-list .msg")'), 'the room shows')
       await page.slow()
-      for (const [action, target] of [['switch swarm (visited)', second], ['switch back (visited)', first]] as const) {
+      for (const [action, target] of [
+        ['switch swarm (visited)', second],
+        ['switch back (visited)', first],
+      ] as const) {
         const title = target === first ? 'Instant first (e2e)' : 'Instant second (e2e)'
         const link = 'a.server[title^="' + title + '"]'
         if (viewport === 'phone') await page.evaluate('document.querySelector(' + JSON.stringify(link) + ')?.scrollIntoView()')
@@ -263,10 +354,14 @@ for (const viewport of ['desktop', 'phone'] as const) {
 
       await page.evaluate('document.querySelector(".strip-edit")?.click()')
       assert.ok(await page.until('!!document.querySelector("form[aria-label=\\"Edit this swarm\\"] .edit-field input")'), 'the edit card opens')
-      await page.evaluate('(() => { const input = document.querySelector("form[aria-label=\\"Edit this swarm\\"] .edit-field input"); input.focus(); input.select() })()')
+      await page.evaluate(
+        '(() => { const input = document.querySelector("form[aria-label=\\"Edit this swarm\\"] .edit-field input"); input.focus(); input.select() })()',
+      )
       const renamed = 'Instant first (e2e) ' + viewport
       await page.chrome.send('Input.insertText', { text: renamed })
-      const saved = await page.measure({ node: '.strip-title', text: renamed }, () => page.evaluate('document.querySelector("form[aria-label=\\"Edit this swarm\\"] button[type=submit]")?.click()'))
+      const saved = await page.measure({ node: '.strip-title', text: renamed }, () =>
+        page.evaluate('document.querySelector("form[aria-label=\\"Edit this swarm\\"] button[type=submit]")?.click()'),
+      )
       note(viewport, 'admin rename', saved)
       instant(saved, 'the rename')
     } finally {
@@ -274,4 +369,3 @@ for (const viewport of ['desktop', 'phone'] as const) {
     }
   })
 }
-

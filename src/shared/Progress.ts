@@ -8,7 +8,15 @@ export type Step = { commit: string; kept: boolean; merged: string | null; text:
 
 export type Line = { explores: string; found: string; from?: string | null; merged: boolean; name: string; state: State }
 
-export type Progress = { better: 'higher' | 'lower'; branches: Line[]; goal: number | null; main: Step[]; metric: string; source: 'git' | 'artifact'; title: string }
+export type Progress = {
+  better: 'higher' | 'lower'
+  branches: Line[]
+  goal: number | null
+  main: Step[]
+  metric: string
+  source: 'git' | 'artifact'
+  title: string
+}
 
 export type Commit = { date: string | null; message: string; parents: string[]; sha: string }
 
@@ -24,7 +32,13 @@ function words(value: unknown, most: number) {
 
 function state(value: unknown): State {
   const text = words(value, cap.stateChars).toLowerCase()
-  return (states as readonly string[]).includes(text) ? (text as State) : /dead|drop|abandon|fail/.test(text) ? 'dead end' : /done|finish|complete|merged/.test(text) ? 'done' : 'exploring'
+  return (states as readonly string[]).includes(text)
+    ? (text as State)
+    : /dead|drop|abandon|fail/.test(text)
+      ? 'dead end'
+      : /done|finish|complete|merged/.test(text)
+        ? 'done'
+        : 'exploring'
 }
 
 export function table(text: string) {
@@ -37,7 +51,10 @@ export function table(text: string) {
 
 export function merges(text: string) {
   const first = text.trim().split('\n')[0]?.trim() ?? ''
-  const named = /^merg(?:e|ed)\s+(?:remote-tracking\s+)?(?:branch(?:es)?\s+)?['"]?(?:origin\/)?([a-z0-9][\w./-]*?)['"]?(?:\s+into\s+\S+)?(?:\s*[:,(]|\s+-\s|\s*$)/i.exec(first)?.[1]
+  const named =
+    /^merg(?:e|ed)\s+(?:remote-tracking\s+)?(?:branch(?:es)?\s+)?['"]?(?:origin\/)?([a-z0-9][\w./-]*?)['"]?(?:\s+into\s+\S+)?(?:\s*[:,(]|\s+-\s|\s*$)/i.exec(
+      first,
+    )?.[1]
   return named ? named.toLowerCase().replace(/[.:,]+$/, '') : null
 }
 
@@ -55,7 +72,14 @@ export function measure(message: string, metric: string): { metric: string; valu
   return times ? { metric: metric || 'speedup', value: Number(times[1]) } : undefined
 }
 
-export function fromGit(input: { branches: readonly { name: string; sha: string | null }[]; hint: Hint | undefined; live: readonly string[]; logs: Readonly<Record<string, readonly Commit[]>>; main: readonly Commit[]; trunk: string }): Progress | undefined {
+export function fromGit(input: {
+  branches: readonly { name: string; sha: string | null }[]
+  hint: Hint | undefined
+  live: readonly string[]
+  logs: Readonly<Record<string, readonly Commit[]>>
+  main: readonly Commit[]
+  trunk: string
+}): Progress | undefined {
   const known = new Map(input.main.map((commit) => [commit.sha, commit]))
   const head = input.main[0]
   if (!head) return undefined
@@ -81,14 +105,16 @@ export function fromGit(input: { branches: readonly { name: string; sha: string 
     const absorbed = merged.has(name) || (branch.sha !== null && onMain.has(branch.sha))
     const from = log.find((commit) => onTrunk.has(commit.sha))?.sha ?? null
     const own = log.find((commit) => !onMain.has(commit.sha))
-    return [{
-      explores: input.hint?.explores.get(name) ?? '',
-      found: own?.message.split('\n')[0]?.slice(0, cap.lineChars) ?? '',
-      from,
-      merged: absorbed,
-      name,
-      state: live.has(name) ? 'exploring' : absorbed ? 'done' : 'dead end',
-    }]
+    return [
+      {
+        explores: input.hint?.explores.get(name) ?? '',
+        found: own?.message.split('\n')[0]?.slice(0, cap.lineChars) ?? '',
+        from,
+        merged: absorbed,
+        name,
+        state: live.has(name) ? 'exploring' : absorbed ? 'done' : 'dead end',
+      },
+    ]
   })
   if (!merged.size && !lines.length) return undefined
   return {
@@ -108,8 +134,24 @@ export function hint(data: unknown): Hint | undefined {
   const goal = Number(fields['goal'])
   const listed = Array.isArray(fields['branches']) ? fields['branches'] : []
   return {
-    better: words(fields['better'], cap.betterChars).toLowerCase() === 'lower' ? 'lower' : words(fields['better'], cap.betterChars).toLowerCase() === 'higher' ? 'higher' : null,
-    explores: new Map(listed.flatMap((item) => (typeof item === 'object' && item !== null ? [[words((item as Record<string, unknown>)['name'], 60).toLowerCase(), words((item as Record<string, unknown>)['explores'], cap.exploresChars)] as const] : []))),
+    better:
+      words(fields['better'], cap.betterChars).toLowerCase() === 'lower'
+        ? 'lower'
+        : words(fields['better'], cap.betterChars).toLowerCase() === 'higher'
+          ? 'higher'
+          : null,
+    explores: new Map(
+      listed.flatMap((item) =>
+        typeof item === 'object' && item !== null
+          ? [
+              [
+                words((item as Record<string, unknown>)['name'], 60).toLowerCase(),
+                words((item as Record<string, unknown>)['explores'], cap.exploresChars),
+              ] as const,
+            ]
+          : [],
+      ),
+    ),
     goal: Number.isFinite(goal) && goal > 0 ? goal : null,
     metric: words(fields['metric'], 60),
     title: words(fields['title'], cap.titleChars),
@@ -148,7 +190,15 @@ export function parse(data: unknown, main: string | undefined): Progress | undef
     const name = words(branch['name'], 60).toLowerCase()
     if (!name || name === 'main') return []
     const found = words(branch['found'], cap.lineChars)
-    return [{ explores: words(branch['explores'], cap.exploresChars), found, merged: merged.has(name) || /\(merged\)/i.test(found), name, state: state(branch['state']) }]
+    return [
+      {
+        explores: words(branch['explores'], cap.exploresChars),
+        found,
+        merged: merged.has(name) || /\(merged\)/i.test(found),
+        name,
+        state: state(branch['state']),
+      },
+    ]
   })
   const goal = Number(fields['goal'])
   return {

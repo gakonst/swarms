@@ -28,8 +28,23 @@ app.use('*', (c, next) =>
     if (!timing) return
     const inner = c.res.headers.get('server-timing')
     const headers = new Headers(c.res.headers)
-    headers.set('server-timing', inner ? timing + ', ' + inner.split(',').map((part) => 'objects.' + part.trim()).join(', ') : timing)
-    const response = new Response(c.res.body, { headers, status: c.res.status, statusText: c.res.statusText, ...(c.res.webSocket ? { webSocket: c.res.webSocket } : {}) })
+    headers.set(
+      'server-timing',
+      inner
+        ? timing +
+            ', ' +
+            inner
+              .split(',')
+              .map((part) => 'objects.' + part.trim())
+              .join(', ')
+        : timing,
+    )
+    const response = new Response(c.res.body, {
+      headers,
+      status: c.res.status,
+      statusText: c.res.statusText,
+      ...(c.res.webSocket ? { webSocket: c.res.webSocket } : {}),
+    })
     c.res = undefined
     c.res = response
   }, c.req.header('traceparent')),
@@ -81,7 +96,14 @@ app.get('/x/card.svg', (c) => XFrames.card(c.req.query('title') ?? 'Fund a swarm
 app.get('/og/*', (c) => c.env.OBJECTS.fetch(Timing.traced(c.req.raw)))
 
 app.get('/oembed', async (c) => {
-  const embedded = await Og.embed(c.env, c.req.query('url') ?? '', Site.url(c.env, c.req.url), new URL(c.req.url).origin, c.req.query('maxwidth'), c.req.query('maxheight'))
+  const embedded = await Og.embed(
+    c.env,
+    c.req.query('url') ?? '',
+    Site.url(c.env, c.req.url),
+    new URL(c.req.url).origin,
+    c.req.query('maxwidth'),
+    c.req.query('maxheight'),
+  )
   const response = Problem.respond(embedded)
   response.headers.set('access-control-allow-origin', '*')
   if (embedded.ok) response.headers.set('cache-control', 'public, max-age=300')
@@ -136,17 +158,25 @@ app.post('/api/me/ai/keys/:provider', async (c) =>
   Problem.respond(await Operations.ownKey(c.env, { ...(await Rest.body(c.req.raw)), provider: c.req.param('provider') }, await Sessions.who(c.env, c.req.raw))),
 )
 
-app.delete('/api/me/ai/keys/:provider', async (c) => Problem.respond(await Operations.ownDrop(c.env, { provider: c.req.param('provider') }, await Sessions.who(c.env, c.req.raw))))
+app.delete('/api/me/ai/keys/:provider', async (c) =>
+  Problem.respond(await Operations.ownDrop(c.env, { provider: c.req.param('provider') }, await Sessions.who(c.env, c.req.raw))),
+)
 
-app.post('/api/me/ai/:plan', async (c) => Problem.respond(await Operations.ownSignIn(c.env, { plan: c.req.param('plan') }, await Sessions.who(c.env, c.req.raw))))
+app.post('/api/me/ai/:plan', async (c) =>
+  Problem.respond(await Operations.ownSignIn(c.env, { plan: c.req.param('plan') }, await Sessions.who(c.env, c.req.raw))),
+)
 
 app.post('/api/me/ai/:plan/complete', async (c) =>
   Problem.respond(await Operations.ownSignedIn(c.env, { ...(await Rest.body(c.req.raw)), plan: c.req.param('plan') }, await Sessions.who(c.env, c.req.raw))),
 )
 
-app.delete('/api/me/ai/:plan', async (c) => Problem.respond(await Operations.ownSignOut(c.env, { plan: c.req.param('plan') }, await Sessions.who(c.env, c.req.raw))))
+app.delete('/api/me/ai/:plan', async (c) =>
+  Problem.respond(await Operations.ownSignOut(c.env, { plan: c.req.param('plan') }, await Sessions.who(c.env, c.req.raw))),
+)
 
-app.post('/api/swarms/:id/ai', async (c) => Problem.respond(await Operations.hostAi(c.env, { ...(await Rest.body(c.req.raw)), swarm: c.req.param('id') }, await Sessions.who(c.env, c.req.raw))))
+app.post('/api/swarms/:id/ai', async (c) =>
+  Problem.respond(await Operations.hostAi(c.env, { ...(await Rest.body(c.req.raw)), swarm: c.req.param('id') }, await Sessions.who(c.env, c.req.raw))),
+)
 
 app.get('/api/swarms', async (c) => {
   const listed = await Operations.list(c.env, {})
@@ -157,7 +187,9 @@ app.get('/api/swarms/live', (c) => Lobby.enter(c.env, c.req.raw))
 
 app.get('/api/general/chat', async (c) => Problem.respond(await Operations.general(c.env, c.req.query())))
 
-app.post('/api/general/chat', async (c) => Problem.respond(await Operations.shout(c.env, await Rest.body(c.req.raw), await Sessions.who(c.env, c.req.raw)), Limits.Http.created))
+app.post('/api/general/chat', async (c) =>
+  Problem.respond(await Operations.shout(c.env, await Rest.body(c.req.raw), await Sessions.who(c.env, c.req.raw)), Limits.Http.created),
+)
 
 app.post('/api/ideas', async (c) =>
   Problem.respond(await Operations.ideas(c.env, await Rest.body(c.req.raw), await Sessions.who(c.env, c.req.raw), c.req.header('cf-connecting-ip'))),
@@ -169,7 +201,9 @@ app.get('/v1/general/chat/live', (c) => Lobby.listen(c.env, c.req.raw))
 
 app.get('/v1/swarms/live', (c) => Lobby.enter(c.env, c.req.raw))
 
-app.post('/api/swarms', async (c) => Problem.respond(await Operations.create(c.env, await Rest.body(c.req.raw), await Sessions.who(c.env, c.req.raw)), Limits.Http.created))
+app.post('/api/swarms', async (c) =>
+  Problem.respond(await Operations.create(c.env, await Rest.body(c.req.raw), await Sessions.who(c.env, c.req.raw)), Limits.Http.created),
+)
 
 app.get('/api/swarms/:id', async (c) => {
   const id = c.req.param('id')
@@ -182,11 +216,19 @@ app.get('/api/swarms/:id', async (c) => {
   return Edge.tagged(c.json(shown.value.detail), early || (shown.value.stamp.quiet ? Edge.tag('sd', c.req.raw, shown.value.stamp.version, salt) : undefined))
 })
 
-app.patch('/api/swarms/:id', async (c) => Problem.respond(await Operations.edit(c.env, { ...(await Rest.body(c.req.raw)), swarm: c.req.param('id') }, await Sessions.who(c.env, c.req.raw))))
+app.patch('/api/swarms/:id', async (c) =>
+  Problem.respond(await Operations.edit(c.env, { ...(await Rest.body(c.req.raw)), swarm: c.req.param('id') }, await Sessions.who(c.env, c.req.raw))),
+)
 
-app.put('/api/swarms/:id/picture', async (c) => Problem.respond(await Operations.paint(c.env, { data: new Uint8Array(await c.req.raw.arrayBuffer()), swarm: c.req.param('id') }, await Sessions.who(c.env, c.req.raw))))
+app.put('/api/swarms/:id/picture', async (c) =>
+  Problem.respond(
+    await Operations.paint(c.env, { data: new Uint8Array(await c.req.raw.arrayBuffer()), swarm: c.req.param('id') }, await Sessions.who(c.env, c.req.raw)),
+  ),
+)
 
-app.delete('/api/swarms/:id/picture', async (c) => Problem.respond(await Operations.edit(c.env, { picture: null, swarm: c.req.param('id') }, await Sessions.who(c.env, c.req.raw))))
+app.delete('/api/swarms/:id/picture', async (c) =>
+  Problem.respond(await Operations.edit(c.env, { picture: null, swarm: c.req.param('id') }, await Sessions.who(c.env, c.req.raw))),
+)
 
 app.get('/api/names/:name', async (c) => Problem.respond(await Operations.named(c.env, { name: c.req.param('name') })))
 
@@ -203,9 +245,7 @@ app.get('/api/swarms/:id/feed', async (c) => {
   return Edge.matches(c.req.raw, tag) ? Edge.unchanged(tag) : Edge.tagged(c.json(paged.value.page), tag)
 })
 
-app.get('/api/swarms/:id/live', async (c) =>
-  Rest.stream(await Operations.live(c.env, { swarm: c.req.param('id') }, c.req.raw.signal, c.req.query('after'))),
-)
+app.get('/api/swarms/:id/live', async (c) => Rest.stream(await Operations.live(c.env, { swarm: c.req.param('id') }, c.req.raw.signal, c.req.query('after'))))
 
 app.post('/api/swarms/:id/contributions', async (c) =>
   Rest.contributed(await Operations.contribute(c.env, { ...(await Rest.body(c.req.raw)), swarm: c.req.param('id') })),
@@ -213,9 +253,7 @@ app.post('/api/swarms/:id/contributions', async (c) =>
 
 app.get('/api/swarms/:id/progress', async (c) => Problem.respond(await Operations.progress(c.env, { ...c.req.query(), swarm: c.req.param('id') })))
 
-app.get('/api/swarms/:id/artifacts', async (c) =>
-  Problem.respond(await Operations.artifacts(c.env, { swarm: c.req.param('id') }, Site.url(c.env, c.req.url))),
-)
+app.get('/api/swarms/:id/artifacts', async (c) => Problem.respond(await Operations.artifacts(c.env, { swarm: c.req.param('id') }, Site.url(c.env, c.req.url))))
 
 app.get('/api/swarms/:id/chat', async (c) => {
   const id = c.req.param('id')
@@ -236,11 +274,19 @@ app.post('/api/swarms/:id/chat', async (c) =>
 )
 
 app.get('/api/swarms/:id/chat/:message{[0-9]+}', async (c) =>
-  Problem.respond(await Operations.replies(c.env, { ...c.req.query(), message: c.req.param('message'), swarm: c.req.param('id') }, await Sessions.who(c.env, c.req.raw))),
+  Problem.respond(
+    await Operations.replies(c.env, { ...c.req.query(), message: c.req.param('message'), swarm: c.req.param('id') }, await Sessions.who(c.env, c.req.raw)),
+  ),
 )
 
 app.post('/api/swarms/:id/chat/:message{[0-9]+}/reactions', async (c) =>
-  Problem.respond(await Operations.react(c.env, { ...(await Rest.body(c.req.raw)), message: c.req.param('message'), swarm: c.req.param('id') }, await Sessions.who(c.env, c.req.raw))),
+  Problem.respond(
+    await Operations.react(
+      c.env,
+      { ...(await Rest.body(c.req.raw)), message: c.req.param('message'), swarm: c.req.param('id') },
+      await Sessions.who(c.env, c.req.raw),
+    ),
+  ),
 )
 
 app.post('/api/swarms/:id/btw', async (c) =>
@@ -250,11 +296,23 @@ app.post('/api/swarms/:id/btw', async (c) =>
 app.get('/api/swarms/:id/branches', async (c) => Problem.respond(await Operations.branches(c.env, { swarm: c.req.param('id') })))
 
 app.post('/api/swarms/:id/branches/:branch/fund', async (c) =>
-  Problem.respond(await Operations.fund(c.env, { ...(await Rest.body(c.req.raw)), branch: c.req.param('branch'), swarm: c.req.param('id') }, await Sessions.who(c.env, c.req.raw))),
+  Problem.respond(
+    await Operations.fund(
+      c.env,
+      { ...(await Rest.body(c.req.raw)), branch: c.req.param('branch'), swarm: c.req.param('id') },
+      await Sessions.who(c.env, c.req.raw),
+    ),
+  ),
 )
 
 app.post('/api/swarms/:id/branches/:branch/move', async (c) =>
-  Problem.respond(await Operations.move(c.env, { ...(await Rest.body(c.req.raw)), branch: c.req.param('branch'), swarm: c.req.param('id') }, await Sessions.who(c.env, c.req.raw))),
+  Problem.respond(
+    await Operations.move(
+      c.env,
+      { ...(await Rest.body(c.req.raw)), branch: c.req.param('branch'), swarm: c.req.param('id') },
+      await Sessions.who(c.env, c.req.raw),
+    ),
+  ),
 )
 
 app.post('/api/swarms/:id/branches/:branch/stop', async (c) =>
@@ -269,38 +327,93 @@ app.get('/api/swarms/:id/hands', async (c) => Problem.respond(await Operations.h
 
 app.post('/api/swarms/:id/hands', async (c) =>
   Problem.respond(
-    await Operations.hand(c.env, { ...(await Rest.body(c.req.raw)), swarm: c.req.param('id') }, await Sessions.who(c.env, c.req.raw), await Operations.keyed(c.env, c.req.header('authorization')?.replace(/^Bearer\s+/i, ''))),
+    await Operations.hand(
+      c.env,
+      { ...(await Rest.body(c.req.raw)), swarm: c.req.param('id') },
+      await Sessions.who(c.env, c.req.raw),
+      await Operations.keyed(c.env, c.req.header('authorization')?.replace(/^Bearer\s+/i, '')),
+    ),
     Limits.Http.created,
   ),
 )
 
 app.delete('/api/swarms/:id/hands/:hand', async (c) =>
-  Problem.respond(await Operations.unhand(c.env, { hand: c.req.param('hand'), swarm: c.req.param('id') }, await Sessions.who(c.env, c.req.raw), await Operations.keyed(c.env, c.req.header('authorization')?.replace(/^Bearer\s+/i, '')))),
+  Problem.respond(
+    await Operations.unhand(
+      c.env,
+      { hand: c.req.param('hand'), swarm: c.req.param('id') },
+      await Sessions.who(c.env, c.req.raw),
+      await Operations.keyed(c.env, c.req.header('authorization')?.replace(/^Bearer\s+/i, '')),
+    ),
+  ),
 )
 
 app.get('/api/swarms/:id/tree', async (c) => Problem.respond(await Operations.tree(c.env, { ...c.req.query(), swarm: c.req.param('id') })))
 app.get('/api/swarms/:id/nodes/:nid', async (c) => Problem.respond(await Operations.node(c.env, { node: c.req.param('nid'), swarm: c.req.param('id') })))
-app.get('/api/swarms/:id/nodes/:nid/updates', async (c) => Problem.respond(await Operations.nodeUpdates(c.env, { ...c.req.query(), node: c.req.param('nid'), swarm: c.req.param('id') })))
+app.get('/api/swarms/:id/nodes/:nid/updates', async (c) =>
+  Problem.respond(await Operations.nodeUpdates(c.env, { ...c.req.query(), node: c.req.param('nid'), swarm: c.req.param('id') })),
+)
 app.get('/api/swarms/:id/proofs', async (c) => Problem.respond(await Operations.proofs(c.env, { swarm: c.req.param('id') })))
 app.post('/api/swarms/:id/nodes', async (c) =>
-  Problem.respond(await Operations.propose(c.env, { ...(await Rest.body(c.req.raw)), swarm: c.req.param('id') }, Site.url(c.env, c.req.url), await Sessions.who(c.env, c.req.raw)), Limits.Http.created),
+  Problem.respond(
+    await Operations.propose(
+      c.env,
+      { ...(await Rest.body(c.req.raw)), swarm: c.req.param('id') },
+      Site.url(c.env, c.req.url),
+      await Sessions.who(c.env, c.req.raw),
+    ),
+    Limits.Http.created,
+  ),
 )
-app.post('/api/swarms/:id/ideas', async (c) => Problem.respond(await Operations.suggest(c.env, { ...(await Rest.body(c.req.raw)), swarm: c.req.param('id') }, await Sessions.who(c.env, c.req.raw)), Limits.Http.created))
-app.post('/api/swarms/:id/transfer', async (c) => Problem.respond(await Operations.transfer(c.env, { ...(await Rest.body(c.req.raw)), swarm: c.req.param('id') }, Site.url(c.env, c.req.url))))
+app.post('/api/swarms/:id/ideas', async (c) =>
+  Problem.respond(
+    await Operations.suggest(c.env, { ...(await Rest.body(c.req.raw)), swarm: c.req.param('id') }, await Sessions.who(c.env, c.req.raw)),
+    Limits.Http.created,
+  ),
+)
+app.post('/api/swarms/:id/transfer', async (c) =>
+  Problem.respond(await Operations.transfer(c.env, { ...(await Rest.body(c.req.raw)), swarm: c.req.param('id') }, Site.url(c.env, c.req.url))),
+)
 app.post('/api/swarms/:id/nodes/:nid/steer', async (c) =>
-  Problem.respond(await Operations.nodeSteer(c.env, { ...(await Rest.body(c.req.raw)), node: c.req.param('nid'), swarm: c.req.param('id') }, await Sessions.who(c.env, c.req.raw))),
+  Problem.respond(
+    await Operations.nodeSteer(
+      c.env,
+      { ...(await Rest.body(c.req.raw)), node: c.req.param('nid'), swarm: c.req.param('id') },
+      await Sessions.who(c.env, c.req.raw),
+    ),
+  ),
 )
 app.post('/api/swarms/:id/nodes/:nid/move', async (c) =>
-  Problem.respond(await Operations.nodeMove(c.env, { ...(await Rest.body(c.req.raw)), node: c.req.param('nid'), swarm: c.req.param('id') }, await Sessions.who(c.env, c.req.raw))),
+  Problem.respond(
+    await Operations.nodeMove(
+      c.env,
+      { ...(await Rest.body(c.req.raw)), node: c.req.param('nid'), swarm: c.req.param('id') },
+      await Sessions.who(c.env, c.req.raw),
+    ),
+  ),
 )
 app.post('/api/swarms/:id/nodes/:nid/end', async (c) =>
-  Problem.respond(await Operations.nodeEnd(c.env, { ...(await Rest.body(c.req.raw)), node: c.req.param('nid'), swarm: c.req.param('id') }, await Sessions.who(c.env, c.req.raw))),
+  Problem.respond(
+    await Operations.nodeEnd(
+      c.env,
+      { ...(await Rest.body(c.req.raw)), node: c.req.param('nid'), swarm: c.req.param('id') },
+      await Sessions.who(c.env, c.req.raw),
+    ),
+  ),
 )
-app.post('/api/swarms/:id/nodes/:nid/review', async (c) => Problem.respond(await Operations.review(c.env, { node: c.req.param('nid'), swarm: c.req.param('id') }, await Sessions.who(c.env, c.req.raw))))
-app.post('/api/swarms/:id/triage', async (c) => Problem.respond(await Operations.triage(c.env, { ...(await Rest.body(c.req.raw)), swarm: c.req.param('id') }, await Sessions.who(c.env, c.req.raw))))
-app.post('/api/swarms/:id/archive', async (c) => Problem.respond(await Operations.archive(c.env, { swarm: c.req.param('id') }, await Sessions.who(c.env, c.req.raw))))
+app.post('/api/swarms/:id/nodes/:nid/review', async (c) =>
+  Problem.respond(await Operations.review(c.env, { node: c.req.param('nid'), swarm: c.req.param('id') }, await Sessions.who(c.env, c.req.raw))),
+)
+app.post('/api/swarms/:id/triage', async (c) =>
+  Problem.respond(await Operations.triage(c.env, { ...(await Rest.body(c.req.raw)), swarm: c.req.param('id') }, await Sessions.who(c.env, c.req.raw))),
+)
+app.post('/api/swarms/:id/archive', async (c) =>
+  Problem.respond(await Operations.archive(c.env, { swarm: c.req.param('id') }, await Sessions.who(c.env, c.req.raw))),
+)
 app.get('/api/riders/:who', async (c) => Problem.respond(await Operations.rider(c.env, { who: c.req.param('who') })))
-app.get('/api/me/swarms/:id', async (c) => Problem.respond(await Operations.standing(c.env, { swarm: c.req.param('id') }, await Sessions.who(c.env, c.req.raw))))
+app.get('/api/me/swarms/:id', async (c) =>
+  Problem.respond(await Operations.standing(c.env, { swarm: c.req.param('id') }, await Sessions.who(c.env, c.req.raw))),
+)
 
 app.all('/api/*', () => Problem.json({ code: 'not_found', detail: 'No such route.', status: Limits.Http.missing }))
 
@@ -346,11 +459,11 @@ export default {
     const accept = request.headers.get('accept') ?? ''
     const page = (request.method === 'GET' || request.method === 'HEAD') && paged(path) && (accept === '' || /text\/html|\*\/\*/.test(accept))
     const site = Site.url(env, url)
-    if (page && new URL(site).origin !== url.origin && !request.headers.has('cf-worker')) return new Response(null, { headers: { location: site + path + url.search }, status: Limits.Http.moved })
+    if (page && new URL(site).origin !== url.origin && !request.headers.has('cf-worker'))
+      return new Response(null, { headers: { location: site + path + url.search }, status: Limits.Http.moved })
     if (page && stray) return new Response(null, { headers: { location: Site.prefix(url) + path + url.search }, status: Limits.Http.moved })
     if (path === url.pathname) return app.fetch(request, env, context)
     url.pathname = path
     return app.fetch(new Request(url, request), env, context)
   },
 } satisfies ExportedHandler<Cloudflare.Env>
-

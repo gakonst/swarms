@@ -761,7 +761,7 @@ function create(env: Cloudflare.Env, read: Cloudflare.Env, origin: string, calle
       description: `Wait up to timeout seconds (at most ${Operations.maxWait}) for a swarm's agent to post its next update, then return that update and the swarm. It returns at once when an update newer than after was already posted (changed: true, reason updated), or when the agent is not working and the swarm is funding or paused (reason idle); otherwise reason timeout. Call it again to keep waiting; the swarm itself has no time limit.`,
       inputSchema: Operations.schema.wait.shape,
     },
-    async (input, extra) => reply(await Operations.wait(read, input, extra.signal)),
+    async (input, extra) => reply(await Operations.polled(read, input, extra.signal)),
   )
 
   registerTool(
@@ -816,7 +816,7 @@ function create(env: Cloudflare.Env, read: Cloudflare.Env, origin: string, calle
       const after = typeof start === 'number' ? start : start.value.last
       let reason: 'idle' | 'timeout' | 'updated' = 'timeout'
       for (let left = deadline - Date.now(); left > 0 && !extra.signal.aborted; left = deadline - Date.now()) {
-        const waited = await Operations.wait(
+        const waited = await Operations.polled(
           read,
           { swarm: input.swarm, timeout: Math.min(Operations.maxWait, Math.max(1, Math.floor(left / 1000))) },
           extra.signal,

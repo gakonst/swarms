@@ -15,7 +15,14 @@ export function classify<E extends { at: number }>(entry: E | undefined, now: nu
   return { entry, kind: now - entry.at < freshMs ? 'fresh' : 'stale' }
 }
 
-export async function cached<T>(env: Cloudflare.Env, key: string, seconds: number, read: () => Promise<T>, stale: number = seconds * Limits.Edge.staleFactor, patience = 0): Promise<T> {
+export async function cached<T>(
+  env: Cloudflare.Env,
+  key: string,
+  seconds: number,
+  read: () => Promise<T>,
+  stale: number = seconds * Limits.Edge.staleFactor,
+  patience = 0,
+): Promise<T> {
   const now = Date.now()
   const local = memory.entry(key, now)
   const near = classify(local, now, seconds * 1000, stale * 1000)
@@ -28,19 +35,32 @@ export async function cached<T>(env: Cloudflare.Env, key: string, seconds: numbe
   if (kept.kind === 'fresh' || refreshing.has(key, now)) return kept.entry.value as T
   refreshing.set(key, true, now)
   const task = refresh(key, request, stale, read).finally(() => refreshing.delete(key))
-  const raced = patience > 0 ? await within(task.then((value) => ({ value })), patience) : undefined
+  const raced =
+    patience > 0
+      ? await within(
+          task.then((value) => ({ value })),
+          patience,
+        )
+      : undefined
   if (raced) return raced.value as T
   waitUntil(task.catch(() => undefined))
   return kept.entry.value as T
 }
 
 export async function held<T>(env: Cloudflare.Env, key: string): Promise<T | undefined> {
-  const hit = await Timing.span('cache', caches.default.match(new Request(new URL(`/__cache/${key}`, env.SWARMS_URL))).catch(() => undefined))
+  const hit = await Timing.span(
+    'cache',
+    caches.default.match(new Request(new URL(`/__cache/${key}`, env.SWARMS_URL))).catch(() => undefined),
+  )
   return hit ? ((await hit.json().catch(() => undefined)) as T | undefined) : undefined
 }
 
 export function hold<T>(env: Cloudflare.Env, key: string, value: T, seconds: number) {
-  waitUntil(caches.default.put(new Request(new URL(`/__cache/${key}`, env.SWARMS_URL)), Response.json(value, { headers: { 'cache-control': `public, max-age=${seconds}` } })).catch(() => undefined))
+  waitUntil(
+    caches.default
+      .put(new Request(new URL(`/__cache/${key}`, env.SWARMS_URL)), Response.json(value, { headers: { 'cache-control': `public, max-age=${seconds}` } }))
+      .catch(() => undefined),
+  )
 }
 
 export function put<T>(env: Cloudflare.Env, key: string, value: T, stale: number) {
@@ -48,7 +68,10 @@ export function put<T>(env: Cloudflare.Env, key: string, value: T, stale: number
   memory.set(key, value, at)
   waitUntil(
     caches.default
-      .put(new Request(new URL(`/__cache/${key}`, env.SWARMS_URL)), Response.json(value, { headers: { 'cache-control': `public, max-age=${stale}`, 'x-cached-at': String(at) } }))
+      .put(
+        new Request(new URL(`/__cache/${key}`, env.SWARMS_URL)),
+        Response.json(value, { headers: { 'cache-control': `public, max-age=${stale}`, 'x-cached-at': String(at) } }),
+      )
       .catch(() => undefined),
   )
 }
@@ -84,7 +107,10 @@ export function minute() {
 }
 
 async function shared(request: Request) {
-  const hit = await Timing.span('cache', caches.default.match(request).catch(() => undefined))
+  const hit = await Timing.span(
+    'cache',
+    caches.default.match(request).catch(() => undefined),
+  )
   if (!hit) return undefined
   return { at: Number(hit.headers.get('x-cached-at') ?? 0), value: await hit.json() }
 }
@@ -169,10 +195,15 @@ async function keepPage(key: Request, response: Response, whole: Promise<boolean
 }
 
 async function recall(key: Request): Promise<Drawn | undefined> {
-  const hit = await Timing.span('cache', caches.default.match(key).catch(() => undefined))
+  const hit = await Timing.span(
+    'cache',
+    caches.default.match(key).catch(() => undefined),
+  )
   if (!hit) return undefined
   const at = Number(hit.headers.get('x-drawn-at') ?? 0)
-  const headers = [...hit.headers].filter(([name]) => !['age', 'cache-control', 'cf-cache-status', 'content-encoding', 'content-length', 'expires', 'x-drawn-at'].includes(name))
+  const headers = [...hit.headers].filter(
+    ([name]) => !['age', 'cache-control', 'cf-cache-status', 'content-encoding', 'content-length', 'expires', 'x-drawn-at'].includes(name),
+  )
   const kept = { at, body: await hit.arrayBuffer(), headers: [...headers, ['cache-control', 'private, no-cache'] as [string, string]] }
   if (Date.now() - at < pageStale) drawn.set(key.url, kept, at)
   return kept

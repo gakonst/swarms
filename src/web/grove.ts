@@ -91,7 +91,14 @@ export function patch(grove: Grove, delta: Tree.Delta): Grove {
         ...parent,
         children: adopted ? [...parent.children, next.id] : parent.children,
         counts: counted(parent.counts, change),
-        money: { ...parent.money, subtree: { left: plus(parent.money.subtree.left, left), pledged: plus(parent.money.subtree.pledged, pledged), spent: plus(parent.money.subtree.spent, spent) } },
+        money: {
+          ...parent.money,
+          subtree: {
+            left: plus(parent.money.subtree.left, left),
+            pledged: plus(parent.money.subtree.pledged, pledged),
+            spent: plus(parent.money.subtree.spent, spent),
+          },
+        },
       }
     at = parent.parent
   }
@@ -160,7 +167,6 @@ export function since(nodes: Readonly<Record<string, Tree.Node>>, at: number) {
   return { dead, posted, proven }
 }
 
-
 export function pledged(node: Tree.Node) {
   return units(node.money.subtree.pledged)
 }
@@ -170,7 +176,12 @@ export function ranked(nodes: Readonly<Record<string, Tree.Node>>, id: string, f
     const node = nodes[child]
     return node && node.form !== 'triage' && (filter === 'all' || rows(nodes, child, new Set(), filter).length) ? [node] : []
   })
-  return kids.sort((a, b) => Number(a.status === 'dead end') - Number(b.status === 'dead end') || (pledged(b) > pledged(a) ? 1 : pledged(b) < pledged(a) ? -1 : 0) || a.createdAt - b.createdAt)
+  return kids.sort(
+    (a, b) =>
+      Number(a.status === 'dead end') - Number(b.status === 'dead end') ||
+      (pledged(b) > pledged(a) ? 1 : pledged(b) < pledged(a) ? -1 : 0) ||
+      a.createdAt - b.createdAt,
+  )
 }
 
 export function sum(nodes: readonly Tree.Node[]) {

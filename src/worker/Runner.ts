@@ -101,7 +101,7 @@ function wait(ms: number, self: Swarm, signal?: AbortSignal) {
       signal?.removeEventListener('abort', done)
       resolve()
     }
-    const timer = setTimeout(done, ms)
+    const timer = setTimeout(done, Math.min(ms, Limits.Timer.ceilMs))
     rt.waiters.add(done)
     signal?.addEventListener('abort', done, { once: true })
   })

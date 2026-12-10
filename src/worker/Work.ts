@@ -1,4 +1,3 @@
-
 import type { Board as Boards } from 'nanocode-ts'
 import * as Lease from './machines/Lease.ts'
 import * as Limits from '../shared/Limits.ts'
@@ -29,7 +28,34 @@ export function until(verdict: Verdict) {
   return typeof renewed?.until_ms === 'number' ? renewed.until_ms : undefined
 }
 
-const methods = ['cancel', 'charter', 'checkpoint', 'claim', 'close', 'finish', 'grant', 'group', 'heed', 'held', 'maxText', 'opened', 'post', 'ready', 'refresh', 'release', 'renew', 'reply', 'revoke', 'setTextLimit', 'steer', 'steers', 'submit', 'task', 'tasks', 'work'] as const satisfies readonly Exclude<keyof Board, 'actor' | 'scope'>[]
+const methods = [
+  'cancel',
+  'charter',
+  'checkpoint',
+  'claim',
+  'close',
+  'finish',
+  'grant',
+  'group',
+  'heed',
+  'held',
+  'maxText',
+  'opened',
+  'post',
+  'ready',
+  'refresh',
+  'release',
+  'renew',
+  'reply',
+  'revoke',
+  'setTextLimit',
+  'steer',
+  'steers',
+  'submit',
+  'task',
+  'tasks',
+  'work',
+] as const satisfies readonly Exclude<keyof Board, 'actor' | 'scope'>[]
 
 export function opening(scope: string, actor: string, open: () => Promise<Board>): Board {
   let opened: Promise<Board> | undefined
@@ -48,10 +74,12 @@ export async function ensure(board: Board, task: NewTask) {
   if (!posted.ok && posted.rejection.kind !== 'Exists') throw new Error(`Posting ${task.id} was refused: ${posted.rejection.kind}`)
 }
 
-export async function lock(board: Board, id: string, leaseMs: number, labels: Record<string, string> = instance) {
+export async function acquire(board: Board, id: string, leaseMs: number, labels: Record<string, string> = instance) {
   await ensure(board, { id, labels, spec: `lock ${id}` })
   return board.claim(id, { leaseMs })
 }
+
+export const lock = acquire
 
 export const instance = { lock: 'instance' }
 
@@ -86,9 +114,14 @@ export class Busy extends Error {
 
 export const guards = { deadline: true }
 
-export async function holding<T>(board: Board, id: string, leaseMs: number, work: (held: Held) => Promise<T>): Promise<{ value: T } | { rejection: Rejection } | { lost: string }> {
+export async function holding<T>(
+  board: Board,
+  id: string,
+  leaseMs: number,
+  work: (held: Held) => Promise<T>,
+): Promise<{ value: T } | { rejection: Rejection } | { lost: string }> {
   let state = Lease.step(Lease.unowned, { type: 'claim' })
-  const held = await lock(board, id, leaseMs)
+  const held = await acquire(board, id, leaseMs)
   if (!held.ok) return { rejection: held.rejection }
   state = Lease.step(state, { claim: held.claim, epoch: held.seq, type: 'claimed', until: held.untilMs })
   const epoch = state.epoch
@@ -97,15 +130,18 @@ export async function holding<T>(board: Board, id: string, leaseMs: number, work
     state = Lease.step(state, event)
     if (state.kind === 'Lost' && !stop.signal.aborted) stop.abort(new Lost(id, state.why))
   }
-  const timer = setInterval(() => {
-    apply({ now: Date.now(), type: 'tick' })
-    if (!Lease.renewable(state)) return
-    apply({ type: 'renew' })
-    void board.renew(id, held.claim, leaseMs).then(
-      (verdict) => apply(verdict.ok ? { type: 'renewed', until: until(verdict) ?? Date.now() + leaseMs } : { type: 'refused', why: verdict.rejection.kind }),
-      () => apply({ type: 'transport' }),
-    )
-  }, Math.max(Limits.Work.renewFloorMs, Math.floor(leaseMs / Limits.Work.renewsPerLease)))
+  const timer = setInterval(
+    () => {
+      apply({ now: Date.now(), type: 'tick' })
+      if (!Lease.renewable(state)) return
+      apply({ type: 'renew' })
+      void board.renew(id, held.claim, leaseMs).then(
+        (verdict) => apply(verdict.ok ? { type: 'renewed', until: until(verdict) ?? Date.now() + leaseMs } : { type: 'refused', why: verdict.rejection.kind }),
+        () => apply({ type: 'transport' }),
+      )
+    },
+    Math.max(Limits.Work.renewFloorMs, Math.floor(leaseMs / Limits.Work.renewsPerLease)),
+  )
   try {
     const value = await work({ epoch, signal: stop.signal, writable: () => Lease.writable(state, epoch, Date.now()) })
     apply({ now: Date.now(), type: 'tick' })
@@ -125,7 +161,14 @@ export const serialWaitMs = Limits.Work.serialWaitMs
 
 export const serialPollMs = Limits.Work.serialPollMs
 
-export async function serial<T>(board: Board, id: string, leaseMs: number, work: (held: Held) => Promise<T>, waitMs: number = serialPollMs, deadlineMs: number = serialWaitMs): Promise<T> {
+export async function serial<T>(
+  board: Board,
+  id: string,
+  leaseMs: number,
+  work: (held: Held) => Promise<T>,
+  waitMs: number = serialPollMs,
+  deadlineMs: number = serialWaitMs,
+): Promise<T> {
   const deadline = Date.now() + deadlineMs
   let ran = await holding(board, id, leaseMs, work)
   while ('rejection' in ran && ran.rejection.kind === 'Held' && !(guards.deadline && Date.now() + waitMs > deadline)) {
@@ -138,12 +181,21 @@ export async function serial<T>(board: Board, id: string, leaseMs: number, work:
   throw new Busy(id, deadlineMs)
 }
 
-
 export type Once = { claims?: Set<string>; labels?: Record<string, string>; spec?: string }
 
-export async function once<T>(board: Board, id: string, leaseMs: number, work: () => Promise<T>, options: Once = {}): Promise<{ ran: true; value: T } | { ran: false }> {
+export function claimed(source: Board, id: string, options: { cap?: Cap; leaseMs: number }) {
+  return source.claim(id, options)
+}
+
+export async function once<T>(
+  board: Board,
+  id: string,
+  leaseMs: number,
+  work: () => Promise<T>,
+  options: Once = {},
+): Promise<{ ran: true; value: T } | { ran: false }> {
   await ensure(board, { id, ...(options.labels ? { labels: options.labels } : {}), spec: options.spec ?? `once ${id}` })
-  const held = await board.claim(id, { leaseMs })
+  const held = await claimed(board, id, { leaseMs })
   if (!held.ok) return { ran: false }
   options.claims?.add(held.claim)
   try {

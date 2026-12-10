@@ -39,7 +39,10 @@ export class Held<V> {
   }
 
   set(key: string, value: V, at = Date.now()) {
-    assert(!(value instanceof Promise) && typeof (value as { then?: unknown } | null)?.then !== 'function', 'a held cache keeps settled values, never a promise another request would await')
+    assert(
+      !(value instanceof Promise) && typeof (value as { then?: unknown } | null)?.then !== 'function',
+      'a held cache keeps settled values, never a promise another request would await',
+    )
     assert(Number.isFinite(at), 'a held entry has a finite time')
     this.#items.delete(key)
     this.#items.set(key, { at, value })

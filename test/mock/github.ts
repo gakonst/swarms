@@ -56,7 +56,8 @@ export function sign(secret: string, body: string) {
 export type Failure = { error: string; exitCode: number }
 
 export function failing(inputs: Inputs): Failure | null {
-  if (/mock:unprovable|sorry/.test(inputs['statement'] ?? '') || /fail/i.test(inputs['theorem'] ?? '')) return { error: 'axioms outside the allowlist: [sorryAx]', exitCode: 5 }
+  if (/mock:unprovable|sorry/.test(inputs['statement'] ?? '') || /fail/i.test(inputs['theorem'] ?? ''))
+    return { error: 'axioms outside the allowlist: [sorryAx]', exitCode: 5 }
   return null
 }
 
@@ -107,7 +108,7 @@ export function zip(files: Record<string, string>) {
 
 export function unzip(archive: Buffer) {
   const files: Record<string, string> = {}
-  for (let at = 0; archive.readUInt32LE(at) === 0x04034b50; ) {
+  for (let at = 0; archive.readUInt32LE(at) === 0x04034b50;) {
     const size = archive.readUInt32LE(at + 18)
     const length = archive.readUInt16LE(at + 26)
     const extra = archive.readUInt16LE(at + 28)
@@ -125,7 +126,9 @@ export async function start(options: Options = {}) {
   const repo = options.repo ?? 'gakonst/swarms-proofs'
   const secret = options.secret ?? 'mock-webhook-secret'
   const token = options.token ?? 'ghp_mock'
-  const main = createHash('sha1').update('main:' + repo).digest('hex')
+  const main = createHash('sha1')
+    .update('main:' + repo)
+    .digest('hex')
   const refs = new Map<string, string>([['refs/heads/main', main]])
   const runs: Run[] = []
   const artifacts = new Map<number, { name: string; run: number; zip: Buffer }>()
@@ -158,7 +161,12 @@ export async function start(options: Options = {}) {
     const body = JSON.stringify({ action: 'completed', repository: { full_name: repo }, workflow_run: shown(run) })
     const answered = await fetch(settings.hook, {
       body,
-      headers: { 'content-type': 'application/json', 'x-github-delivery': 'mock-' + run.id + '-' + run.delivered, 'x-github-event': 'workflow_run', 'x-hub-signature-256': sign(secret, body) },
+      headers: {
+        'content-type': 'application/json',
+        'x-github-delivery': 'mock-' + run.id + '-' + run.delivered,
+        'x-github-event': 'workflow_run',
+        'x-hub-signature-256': sign(secret, body),
+      },
       method: 'POST',
     }).catch((error: unknown) => (errors.push(String(error)), undefined))
     run.delivered++
@@ -175,14 +183,18 @@ export async function start(options: Options = {}) {
     const started = Date.parse(run.created_at)
     const nid = run.inputs['nid'] ?? ''
     const statement = run.inputs['statement'] ?? ''
-    run.log = failure ? ['lake build Pnp.Challenge.N' + nid, `Pnp/Challenge/N${nid}.lean: ${failure.error}`, 'error: build failed'].join('\n') : 'lake build Pnp.Challenge.N' + nid + '\nBuild completed successfully.\nlake exe check ' + nid + ': ok'
+    run.log = failure
+      ? ['lake build Pnp.Challenge.N' + nid, `Pnp/Challenge/N${nid}.lean: ${failure.error}`, 'error: build failed'].join('\n')
+      : 'lake build Pnp.Challenge.N' + nid + '\nBuild completed successfully.\nlake exe check ' + nid + ': ok'
     run.check = options.check?.(run.inputs) ?? {
       axioms,
       checker,
       claim: run.inputs['claim'] ?? 'proof',
       command: `lake build Pnp.Challenge.N${nid} && lake exe check ${nid} && lake env leanchecker Pnp.Statements.N${nid} Pnp.Challenge.N${nid}`,
       commit: run.inputs['sha'] ?? '',
-      contentHash: createHash('sha256').update(`${run.inputs['sha'] ?? ''}:${statement}`).digest('hex'),
+      contentHash: createHash('sha256')
+        .update(`${run.inputs['sha'] ?? ''}:${statement}`)
+        .digest('hex'),
       durationMs: Math.max(1, Date.now() - started),
       error: failure?.error ?? null,
       exitCode: failure?.exitCode ?? 0,
@@ -197,13 +209,23 @@ export async function start(options: Options = {}) {
       version: 1,
     }
     const artifact = next++
-    artifacts.set(artifact, { name: 'check', run: run.id, zip: zip({ 'check.json': JSON.stringify(run.check, null, 2), ...(failure ? { 'check.tail': run.log.slice(-4096) } : {}) }) })
+    artifacts.set(artifact, {
+      name: 'check',
+      run: run.id,
+      zip: zip({ 'check.json': JSON.stringify(run.check, null, 2), ...(failure ? { 'check.tail': run.log.slice(-4096) } : {}) }),
+    })
     run.artifact = artifact
     await deliver(run)
     return run
   }
 
-  const answer = async (method: string, path: string, search: URLSearchParams, body: Record<string, unknown>, authorized: boolean): Promise<{ body?: unknown; bytes?: Buffer; status: number; type?: string }> => {
+  const answer = async (
+    method: string,
+    path: string,
+    search: URLSearchParams,
+    body: Record<string, unknown>,
+    authorized: boolean,
+  ): Promise<{ body?: unknown; bytes?: Buffer; status: number; type?: string }> => {
     if (path === '/mock/runs') return { body: runs, status: 200 }
     if (path === '/mock/deliveries') return { body: { deliveries, errors }, status: 200 }
     if (path === '/mock/complete' && method === 'POST') {
@@ -246,7 +268,20 @@ export async function start(options: Options = {}) {
       const head = refs.get('refs/heads/' + ref)
       if (!head) return { body: { message: `No ref found for: ${ref}` }, status: 422 }
       const inputs = Object.fromEntries(Object.entries((body['inputs'] ?? {}) as Record<string, unknown>).map(([field, value]) => [field, String(value)]))
-      const run: Run = { artifact: null, check: null, conclusion: null, created_at: new Date().toISOString(), delivered: 0, head_branch: ref, head_sha: head, id: next++, inputs, log: '', status: 'queued', workflow: dispatched[1] ?? 'verify.yml' }
+      const run: Run = {
+        artifact: null,
+        check: null,
+        conclusion: null,
+        created_at: new Date().toISOString(),
+        delivered: 0,
+        head_branch: ref,
+        head_sha: head,
+        id: next++,
+        inputs,
+        log: '',
+        status: 'queued',
+        workflow: dispatched[1] ?? 'verify.yml',
+      }
       runs.push(run)
       if (settings.delayMs !== null) {
         const delay = settings.delayMs
@@ -256,7 +291,12 @@ export async function start(options: Options = {}) {
       return { status: 204 }
     }
     if (rest === '/actions/runs' && method === 'GET') {
-      const picked = runs.filter((run) => (!search.get('branch') || run.head_branch === search.get('branch')) && (!search.get('head_sha') || run.head_sha === search.get('head_sha')) && (!search.get('status') || run.status === search.get('status')))
+      const picked = runs.filter(
+        (run) =>
+          (!search.get('branch') || run.head_branch === search.get('branch')) &&
+          (!search.get('head_sha') || run.head_sha === search.get('head_sha')) &&
+          (!search.get('status') || run.status === search.get('status')),
+      )
       return { body: { total_count: picked.length, workflow_runs: [...picked].reverse().map(shown) }, status: 200 }
     }
     const ran = /^\/actions\/runs\/(\d+)(\/artifacts|\/logs)?$/.exec(rest)
@@ -265,7 +305,19 @@ export async function start(options: Options = {}) {
       if (!run) return { body: { message: 'Not Found' }, status: 404 }
       if (ran[2] === '/logs') return { bytes: Buffer.from(run.log), status: 200, type: 'text/plain' }
       if (ran[2] === '/artifacts') {
-        const listed = run.artifact === null ? [] : [{ archive_download_url: `${url}${prefix}/actions/artifacts/${run.artifact}/zip`, expired: false, id: run.artifact, name: 'check', size_in_bytes: artifacts.get(run.artifact)?.zip.length ?? 0, workflow_run: { head_sha: run.head_sha, id: run.id } }]
+        const listed =
+          run.artifact === null
+            ? []
+            : [
+                {
+                  archive_download_url: `${url}${prefix}/actions/artifacts/${run.artifact}/zip`,
+                  expired: false,
+                  id: run.artifact,
+                  name: 'check',
+                  size_in_bytes: artifacts.get(run.artifact)?.zip.length ?? 0,
+                  workflow_run: { head_sha: run.head_sha, id: run.id },
+                },
+              ]
         return { body: { artifacts: listed, total_count: listed.length }, status: 200 }
       }
       return { body: shown(run), status: 200 }

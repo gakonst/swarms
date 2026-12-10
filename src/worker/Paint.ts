@@ -8,7 +8,11 @@ export type Color = readonly [number, number, number]
 
 export function hex(value: string): Color {
   const raw = value.replace('#', '')
-  return [parseInt(raw.slice(0, 2), paint.hexRadix), parseInt(raw.slice(2, paint.hexBlueAt), paint.hexRadix), parseInt(raw.slice(paint.hexBlueAt, paint.hexEnd), paint.hexRadix)]
+  return [
+    parseInt(raw.slice(0, 2), paint.hexRadix),
+    parseInt(raw.slice(2, paint.hexBlueAt), paint.hexRadix),
+    parseInt(raw.slice(paint.hexBlueAt, paint.hexEnd), paint.hexRadix),
+  ]
 }
 
 function blend(canvas: Canvas, x: number, y: number, color: Color, alpha: number) {
@@ -35,17 +39,44 @@ function clamp(value: number) {
 
 export function disc(canvas: Canvas, cx: number, cy: number, radius: number, color: Color, alpha = 1) {
   if (radius <= 0 || alpha <= 0) return
-  shade(canvas, cx - radius - 1, cy - radius - 1, cx + radius + 1, cy + radius + 1, (x, y) => clamp(radius + paint.halfPixel - Math.hypot(x - cx, y - cy)), color, alpha)
+  shade(
+    canvas,
+    cx - radius - 1,
+    cy - radius - 1,
+    cx + radius + 1,
+    cy + radius + 1,
+    (x, y) => clamp(radius + paint.halfPixel - Math.hypot(x - cx, y - cy)),
+    color,
+    alpha,
+  )
 }
 
 export function ring(canvas: Canvas, cx: number, cy: number, radius: number, stroke: number, color: Color, alpha = 1) {
   if (radius <= 0 || alpha <= 0) return
   const half = stroke / 2
-  shade(canvas, cx - radius - half - 1, cy - radius - half - 1, cx + radius + half + 1, cy + radius + half + 1, (x, y) => clamp(half + paint.halfPixel - Math.abs(Math.hypot(x - cx, y - cy) - radius)), color, alpha)
+  shade(
+    canvas,
+    cx - radius - half - 1,
+    cy - radius - half - 1,
+    cx + radius + half + 1,
+    cy + radius + half + 1,
+    (x, y) => clamp(half + paint.halfPixel - Math.abs(Math.hypot(x - cx, y - cy) - radius)),
+    color,
+    alpha,
+  )
 }
 
 export function diamond(canvas: Canvas, cx: number, cy: number, radius: number, color: Color, alpha = 1) {
-  shade(canvas, cx - radius - 1, cy - radius - 1, cx + radius + 1, cy + radius + 1, (x, y) => clamp((radius - Math.abs(x - cx) - Math.abs(y - cy)) * paint.diagonalScale + paint.halfPixel), color, alpha)
+  shade(
+    canvas,
+    cx - radius - 1,
+    cy - radius - 1,
+    cx + radius + 1,
+    cy + radius + 1,
+    (x, y) => clamp((radius - Math.abs(x - cx) - Math.abs(y - cy)) * paint.diagonalScale + paint.halfPixel),
+    color,
+    alpha,
+  )
 }
 
 export function segment(canvas: Canvas, ax: number, ay: number, bx: number, by: number, stroke: number, color: Color, alpha = 1) {
@@ -71,7 +102,17 @@ export function segment(canvas: Canvas, ax: number, ay: number, bx: number, by: 
 export function plus(canvas: Canvas, x: number, y: number, size: number, stroke: number, color: Color, alpha = 1) {
   const half = (size - 1) / 2
   segment(canvas, x - half, y, x + half, y, stroke, color, alpha)
-  shade(canvas, x - stroke, y - half - 1, x + stroke, y + half + 1, (px, py) => (Math.abs(py - y) < stroke / 2 + paint.halfPixel ? 0 : clamp(stroke / 2 + paint.halfPixel - Math.hypot(px - x, Math.max(0, Math.abs(py - y) - half)))), color, alpha)
+  shade(
+    canvas,
+    x - stroke,
+    y - half - 1,
+    x + stroke,
+    y + half + 1,
+    (px, py) =>
+      Math.abs(py - y) < stroke / 2 + paint.halfPixel ? 0 : clamp(stroke / 2 + paint.halfPixel - Math.hypot(px - x, Math.max(0, Math.abs(py - y) - half))),
+    color,
+    alpha,
+  )
 }
 
 export function bar(canvas: Canvas, left: number, top: number, wide: number, high: number, color: Color, alpha = 1) {

@@ -10,7 +10,16 @@ export type View = { headline: Tree.Headline; nodes: Tree.Node[]; seq?: number }
 
 export type NodeView = Tree.Node & { runs?: { budget: string; k: number; outcome: string | null; spent: string; summary: string; task: string }[] }
 
-export type Ledgered = { drift: string; gateway: { deposited: string; left: string; spent: string } | null; held: string; live: string; ok: boolean; pledged: string; spent: string; swarm: string }
+export type Ledgered = {
+  drift: string
+  gateway: { deposited: string; left: string; spent: string } | null
+  held: string
+  live: string
+  ok: boolean
+  pledged: string
+  spent: string
+  swarm: string
+}
 
 export type Standing = { buckets: { amount: string; node: string }[]; committed: string; free: string; refundable: string; spent: string }
 
@@ -42,7 +51,12 @@ export function swarm(dev: Dev, id: string) {
     for (const candidate of ledgerPath ? [ledgerPath] : [`/v1/swarms/${id}/health`, `/v1/swarms/${id}/ledger`, `/v1/health?swarm=${id}`]) {
       const answered = await dev.call<unknown>('GET', candidate)
       const body = answered.body as Partial<Ledgered> & { ledgers?: Ledgered[]; swarms?: Ledgered[] }
-      const found = body && typeof body === 'object' ? (typeof body.drift === 'string' ? (body as Ledgered) : (body.ledgers ?? body.swarms ?? []).find((each) => each.swarm === id)) : undefined
+      const found =
+        body && typeof body === 'object'
+          ? typeof body.drift === 'string'
+            ? (body as Ledgered)
+            : (body.ledgers ?? body.swarms ?? []).find((each) => each.swarm === id)
+          : undefined
       if (answered.status === 200 && found) {
         ledgerPath = candidate
         return found
@@ -74,8 +88,12 @@ export function swarm(dev: Dev, id: string) {
       const view = await tree()
       const told = new Map<string, string>()
       for (const each of view.nodes) for (const run of (await node(each.id)).runs ?? []) told.set(`n:${each.id}${'#'}${run.k}`, run.spent)
-      const apart = subagents().filter((each) => each.parent_agent_id === null && units(told.get(each.role) ?? '0') !== units(each.spent_usd)).map((each) => `${each.role} ${each.status.state}: gateway $${each.spent_usd}, Swarms $${told.get(each.role) ?? 'none'}`)
-      assert.fail(`${at}: sum(flows) less live spend is $${Chain.decimal(units(health.held) - units(health.live))} but the gateway credit has $${Chain.decimal(mock.left)}; runs apart: ${apart.join('; ')}`)
+      const apart = subagents()
+        .filter((each) => each.parent_agent_id === null && units(told.get(each.role) ?? '0') !== units(each.spent_usd))
+        .map((each) => `${each.role} ${each.status.state}: gateway $${each.spent_usd}, Swarms $${told.get(each.role) ?? 'none'}`)
+      assert.fail(
+        `${at}: sum(flows) less live spend is $${Chain.decimal(units(health.held) - units(health.live))} but the gateway credit has $${Chain.decimal(mock.left)}; runs apart: ${apart.join('; ')}`,
+      )
     }
     assert.equal(health.ok, true, at + ': ' + JSON.stringify(health))
     return { drift, health, mock }
@@ -125,7 +143,9 @@ export function swarm(dev: Dev, id: string) {
   const subagents = () => dev.gateway.agents(app).flatMap((agent) => agent.subagents.map((each) => ({ ...each, agent: agent.id })))
 
   const bounded = () => {
-    for (const each of subagents()) if (each.budget_usd !== undefined) assert.ok(units(each.spent_usd) <= units(each.budget_usd), `${each.role} spent $${each.spent_usd} of a $${each.budget_usd} bound`)
+    for (const each of subagents())
+      if (each.budget_usd !== undefined)
+        assert.ok(units(each.spent_usd) <= units(each.budget_usd), `${each.role} spent $${each.spent_usd} of a $${each.budget_usd} bound`)
   }
 
   return { app, balanced, bounded, drifts, id, ledger, node, propose, read, ride, subagents, tree, until }

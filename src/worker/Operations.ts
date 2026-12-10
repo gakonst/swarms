@@ -1181,7 +1181,7 @@ async function feedHits(env: Cloudflare.Env, row: Store.Row, terms: string[], li
   }))
 }
 
-export async function wait(env: Cloudflare.Env, input: Input<'wait'>, signal?: AbortSignal): Promise<Problem.Result<Waited>> {
+export async function polled(env: Cloudflare.Env, input: Input<'wait'>, signal?: AbortSignal): Promise<Problem.Result<Waited>> {
   const parsed = parse(schema.wait, input)
   if (!parsed.ok) return parsed
   const swarm = parsed.value.swarm
@@ -1191,7 +1191,7 @@ export async function wait(env: Cloudflare.Env, input: Input<'wait'>, signal?: A
   const [latest, wallet] = await Promise.all([stub(env, swarm).latest(0), Runtime.swarmWallet(env, swarm)])
   const since = parsed.value.after ?? latest.update?.at ?? 0
 
-  for (;;) {
+  for (let _poll = 0; _poll < Limits.Loop.pagesMost; _poll++) {
     const pulse = await stub(env, swarm).waited(since, signal?.aborted ? 0 : deadline - Date.now())
     const reason = pulse.update ? 'updated' : !pulse.working ? 'idle' : Date.now() >= deadline || signal?.aborted ? 'timeout' : undefined
     if (reason) {
@@ -1207,6 +1207,16 @@ export async function wait(env: Cloudflare.Env, input: Input<'wait'>, signal?: A
       })
     }
   }
+  const row = await Store.find(env, swarm)
+  if (!row) return missing()
+  return Problem.ok({
+    changed: false,
+    reason: 'timeout' as const,
+    swarm: { ...Store.summary(row), wallet: wallet ?? null },
+    update: null,
+    waited: Date.now() - started,
+    working: null,
+  })
 }
 
 export async function artifacts(

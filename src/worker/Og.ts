@@ -25,7 +25,11 @@ export async function grove(env: Cloudflare.Env, swarm: string) {
 }
 
 export async function leaf(env: Cloudflare.Env, swarm: string, nid: string) {
-  const [found, root, view] = await Promise.all([Operations.node(env, { node: nid, swarm }), nid === 'root' ? undefined : Operations.node(env, { node: 'root', swarm }), grove(env, swarm)])
+  const [found, root, view] = await Promise.all([
+    Operations.node(env, { node: nid, swarm }),
+    nid === 'root' ? undefined : Operations.node(env, { node: 'root', swarm }),
+    grove(env, swarm),
+  ])
   if (!found.ok) return undefined
   return { node: found.value, title: nid === 'root' ? found.value.title : root?.ok ? root.value.title : 'Swarm', view }
 }
@@ -83,19 +87,36 @@ export type Embed = {
   width?: number
 }
 
-export async function embed(env: Cloudflare.Env, given: string, origin: string, self: string, maxwidth?: string, maxheight?: string): Promise<Problem.Result<Embed>> {
+export async function embed(
+  env: Cloudflare.Env,
+  given: string,
+  origin: string,
+  self: string,
+  maxwidth?: string,
+  maxheight?: string,
+): Promise<Problem.Result<Embed>> {
   let url: URL
   try {
     url = new URL(given)
   } catch {
     return Problem.fail(Limits.Http.invalid, 'invalid_request', 'url must be a link to a Swarms page.')
   }
-  if (url.origin !== new URL(origin).origin && url.origin !== self && url.origin !== new URL(env.SWARMS_URL).origin && url.hostname !== Site.domain) return Problem.fail(Limits.Http.missing, 'not_found', 'url is not a Swarms page.')
+  if (url.origin !== new URL(origin).origin && url.origin !== self && url.origin !== new URL(env.SWARMS_URL).origin && url.hostname !== Site.domain)
+    return Problem.fail(Limits.Http.missing, 'not_found', 'url is not a Swarms page.')
   const key = await keyed(env, new URL(`${Site.strip(url.pathname, Site.prefix(url)).replace(/^\/(x|tg)(?=\/|$)/, '') || '/'}${url.search}`, self))
   const found = key && (await subject(env, key))
   if (!found) return Problem.fail(Limits.Http.missing, 'not_found', 'url is not a Swarms page or no longer exists.')
   const title = Share.title(found)
-  const base = { cache_age: Limits.WorkerOg.cacheSeconds, provider_name: 'Swarms', provider_url: origin, thumbnail_height: Share.card.height, thumbnail_url: Share.asset(origin, found, 'card.png'), thumbnail_width: Share.card.width, title, version: '1.0' as const }
+  const base = {
+    cache_age: Limits.WorkerOg.cacheSeconds,
+    provider_name: 'Swarms',
+    provider_url: origin,
+    thumbnail_height: Share.card.height,
+    thumbnail_url: Share.asset(origin, found, 'card.png'),
+    thumbnail_width: Share.card.width,
+    title,
+    version: '1.0' as const,
+  }
   const card = Share.playing(origin, found)
   if (!card) return Problem.ok({ ...base, type: 'link' })
   const fit = Math.min(1, Number(maxwidth) / Share.player.width || 1, Number(maxheight) / Share.player.height || 1)
@@ -122,12 +143,22 @@ export function frame(env: Cloudflare.Env, id: string | undefined, nid?: string)
     }
     if (nid !== undefined) {
       const found = /^[a-z0-9]{1,16}$/.test(nid) ? await leaf(env, id, nid) : undefined
-      return { response: found ? XFrames.node(site, id, found.title, found.node, url, env.TELEGRAM_BOT, found.view) : XFrames.lost(site, url, env.TELEGRAM_BOT), whole: Promise.resolve(!!found) }
+      return {
+        response: found ? XFrames.node(site, id, found.title, found.node, url, env.TELEGRAM_BOT, found.view) : XFrames.lost(site, url, env.TELEGRAM_BOT),
+        whole: Promise.resolve(!!found),
+      }
     }
     const grown = await grove(env, id)
     if (grown) return { response: XFrames.tree(site, id, grown, url, env.TELEGRAM_BOT), whole: Promise.resolve(true) }
     const result = await Operations.get(env, { swarm: id })
-    return { response: result.ok ? XFrames.swarm(site, result.value, url, env.TELEGRAM_BOT) : result.status === Limits.Http.missing ? XFrames.lost(site, url, env.TELEGRAM_BOT) : Problem.json(result), whole: Promise.resolve(result.ok) }
+    return {
+      response: result.ok
+        ? XFrames.swarm(site, result.value, url, env.TELEGRAM_BOT)
+        : result.status === Limits.Http.missing
+          ? XFrames.lost(site, url, env.TELEGRAM_BOT)
+          : Problem.json(result),
+      whole: Promise.resolve(result.ok),
+    }
   }
 }
 
@@ -138,5 +169,7 @@ export async function warm(env: Cloudflare.Env, url: URL) {
   if (!found) return
   const version = encodeURIComponent(Share.version(found))
   const names = Share.moving(found) ? (['card.png', 'poster.png', 'video.mp4'] as const) : (['card.png', 'poster.png'] as const)
-  await Promise.all(names.map(async (name) => (await env.OBJECTS.fetch(Timing.traced(new Request(url.origin + '/og/' + key + '/' + name + '?v=' + version)))).body?.cancel()))
+  await Promise.all(
+    names.map(async (name) => (await env.OBJECTS.fetch(Timing.traced(new Request(url.origin + '/og/' + key + '/' + name + '?v=' + version)))).body?.cancel()),
+  )
 }

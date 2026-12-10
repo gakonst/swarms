@@ -39,7 +39,11 @@ const verifying = z.object({
 
 function refused(error: unknown): Problem.Result<never> {
   if (error instanceof Error && error.name === 'Plugins.siwe.InvalidError') return Problem.fail(Limits.Http.unauthorized, 'unauthorized', error.message)
-  return Problem.fail(Limits.Http.upstream, 'upstream_failed', `Tempo did not answer while checking the signature: ${error instanceof Error ? error.message : String(error)}`)
+  return Problem.fail(
+    Limits.Http.upstream,
+    'upstream_failed',
+    `Tempo did not answer while checking the signature: ${error instanceof Error ? error.message : String(error)}`,
+  )
 }
 
 export async function challenge(env: Cloudflare.Env, request: Request): Promise<Problem.Result<{ id: string; message: string }>> {
@@ -56,7 +60,11 @@ export async function verify(env: Cloudflare.Env, input: Record<string, unknown>
   if (!parsed.success) return Problem.invalid(parsed.error)
 
   try {
-    const session = await accounts(env, new URL(Site.url(env, request.url)).origin).siwe.complete({ ...parsed.data, address: parsed.data.address as Address, signature: parsed.data.signature as `0x${string}` })
+    const session = await accounts(env, new URL(Site.url(env, request.url)).origin).siwe.complete({
+      ...parsed.data,
+      address: parsed.data.address as Address,
+      signature: parsed.data.signature as `0x${string}`,
+    })
     assert(typeof session.id === 'string' && session.id.length > 0, 'a completed sign-in answers a session token', typeof session.id)
     return Problem.ok({ token: session.id })
   } catch (error) {
@@ -67,7 +75,9 @@ export async function verify(env: Cloudflare.Env, input: Record<string, unknown>
 export async function logout(env: Cloudflare.Env, request: Request): Promise<Problem.Result<{ ended: boolean }>> {
   const token = bearer(request)
   if (!token) return Problem.ok({ ended: false })
-  await accounts(env).backend.end({ id: token }).catch(() => {})
+  await accounts(env)
+    .backend.end({ id: token })
+    .catch(() => {})
   return Problem.ok({ ended: true })
 }
 

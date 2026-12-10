@@ -1067,7 +1067,7 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     const snapshot = this.kv.get<Snapshot>('snapshot')
     if (id && repo && (!snapshot || snapshot.name !== repo || Date.now() - snapshot.at > Repo.snapshotMs)) {
       const snapping = async () => {
-        const held = await Work.lock(this.board, 'snapping', Repo.snapshotMs, Work.lasting)
+        const held = await Work.acquire(this.board, 'snapping', Repo.snapshotMs, Work.lasting)
         if (held.ok) await Repo.snapshot(this, id, repo, held.claim)
       }
       this.ctx.waitUntil(snapping().catch((error: unknown) => console.error('Reading the repository failed', error)))
@@ -1411,7 +1411,7 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
         (listed) => (listed.ok ? listed : held),
         () => held,
       ),
-      new Promise<typeof held>((resolve) => setTimeout(() => resolve(held), Branching.patienceMs)),
+      new Promise<typeof held>((resolve) => setTimeout(() => resolve(held), Limits.Branching.patienceMs)),
     ])
   }
 

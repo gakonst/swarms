@@ -4,7 +4,16 @@ import * as Limits from './Limits.ts'
 
 export type State = 'working' | 'done' | 'failed' | 'stopped' | 'starved'
 
-export type Member = { blockers: string | null; id: number; metric: string | null; spent: number; state: State; summary: string | null; title: string; told: string | null }
+export type Member = {
+  blockers: string | null
+  id: number
+  metric: string | null
+  spent: number
+  state: State
+  summary: string | null
+  title: string
+  told: string | null
+}
 
 const words = ['summary', 'result', 'outcome', 'finding', 'findings', 'conclusion', 'answer', 'status', 'notes'] as const
 
@@ -33,7 +42,11 @@ function sentence(text: string) {
 }
 
 function number(value: number) {
-  return Math.abs(value) >= Limits.SharedCrew.wholeFrom ? value.toFixed(0) : Math.abs(value) >= Limits.SharedCrew.tenthsFrom ? value.toFixed(1) : value.toFixed(2)
+  return Math.abs(value) >= Limits.SharedCrew.wholeFrom
+    ? value.toFixed(0)
+    : Math.abs(value) >= Limits.SharedCrew.tenthsFrom
+      ? value.toFixed(1)
+      : value.toFixed(2)
 }
 
 function metric(fields: Record<string, unknown>) {
@@ -47,7 +60,10 @@ function metric(fields: Record<string, unknown>) {
 }
 
 export function title(branch: Pick<Branch, 'role' | 'who'>) {
-  const name = (branch.role || branch.who).trim().replace(/^(auto)?research branch:\s*/i, '').replace(/^branch:\s*/i, '')
+  const name = (branch.role || branch.who)
+    .trim()
+    .replace(/^(auto)?research branch:\s*/i, '')
+    .replace(/^branch:\s*/i, '')
   return name || branch.who
 }
 
@@ -70,7 +86,17 @@ export function member(branch: Branch): Member {
   const fields = result ? parsed(result) : null
   const said = fields ? words.map((word) => fields[word]).find((value): value is string => typeof value === 'string' && !!value.trim()) : undefined
   const blockers = fields && typeof fields['blockers'] === 'string' ? clean(fields['blockers']) || null : null
-  const summary = said ? sentence(said) : fields ? null : result ? told(result) : state === 'failed' && branch.error ? told(branch.error) : state === 'working' ? told(branch.task) : null
+  const summary = said
+    ? sentence(said)
+    : fields
+      ? null
+      : result
+        ? told(result)
+        : state === 'failed' && branch.error
+          ? told(branch.error)
+          : state === 'working'
+            ? told(branch.task)
+            : null
   return {
     blockers,
     id: branch.id,

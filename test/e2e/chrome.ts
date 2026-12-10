@@ -31,7 +31,11 @@ export async function open() {
   const file = binary()
   if (!file) throw new Error('no Chrome found; set CHROME')
   const profile = fs.mkdtempSync(path.join(process.env['E2E_STATE'] ?? os.tmpdir(), 'swarms-chrome-'))
-  const chrome = child.spawn(file, ['--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run', '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] })
+  const chrome = child.spawn(
+    file,
+    ['--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run', '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank'],
+    { stdio: ['ignore', 'ignore', 'pipe'] },
+  )
   const pids = process.env['E2E_PIDS']
   if (pids && chrome.pid) fs.writeFileSync(path.join(pids, String(chrome.pid)), 'chrome\n')
   const endpoint = await new Promise<string>((resolve, reject) => {
@@ -59,7 +63,13 @@ export async function open() {
   const listeners: ((method: string, params: Record<string, unknown>) => void)[] = []
   let next = 1
   socket.addEventListener('message', (message: MessageEvent) => {
-    const data = JSON.parse(String(message.data)) as { error?: { message: string }; id?: number; method?: string; params?: Record<string, unknown>; result?: Record<string, unknown> }
+    const data = JSON.parse(String(message.data)) as {
+      error?: { message: string }
+      id?: number
+      method?: string
+      params?: Record<string, unknown>
+      result?: Record<string, unknown>
+    }
     if (data.id !== undefined) {
       const waiting = pending.get(data.id)
       pending.delete(data.id)
@@ -86,7 +96,12 @@ export async function open() {
     const errors: string[] = []
     const logged: string[] = []
     const listener = (method: string, params: Record<string, unknown>) => {
-      if (method === 'Runtime.exceptionThrown') errors.push(JSON.stringify((params['exceptionDetails'] as { exception?: { description?: string }; text?: string })?.exception?.description ?? params['exceptionDetails']))
+      if (method === 'Runtime.exceptionThrown')
+        errors.push(
+          JSON.stringify(
+            (params['exceptionDetails'] as { exception?: { description?: string }; text?: string })?.exception?.description ?? params['exceptionDetails'],
+          ),
+        )
       if (method === 'Runtime.consoleAPICalled' && params['type'] === 'error') logged.push(JSON.stringify(params['args']).slice(0, 500))
       if (method === 'Log.entryAdded') {
         const entry = params['entry'] as { level?: string; text?: string; url?: string }
@@ -104,7 +119,10 @@ export async function open() {
       await new Promise((resolve) => setTimeout(resolve, 100))
     }
     await new Promise((resolve) => setTimeout(resolve, 1500))
-    const measured = (await send('Runtime.evaluate', { expression: 'Math.max(document.documentElement.scrollWidth, document.body ? document.body.scrollWidth : 0) - window.innerWidth', returnByValue: true })) as { result?: { value?: number } }
+    const measured = (await send('Runtime.evaluate', {
+      expression: 'Math.max(document.documentElement.scrollWidth, document.body ? document.body.scrollWidth : 0) - window.innerWidth',
+      returnByValue: true,
+    })) as { result?: { value?: number } }
     const shot = (await send('Page.captureScreenshot', { format: 'png' })) as { data: string }
     fs.mkdirSync(path.dirname(file), { recursive: true })
     fs.writeFileSync(file, Buffer.from(shot.data, 'base64'))

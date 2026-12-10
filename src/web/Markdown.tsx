@@ -14,7 +14,7 @@ let plugins: PluginConfig | undefined
 
 let loading: Promise<void> | undefined
 
-const heard = new Set<() => void>()
+const heard = new Set<() => void>([])
 
 const fence = /^ {0,3}(`{3,}|~{3,})/m
 
@@ -180,7 +180,17 @@ export function Markdown(props: { base?: string; compact?: boolean; marks?: bool
     painter.current?.update(body, active, active, false, 'block')
   })
 
-  return <div className="markdown" data-compact={props.compact || undefined} data-markdown="root" data-streaming={active || undefined} dangerouslySetInnerHTML={markup} ref={root} suppressHydrationWarning />
+  return (
+    <div
+      className="markdown"
+      data-compact={props.compact || undefined}
+      data-markdown="root"
+      data-streaming={active || undefined}
+      dangerouslySetInnerHTML={markup}
+      ref={root}
+      suppressHydrationWarning
+    />
+  )
 }
 
 export function Inline(props: { className?: string; links?: boolean; text: string }) {
@@ -193,6 +203,9 @@ export function Inline(props: { className?: string; links?: boolean; text: strin
   useLayoutEffect(() => {
     if (!module) void read().catch(() => {})
   }, [module])
-  const html = useMemo(() => (module ? (props.links ? lines(module).linked : lines(module).line).render(normalize(props.text, true, true), false).html.trim() : ''), [module, props.links, props.text])
+  const html = useMemo(
+    () => (module ? (props.links ? lines(module).linked : lines(module).line).render(normalize(props.text, true, true), false).html.trim() : ''),
+    [module, props.links, props.text],
+  )
   return <span className={props.className ? `inline ${props.className}` : 'inline'} dangerouslySetInnerHTML={{ __html: html }} suppressHydrationWarning />
 }

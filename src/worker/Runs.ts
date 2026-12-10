@@ -104,7 +104,7 @@ export function sync(self: Swarm) {
   const held = loaded(self)
   const sql = self.ctx.storage.sql
   const start = held.cursor
-  for (;;) {
+  for (let _page = 0; _page < Limits.Loop.pagesMost; _page++) {
     const rows = sql
       .exec<Record<string, SqlStorageValue>>(
         `SELECT seq, at, kind, text, detail, who, event FROM feed WHERE seq > ? AND kind IN ('tool', 'output', 'error', 'machine') ORDER BY seq LIMIT ?`,
@@ -405,7 +405,7 @@ async function follow(self: Swarm, swarm: string, sandbox: string, run: Run, tai
       const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
       let buffer = ''
       let size = held()
-      for (;;) {
+      for (let _chunk = 0; _chunk < Limits.Loop.pagesMost; _chunk++) {
         const read = await reader.read().catch(() => undefined)
         if (!read || read.done) break
         buffer += read.value

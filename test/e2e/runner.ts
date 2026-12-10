@@ -2,7 +2,14 @@ import { Board } from 'nanocode-ts'
 import { Sql } from 'nanocode-ts/node'
 import { module } from '../board.ts'
 
-type Raw = { agent_id: number; budget_usd?: number; parent_agent_id: number | null; role: string; spent_usd?: number; status: { error?: string; output?: unknown; state: string } }
+type Raw = {
+  agent_id: number
+  budget_usd?: number
+  parent_agent_id: number | null
+  role: string
+  spent_usd?: number
+  status: { error?: string; output?: unknown; state: string }
+}
 
 const read = (name: string) => {
   const value = process.env[name]
@@ -71,7 +78,11 @@ async function perform(task: Board.Task, claim: string) {
   let mine = (await listed()).find((each) => each.role === role && each.parent_agent_id === null)
   if (mine) emit({ event: 'adopted', role, subagent: mine.agent_id, task: task.id })
   else {
-    await call(`/v1/agents/${agent}/turns`, { id: claim, prompt: 'Call spawn_agent once with exactly these arguments, then end the turn.\n' + JSON.stringify({ budget_usd: spec.budget, role, task: spec.task }), steer: false })
+    await call(`/v1/agents/${agent}/turns`, {
+      id: claim,
+      prompt: 'Call spawn_agent once with exactly these arguments, then end the turn.\n' + JSON.stringify({ budget_usd: spec.budget, role, task: spec.task }),
+      steer: false,
+    })
     for (let tries = 0; !mine && tries < 200; tries++) {
       await sleep(25)
       mine = (await listed()).find((each) => each.role === role && each.parent_agent_id === null)
@@ -99,7 +110,10 @@ async function perform(task: Board.Task, claim: string) {
   }
 
   const stop = new AbortController()
-  const response = await fetch(`${gateway}/v1/agents/${agent}/events?after=0&live=1`, { headers: { accept: 'text/event-stream', authorization: 'Bearer ' + key, 'gateway-app': app }, signal: stop.signal })
+  const response = await fetch(`${gateway}/v1/agents/${agent}/events?after=0&live=1`, {
+    headers: { accept: 'text/event-stream', authorization: 'Bearer ' + key, 'gateway-app': app },
+    signal: stop.signal,
+  })
   const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader()
   let buffer = ''
   let status: Raw['status'] | undefined
@@ -111,7 +125,10 @@ async function perform(task: Board.Task, claim: string) {
     buffer = blocks.pop() ?? ''
     for (const block of blocks) {
       const lines = block.split('\n')
-      const data = lines.filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trimStart()).join('\n')
+      const data = lines
+        .filter((line) => line.startsWith('data:'))
+        .map((line) => line.slice(5).trimStart())
+        .join('\n')
       if (!data || lines.includes('event: live')) continue
       const update = (JSON.parse(data) as { event?: { update?: { id?: number; status?: Raw['status']; type?: string } } }).event?.update
       if (update?.id !== id) continue

@@ -62,9 +62,28 @@ export function preset(name: Preset, role: string, task: string): Step[] {
   const title = /^#*\s*(.+)$/m.exec(task)?.[1]?.trim().slice(0, 80) ?? role
   const base = { children: [], commit: null, theorem: null, why: null }
   if (name === 'prove')
-    return [{ think: 'Writing the proof on paper first.' }, { spend: 0.4 }, { think: 'The Lean proof builds locally.' }, { spend: 0.3 }, { result: { ...base, commit: commit(role), outcome: 'proved', summary: 'Proved it; the commit is ready to check.', theorem: theorem(role) } }]
+    return [
+      { think: 'Writing the proof on paper first.' },
+      { spend: 0.4 },
+      { think: 'The Lean proof builds locally.' },
+      { spend: 0.3 },
+      { result: { ...base, commit: commit(role), outcome: 'proved', summary: 'Proved it; the commit is ready to check.', theorem: theorem(role) } },
+    ]
   if (name === 'refute')
-    return [{ think: 'Looking for a counterexample.' }, { spend: 0.5 }, { result: { ...base, commit: commit(role, 'not'), outcome: 'refuted', summary: 'The statement is false: a counterexample is on the branch.', theorem: theorem(role), why: 'A checked counterexample.' } }]
+    return [
+      { think: 'Looking for a counterexample.' },
+      { spend: 0.5 },
+      {
+        result: {
+          ...base,
+          commit: commit(role, 'not'),
+          outcome: 'refuted',
+          summary: 'The statement is false: a counterexample is on the branch.',
+          theorem: theorem(role),
+          why: 'A checked counterexample.',
+        },
+      },
+    ]
   if (name === 'split')
     return [
       { think: 'This is two steps; splitting.' },
@@ -74,24 +93,58 @@ export function preset(name: Preset, role: string, task: string): Step[] {
           ...base,
           children: [
             { needs: [], spec: `First half of ${title}.\n\nmock:prove`, statement: 'True', title: `First half of ${title}` },
-            { needs: [`First half of ${title}`], spec: `Second half of ${title}, using the first.\n\nmock:prove`, statement: 'True', title: `Second half of ${title}` },
+            {
+              needs: [`First half of ${title}`],
+              spec: `Second half of ${title}, using the first.\n\nmock:prove`,
+              statement: 'True',
+              title: `Second half of ${title}`,
+            },
           ],
           outcome: 'split',
           summary: 'Split into two lemmas; the second needs the first.',
         },
       },
     ]
-  if (name === 'progress') return [{ think: 'Narrowed the search.' }, { spend: 0.5 }, { result: { ...base, outcome: 'progress', summary: 'Ruled out two approaches; one is left.' } }]
-  if (name === 'stuck') return [{ think: 'No way in.' }, { spend: 0.3 }, { result: { ...base, outcome: 'stuck', summary: 'Stuck: every route needs a lemma we do not have.', why: 'Needs a stronger switching lemma.' } }]
-  if (name === 'slow') return [{ think: 'A long run.' }, { spend: 0.2 }, ...Array.from({ length: 40 }, (_, index): Step[] => [{ wait: 250 }, { think: 'Still working, step ' + index }]).flat(), { spend: 0.2 }, { result: { ...base, outcome: 'progress', summary: 'A long run ended.' } }]
+  if (name === 'progress')
+    return [{ think: 'Narrowed the search.' }, { spend: 0.5 }, { result: { ...base, outcome: 'progress', summary: 'Ruled out two approaches; one is left.' } }]
+  if (name === 'stuck')
+    return [
+      { think: 'No way in.' },
+      { spend: 0.3 },
+      { result: { ...base, outcome: 'stuck', summary: 'Stuck: every route needs a lemma we do not have.', why: 'Needs a stronger switching lemma.' } },
+    ]
+  if (name === 'slow')
+    return [
+      { think: 'A long run.' },
+      { spend: 0.2 },
+      ...Array.from({ length: 40 }, (_, index): Step[] => [{ wait: 250 }, { think: 'Still working, step ' + index }]).flat(),
+      { spend: 0.2 },
+      { result: { ...base, outcome: 'progress', summary: 'A long run ended.' } },
+    ]
   if (name === 'triage') return [{ think: 'Reading proposals.' }, { spend: 0.05 }, { answer: { actions: [] } }]
   if (name === 'overspend') return [{ think: 'Trying everything at once.' }, { overspend: 1 }]
   if (name === 'stall') return [{ think: 'Starting.' }, { spend: 0.1 }, { stall: 86_400_000 }]
   if (name === 'crash') return [{ think: 'Starting.' }, { spend: 0.2 }, { crash: 'The session crashed mid-run.' }]
   return [
     { think: 'Two helpers will try both directions.' },
-    { join: true, spawn: { budget_usd: 0.5, role: role + '/a', steps: [{ spend: 0.2 }, { result: { ...base, outcome: 'progress', summary: 'Direction A is closed.' } }], task: 'Try direction A.' } },
-    { join: true, spawn: { budget_usd: 0.5, role: role + '/b', steps: [{ spend: 0.2 }, { result: { ...base, outcome: 'progress', summary: 'Direction B is open.' } }], task: 'Try direction B.' } },
+    {
+      join: true,
+      spawn: {
+        budget_usd: 0.5,
+        role: role + '/a',
+        steps: [{ spend: 0.2 }, { result: { ...base, outcome: 'progress', summary: 'Direction A is closed.' } }],
+        task: 'Try direction A.',
+      },
+    },
+    {
+      join: true,
+      spawn: {
+        budget_usd: 0.5,
+        role: role + '/b',
+        steps: [{ spend: 0.2 }, { result: { ...base, outcome: 'progress', summary: 'Direction B is open.' } }],
+        task: 'Try direction B.',
+      },
+    },
     { spend: 0.1 },
     { result: { ...base, outcome: 'progress', summary: 'Helpers closed direction A; B is open.' } },
   ]
@@ -124,7 +177,11 @@ export async function play(steps: readonly Step[], context: Context): Promise<En
       const each = Math.round((step.spend / calls) * 1_000_000) / 1_000_000
       for (let made = 0; made < calls; made++) {
         if (context.closed()) return { state: 'closed' }
-        const paid = await pay(context, made === calls - 1 ? Math.round((step.spend - each * (calls - 1)) * 1_000_000) / 1_000_000 : each, Math.max(1, Math.round((step.ms ?? 50) / calls)))
+        const paid = await pay(
+          context,
+          made === calls - 1 ? Math.round((step.spend - each * (calls - 1)) * 1_000_000) / 1_000_000 : each,
+          Math.max(1, Math.round((step.ms ?? 50) / calls)),
+        )
         if (!paid.ok) return { error: paid.error, state: 'failed' }
       }
       continue
@@ -148,7 +205,11 @@ export async function play(steps: readonly Step[], context: Context): Promise<En
     if ('crash' in step) return { error: step.crash, state: 'failed' }
     if ('answer' in step) return { output: step.answer, state: 'completed' }
     if ('spawn' in step) {
-      context.emit('tool.call', { arguments: JSON.stringify({ budget_usd: step.spawn.budget_usd, role: step.spawn.role, task: step.spawn.task }), call_id: 'spawn:' + step.spawn.role, name: 'spawn_agent' })
+      context.emit('tool.call', {
+        arguments: JSON.stringify({ budget_usd: step.spawn.budget_usd, role: step.spawn.role, task: step.spawn.task }),
+        call_id: 'spawn:' + step.spawn.role,
+        name: 'spawn_agent',
+      })
       const id = await context.spawn(step.spawn)
       context.emit('tool.result', { call_id: 'spawn:' + step.spawn.role, name: 'spawn_agent', output: JSON.stringify({ agent_id: id }) })
       if (step.join) await context.join(id)
@@ -159,7 +220,10 @@ export async function play(steps: readonly Step[], context: Context): Promise<En
     return { output: heard.length ? { ...result, summary: `${result.summary} Heeded: ${heard.join('; ')}` } : result, state: 'completed' }
   }
   listen()
-  return { output: { children: [], commit: null, outcome: 'progress', summary: heard.length ? 'Heeded: ' + heard.join('; ') : 'Done.', theorem: null, why: null }, state: 'completed' }
+  return {
+    output: { children: [], commit: null, outcome: 'progress', summary: heard.length ? 'Heeded: ' + heard.join('; ') : 'Done.', theorem: null, why: null },
+    state: 'completed',
+  }
 }
 
 async function pay(context: Context, usd: number, ms: number) {

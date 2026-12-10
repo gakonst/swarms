@@ -4,7 +4,16 @@ import * as Limits from '../shared/Limits.ts'
 import * as Api from './api.ts'
 import { message } from './hooks.ts'
 
-export type Owed = { amount: string; hash: string; node?: string | undefined; note: string; parent?: string | undefined; started?: boolean | undefined; swarm: string; title?: string | undefined }
+export type Owed = {
+  amount: string
+  hash: string
+  node?: string | undefined
+  note: string
+  parent?: string | undefined
+  started?: boolean | undefined
+  swarm: string
+  title?: string | undefined
+}
 
 export type Act =
   | { at: 'idle' }
@@ -13,7 +22,16 @@ export type Act =
   | { at: 'paying' }
   | { at: 'counting'; owed: Owed; tries: number }
   | { at: 'owed'; owed: Owed; tries: number }
-  | { amount: string; at: 'counted'; node?: string | undefined; parent?: string | undefined; started?: boolean | undefined; swarm: string; title?: string | undefined; unsent?: string | undefined }
+  | {
+      amount: string
+      at: 'counted'
+      node?: string | undefined
+      parent?: string | undefined
+      started?: boolean | undefined
+      swarm: string
+      title?: string | undefined
+      unsent?: string | undefined
+    }
   | { at: 'failed'; error: string }
   | { at: 'refused'; error: string; owed: Owed }
 
@@ -62,7 +80,18 @@ export function next(act: Act, event: Event): Act | null {
     case 'sent':
       return act.at === 'paying' ? { at: 'counting', owed: event.owed, tries: 0 } : null
     case 'counted':
-      return act.at === 'counting' ? { amount: act.owed.amount, at: 'counted', node: act.owed.node, parent: act.owed.parent, started: act.owed.started, swarm: act.owed.swarm, title: act.owed.title, unsent: event.unsent } : null
+      return act.at === 'counting'
+        ? {
+            amount: act.owed.amount,
+            at: 'counted',
+            node: act.owed.node,
+            parent: act.owed.parent,
+            started: act.owed.started,
+            swarm: act.owed.swarm,
+            title: act.owed.title,
+            unsent: event.unsent,
+          }
+        : null
     case 'later':
       return act.at === 'counting' ? { at: 'owed', owed: act.owed, tries: act.tries } : null
     case 'refused':
@@ -114,15 +143,15 @@ function parse(each: unknown): Kept[] {
 
 let saved: { all: readonly Kept[]; raw: string | null } = { all: [], raw: null }
 
-const acts = new Map<string, Act>()
+const acts = new Map<string, Act>([])
 
 const derived = new WeakMap<Owed, Act & { at: 'owed' }>()
 
-const watchers = new Map<string, Set<() => void>>()
+const watchers = new Map<string, Set<() => void>>([])
 
-const heard = new Set<(slot: string, act: Act) => void>()
+const heard = new Set<(slot: string, act: Act) => void>([])
 
-const timers = new Map<string, ReturnType<typeof setTimeout>>()
+const timers = new Map<string, ReturnType<typeof setTimeout>>([])
 
 let version = 0
 
@@ -226,7 +255,13 @@ export function watch(slot: string, listener: () => void) {
 
 function refuses(error: unknown) {
   const status = typeof error === 'object' && error !== null && 'status' in error ? Number(error.status) : 0
-  return status >= Limits.Http.invalid && status < Limits.Http.failed && status !== Limits.Http.missing && status !== Limits.Http.requestTimeout && status !== Limits.Http.tooMany
+  return (
+    status >= Limits.Http.invalid &&
+    status < Limits.Http.failed &&
+    status !== Limits.Http.missing &&
+    status !== Limits.Http.requestTimeout &&
+    status !== Limits.Http.tooMany
+  )
 }
 
 async function count(owed: Owed): Promise<Counted> {
@@ -235,7 +270,12 @@ async function count(owed: Owed): Promise<Counted> {
     try {
       if (owed.node) {
         await Api.ride(owed.swarm, { hash: owed.hash, node: owed.node })
-        const unsent = owed.note ? await Api.steerNode(owed.swarm, owed.node, { amount: '0', note: owed.note }).then(() => undefined, (error: unknown) => message(error)) : undefined
+        const unsent = owed.note
+          ? await Api.steerNode(owed.swarm, owed.node, { amount: '0', note: owed.note }).then(
+              () => undefined,
+              (error: unknown) => message(error),
+            )
+          : undefined
         return unsent ? { at: 'counted', unsent } : { at: 'counted' }
       }
       await Api.contribute(owed.swarm, { hash: owed.hash, ...note })
@@ -255,7 +295,14 @@ async function count(owed: Owed): Promise<Counted> {
 async function counting(owed: Owed) {
   const counted = await count(owed)
   if (counted.at !== 'later') keep(without(owed))
-  move(home(owed), counted.at === 'counted' ? { type: 'counted', unsent: counted.unsent } : counted.at === 'refused' ? { error: counted.reason, type: 'refused' } : { type: 'later' })
+  move(
+    home(owed),
+    counted.at === 'counted'
+      ? { type: 'counted', unsent: counted.unsent }
+      : counted.at === 'refused'
+        ? { error: counted.reason, type: 'refused' }
+        : { type: 'later' },
+  )
   return counted
 }
 
@@ -300,7 +347,11 @@ if (typeof document !== 'undefined') {
 }
 
 function useVersion() {
-  return useSyncExternalStore(useCallback((listener: () => void) => watch('*', listener), []), () => version, () => 0)
+  return useSyncExternalStore(
+    useCallback((listener: () => void) => watch('*', listener), []),
+    () => version,
+    () => 0,
+  )
 }
 
 export function useGhosts(swarm: string, parent: string) {
@@ -308,7 +359,7 @@ export function useGhosts(swarm: string, parent: string) {
   return ghosts(swarm, parent)
 }
 
-const shown = new Set<string>()
+const shown = new Set<string>([])
 
 export function useKept(slot: string, open: () => void) {
   const act = useFlow(slot)
@@ -323,5 +374,9 @@ export function useKept(slot: string, open: () => void) {
 }
 
 export function useFlow(slot: string) {
-  return useSyncExternalStore(useCallback((listener: () => void) => watch(slot, listener), [slot]), () => flow(slot), () => idle)
+  return useSyncExternalStore(
+    useCallback((listener: () => void) => watch(slot, listener), [slot]),
+    () => flow(slot),
+    () => idle,
+  )
 }

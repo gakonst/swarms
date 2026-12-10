@@ -18,7 +18,7 @@ const fresh = Limits.Posters.fresh
 
 let kit: Promise<{ fonts: Cards.Fonts; kit: Film.Kit }> | undefined
 
-const made = new Map<string, Made>()
+const made = new Map<string, Made>([])
 
 function ready() {
   kit ??= initWasm(resvg).then(() => {
@@ -31,7 +31,10 @@ function ready() {
       drawn.free()
       return pixels
     }
-    return { fonts: { mono: Glyphs.face(mono, 'Paradigm Semi Mono Beta'), serif: Glyphs.face(serif, 'Paradigm Serif') }, kit: { encoder: Film.encoder(encoder), raster } }
+    return {
+      fonts: { mono: Glyphs.face(mono, 'Paradigm Semi Mono Beta'), serif: Glyphs.face(serif, 'Paradigm Serif') },
+      kit: { encoder: Film.encoder(encoder), raster },
+    }
   })
   kit.catch(() => {
     kit = undefined
@@ -55,7 +58,14 @@ async function render(found: Share.Subject, name: Name): Promise<Made | undefine
   if (name === 'video.mp4' && !Share.moving(found)) return undefined
   const tools = await ready()
   const version = Share.version(found)
-  if (name === 'video.mp4') return { at: Date.now(), body: await Film.film(tools.kit, scene(tools.fonts, found, Share.video.width, Share.video.height)), lasting: true, type: 'video/mp4', version }
+  if (name === 'video.mp4')
+    return {
+      at: Date.now(),
+      body: await Film.film(tools.kit, scene(tools.fonts, found, Share.video.width, Share.video.height)),
+      lasting: true,
+      type: 'video/mp4',
+      version,
+    }
   const size = name === 'card.png' ? Share.card : Share.poster
   return { at: Date.now(), body: await Film.picture(tools.kit, scene(tools.fonts, found, size.width, size.height)), lasting: true, type: 'image/png', version }
 }
@@ -108,7 +118,13 @@ async function recall(url: string): Promise<Made | undefined> {
   if (kept && (kept.lasting || Date.now() - kept.at < fresh)) return kept
   const hit = await caches.default.match(url).catch(() => undefined)
   if (!hit?.ok) return undefined
-  const item = { at: Date.now(), body: new Uint8Array(await hit.arrayBuffer()), lasting: (hit.headers.get('cache-control') ?? '').includes('immutable'), type: hit.headers.get('content-type') ?? 'application/octet-stream', version: (hit.headers.get('etag') ?? '').replace(/"/g, '') }
+  const item = {
+    at: Date.now(),
+    body: new Uint8Array(await hit.arrayBuffer()),
+    lasting: (hit.headers.get('cache-control') ?? '').includes('immutable'),
+    type: hit.headers.get('content-type') ?? 'application/octet-stream',
+    version: (hit.headers.get('etag') ?? '').replace(/"/g, ''),
+  }
   remember(url, item)
   return item
 }

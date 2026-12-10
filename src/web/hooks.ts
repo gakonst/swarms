@@ -111,10 +111,12 @@ export function usePoll<T>(load: () => Promise<T>, ms: number | null | ((data: T
   const fetched = useStable(() => {
     const wanted = key
     tried.current = Date.now()
-    return Local.load(wanted, () => current.current()).then(
-      () => setFailure((previous) => (previous?.key === wanted ? undefined : previous)),
-      (error: unknown) => setFailure({ error: message(error), key: wanted }),
-    ).finally(() => setLanded((count) => count + 1))
+    return Local.load(wanted, () => current.current())
+      .then(
+        () => setFailure((previous) => (previous?.key === wanted ? undefined : previous)),
+        (error: unknown) => setFailure({ error: message(error), key: wanted }),
+      )
+      .finally(() => setLanded((count) => count + 1))
   })
 
   useEffect(() => {
@@ -130,7 +132,10 @@ export function usePoll<T>(load: () => Promise<T>, ms: number | null | ((data: T
 
   useEffect(() => {
     if (!visible || every === null) return
-    const timer = setTimeout(() => void fetched(), Math.max(0, Math.max(Local.row(key)?.at ?? 0, tried.current) + every - Date.now()))
+    const timer = setTimeout(
+      () => void fetched(),
+      Math.min(Math.max(0, Math.max(Local.row(key)?.at ?? 0, tried.current) + every - Date.now()), Limits.Timer.ceilMs),
+    )
     return () => clearTimeout(timer)
   }, [key, every, visible, landed])
 
@@ -190,17 +195,30 @@ export function useLive(id: string, active: boolean, onEntry: (entry: Entry) => 
   useEffect(() => {
     setLive(off)
     if (!active) return
-    return Api.live(id, () => cursor.current(), (event) => {
-      if (event.type === 'open') return setLive((previous) => (previous.at === 'off' ? { at: 'following' } : previous))
-      if (event.type === 'lost') return setLive(off)
-      if (event.type === 'end' || event.type === 'idle') return setLive({ at: 'following' })
-      if (event.type === 'start') return setLive((previous) => ({ at: 'live', since: event.at, streams: previous.at === 'live' ? previous.streams : {} }))
-      if (event.type === 'delta') return setLive((previous) => streamed(previous, speaker(event.who), (current) => write(current, event.channel, event.item, event.delta, event.offset)))
-      if (event.type !== 'entry') return
-      const entry = event.entry
-      setLive((previous) => (previous.at === 'live' ? streamed(previous, speaker(entry.who), (current) => settle(current, entry)) : previous.at === 'off' ? { at: 'following' } : previous))
-      handler.current(entry)
-    })
+    return Api.live(
+      id,
+      () => cursor.current(),
+      (event) => {
+        if (event.type === 'open') return setLive((previous) => (previous.at === 'off' ? { at: 'following' } : previous))
+        if (event.type === 'lost') return setLive(off)
+        if (event.type === 'end' || event.type === 'idle') return setLive({ at: 'following' })
+        if (event.type === 'start') return setLive((previous) => ({ at: 'live', since: event.at, streams: previous.at === 'live' ? previous.streams : {} }))
+        if (event.type === 'delta')
+          return setLive((previous) =>
+            streamed(previous, speaker(event.who), (current) => write(current, event.channel, event.item, event.delta, event.offset)),
+          )
+        if (event.type !== 'entry') return
+        const entry = event.entry
+        setLive((previous) =>
+          previous.at === 'live'
+            ? streamed(previous, speaker(entry.who), (current) => settle(current, entry))
+            : previous.at === 'off'
+              ? { at: 'following' }
+              : previous,
+        )
+        handler.current(entry)
+      },
+    )
   }, [active, id])
 
   return active ? live : off
@@ -211,7 +229,7 @@ export function useNow(ms = 1000, active = true) {
   useEffect(() => {
     if (!active) return
     setNow(Date.now())
-    const timer = setInterval(() => setNow(Date.now()), ms)
+    const timer = setInterval(() => setNow(Date.now()), Math.min(ms, Limits.Timer.ceilMs))
     return () => clearInterval(timer)
   }, [ms, active])
   return now
@@ -247,7 +265,17 @@ export function useFunding(config: Config | undefined) {
     live.current = next
     setNow(next)
   }, [])
-  const fund = useCallback(() => (config ? Funding.add(() => live.current, write, () => Wallet.fund(config)) : Promise.resolve(undefined)), [config, write])
+  const fund = useCallback(
+    () =>
+      config
+        ? Funding.add(
+            () => live.current,
+            write,
+            () => Wallet.fund(config),
+          )
+        : Promise.resolve(undefined),
+    [config, write],
+  )
   const reset = useCallback(() => {
     const next = Funding.next(live.current, { type: 'reset' })
     if (next) write(next)

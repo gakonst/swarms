@@ -12,7 +12,8 @@ function shown(frame: Frame): string | undefined {
   if (data['type'] === 'start') return '— the agent started working'
   if (data['type'] === 'idle' || data['type'] === 'end') return '— the agent is idle'
   const node = data['node'] as { status?: string; title?: string } | undefined
-  if (node && typeof data['event'] === 'string') return `${data['event'].padEnd(Limits.Cli.eventPad)} [${node.status ?? ''}] ${line(node.title ?? '', Limits.Cli.eventTitleChars)}`
+  if (node && typeof data['event'] === 'string')
+    return `${data['event'].padEnd(Limits.Cli.eventPad)} [${node.status ?? ''}] ${line(node.title ?? '', Limits.Cli.eventTitleChars)}`
   return undefined
 }
 
@@ -21,7 +22,7 @@ export async function watch(ctx: Context) {
   const limit = Number(ctx.flag('limit') ?? 0)
   const timeout = Number(ctx.flag('timeout') ?? 0)
   const stop = new AbortController()
-  if (timeout > 0) setTimeout(() => stop.abort(), timeout * 1000)
+  if (timeout > 0) setTimeout(() => stop.abort(), Math.min(timeout * 1000, Limits.Timer.ceilMs))
   process.once('SIGINT', () => stop.abort())
   if (!ctx.json) ctx.say(`Watching ${page(ctx.host, { id })} live. Ctrl-C stops.`)
   let count = 0
@@ -29,7 +30,10 @@ export async function watch(ctx: Context) {
   while (!stop.signal.aborted) {
     let response: IncomingMessage
     try {
-      response = await ctx.request(`/v1/swarms/${encodeURIComponent(id)}/live${after ? `?after=${after}` : ''}`, { headers: { accept: 'text/event-stream' }, signal: stop.signal })
+      response = await ctx.request(`/v1/swarms/${encodeURIComponent(id)}/live${after ? `?after=${after}` : ''}`, {
+        headers: { accept: 'text/event-stream' },
+        signal: stop.signal,
+      })
     } catch {
       if (stop.signal.aborted) break
       await sleep(Limits.Cli.reconnectMs)
@@ -53,7 +57,10 @@ export async function watch(ctx: Context) {
         buffer = blocks.pop() ?? ''
         for (const block of blocks) {
           const lines = block.split(/\r?\n/)
-          const text = lines.filter((each) => each.startsWith('data:')).map((each) => each.slice('data:'.length).trimStart()).join('\n')
+          const text = lines
+            .filter((each) => each.startsWith('data:'))
+            .map((each) => each.slice('data:'.length).trimStart())
+            .join('\n')
           if (!text) continue
           const frame: Frame = { data: text, event: 'message', id: null }
           for (const each of lines) {

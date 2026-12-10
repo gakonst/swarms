@@ -23,16 +23,28 @@ export function Growth(props: { burn: Tree.Burn | undefined; headline: Tree.Head
   const head = props.headline
   const points = [...(props.burn ?? [])]
   const tail = points.at(-1)
-  if (!tail || head.proven !== tail.proven || head.deadEnds !== tail.deadEnds) points.push({ at: Math.max(props.now, (tail?.at ?? 0) + 1), deadEnds: head.deadEnds, proven: head.proven, spent: tail?.spent ?? '0' })
+  if (!tail || head.proven !== tail.proven || head.deadEnds !== tail.deadEnds)
+    points.push({ at: Math.max(props.now, (tail?.at ?? 0) + 1), deadEnds: head.deadEnds, proven: head.proven, spent: tail?.spent ?? '0' })
   const first = points[0]?.at ?? 0
   const span = Math.max(1, (points.at(-1)?.at ?? 1) - first)
-  const unit = Math.min(Limits.WebHeadline.provenHeight / Math.max(1, ...points.map((point) => point.proven)), Limits.WebHeadline.deadHeight / Math.max(1, ...points.map((point) => point.deadEnds)))
+  const unit = Math.min(
+    Limits.WebHeadline.provenHeight / Math.max(1, ...points.map((point) => point.proven)),
+    Limits.WebHeadline.deadHeight / Math.max(1, ...points.map((point) => point.deadEnds)),
+  )
   const x = (at: number) => 2 + ((at - first) / span) * Limits.WebHeadline.width
-  const steps = (value: (point: Tree.Burn[number]) => number, sign: number) => points.map((point, index) => `${index ? 'H' : 'M'}${x(point.at).toFixed(1)}${index ? '' : ',24'}V${(24 - sign * value(point) * unit).toFixed(1)}`).join('') + 'H200'
+  const steps = (value: (point: Tree.Burn[number]) => number, sign: number) =>
+    points
+      .map((point, index) => `${index ? 'H' : 'M'}${x(point.at).toFixed(1)}${index ? '' : ',24'}V${(24 - sign * value(point) * unit).toFixed(1)}`)
+      .join('') + 'H200'
   const up = steps((point) => point.proven, 1)
   const down = steps((point) => point.deadEnds, -1)
   return (
-    <svg aria-label={`${head.proven} proven and ${head.deadEnds} dead ends over time, ${head.inFlight} in flight now`} className="growth" role="img" viewBox="0 0 208 36">
+    <svg
+      aria-label={`${head.proven} proven and ${head.deadEnds} dead ends over time, ${head.inFlight} in flight now`}
+      className="growth"
+      role="img"
+      viewBox="0 0 208 36"
+    >
       <path className="growth-up" d={`${up}V24H2Z`} />
       <path className="growth-down" d={`${down}V24H2Z`} />
       <path className="growth-line" d={up} />
@@ -49,20 +61,41 @@ export function Headline(props: { burn: Tree.Burn | undefined; headline: Tree.He
     <header className="headline" aria-label="Progress">
       <div className="headline-line">
         <p className="headline-stats">
-          <span><b>{count(head.proven)}</b> proven</span>
-          <span><b>{count(head.frontier)}</b> on the frontier</span>
-          <span data-live={head.inFlight > 0 || undefined}><b>{count(head.inFlight)}</b> in flight</span>
-          <span><b>{count(head.deadEnds)}</b> dead ends</span>
-          <span><b>{spent(head.spent)}</b> spent{head.perProven && <>, {dollars(head.perProven)} a proof</>}</span>
+          <span>
+            <b>{count(head.proven)}</b> proven
+          </span>
+          <span>
+            <b>{count(head.frontier)}</b> on the frontier
+          </span>
+          <span data-live={head.inFlight > 0 || undefined}>
+            <b>{count(head.inFlight)}</b> in flight
+          </span>
+          <span>
+            <b>{count(head.deadEnds)}</b> dead ends
+          </span>
+          <span>
+            <b>{spent(head.spent)}</b> spent{head.perProven && <>, {dollars(head.perProven)} a proof</>}
+          </span>
         </p>
         <Growth burn={props.burn} headline={head} now={props.now} />
       </div>
       <p className="headline-last">
         {props.last ? (
           <>
-            Last proven <Link keep to={`${base}/t/${props.last.node}`}><Inline text={props.last.title} /></Link> · {ago(props.last.check.at, props.now)} · <a href={props.last.check.url} rel="noreferrer" target="_blank">checked record ↗</a>
+            Last proven{' '}
+            <Link keep to={`${base}/t/${props.last.node}`}>
+              <Inline text={props.last.title} />
+            </Link>{' '}
+            · {ago(props.last.check.at, props.now)} ·{' '}
+            <a href={props.last.check.url} rel="noreferrer" target="_blank">
+              checked record ↗
+            </a>
           </>
-        ) : head.proven > 0 ? 'Checked by Lean' : 'Nothing proven yet. Lean decides what is proven.'}
+        ) : head.proven > 0 ? (
+          'Checked by Lean'
+        ) : (
+          'Nothing proven yet. Lean decides what is proven.'
+        )}
       </p>
     </header>
   )
@@ -106,14 +139,25 @@ export function Since(props: { id: string; nodes: Readonly<Record<string, Tree.N
   }
   return (
     <aside aria-label="Since your last visit" className="since">
-      <p className="since-head"><b>Since your last visit</b> {ago(last, props.now)}</p>
-      <p className="since-counts">{changed.proven.length} proven · {changed.dead.length} dead ends · {changed.posted.length} new</p>
+      <p className="since-head">
+        <b>Since your last visit</b> {ago(last, props.now)}
+      </p>
+      <p className="since-counts">
+        {changed.proven.length} proven · {changed.dead.length} dead ends · {changed.posted.length} new
+      </p>
       <ul>
         {[...changed.proven, ...changed.dead].slice(0, Limits.WebHeadline.changedShown).map((node) => (
-          <li key={node.id}><Link keep to={`${base}/t/${node.id}`}>{node.status === 'proven' ? '● ' : '⊘ '}<Inline text={node.title} /></Link></li>
+          <li key={node.id}>
+            <Link keep to={`${base}/t/${node.id}`}>
+              {node.status === 'proven' ? '● ' : '⊘ '}
+              <Inline text={node.title} />
+            </Link>
+          </li>
         ))}
       </ul>
-      <button className="since-close" onClick={dismiss} type="button">Got it</button>
+      <button className="since-close" onClick={dismiss} type="button">
+        Got it
+      </button>
     </aside>
   )
 }

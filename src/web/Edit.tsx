@@ -45,7 +45,11 @@ async function shrink(file: File): Promise<Blob> {
   const height = bitmap.height * scale
   context.drawImage(bitmap, (side - width) / 2, (side - height) / 2, width, height)
   bitmap.close()
-  for (const [type, quality] of [['image/webp', Limits.WebEdit.webpQuality], ['image/webp', Limits.WebEdit.webpSmallQuality], ['image/png', undefined]] as const) {
+  for (const [type, quality] of [
+    ['image/webp', Limits.WebEdit.webpQuality],
+    ['image/webp', Limits.WebEdit.webpSmallQuality],
+    ['image/png', undefined],
+  ] as const) {
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, quality))
     if (blob && blob.type === type && blob.size <= Pictures.most) return blob
   }
@@ -88,10 +92,21 @@ export function Edit(props: { swarm: Summary }) {
   }
   return (
     <>
-      <button className="head-item" data-saving={editing.at === 'saving' || undefined} disabled={editing.at === 'saving'} onClick={open} role="menuitem" type="button">
+      <button
+        className="head-item"
+        data-saving={editing.at === 'saving' || undefined}
+        disabled={editing.at === 'saving'}
+        onClick={open}
+        role="menuitem"
+        type="button"
+      >
         {editing.at === 'saving' ? 'Saving…' : 'Settings'}
       </button>
-      {editing.at === 'open' && createPortal(<Sheet draft={editing.draft} error={editing.error} onClose={() => setEditing({ at: 'closed' })} onSave={(draft) => void save(draft)} swarm={swarm} />, document.body)}
+      {editing.at === 'open' &&
+        createPortal(
+          <Sheet draft={editing.draft} error={editing.error} onClose={() => setEditing({ at: 'closed' })} onSave={(draft) => void save(draft)} swarm={swarm} />,
+          document.body,
+        )}
     </>
   )
 }
@@ -110,7 +125,13 @@ function Sheet(props: { draft: Draft; error: unknown; onClose: () => void; onSav
   }, [])
   const title = draft.title.trim()
   const nickname = draft.nickname.trim().toLowerCase()
-  const why = !title ? 'Give it a title.' : title.length > Limits.Operations.titleChars ? 'Keep the title to 80 characters.' : nickname ? Nickname.invalid(nickname) : undefined
+  const why = !title
+    ? 'Give it a title.'
+    : title.length > Limits.Operations.titleChars
+      ? 'Keep the title to 80 characters.'
+      : nickname
+        ? Nickname.invalid(nickname)
+        : undefined
   const changed = title !== swarm.title || (nickname || null) !== swarm.nickname || draft.look.at !== 'kept'
   const look = (next: Look) => setDraft((current) => ({ ...current, look: next }))
   const emoji = draft.look.at === 'emoji' ? draft.look : { color: 'green' as Pictures.Color, emoji: '🧪' }
@@ -134,44 +155,106 @@ function Sheet(props: { draft: Draft; error: unknown; onClose: () => void; onSav
   return (
     <div className="sheet edit-sheet" onClick={(event) => event.target === event.currentTarget && props.onClose()}>
       <form aria-label="Edit this swarm" className="sheet-card edit-card" onSubmit={submit}>
-        <button aria-label="Close" className="sheet-close" onClick={props.onClose} type="button">×</button>
+        <button aria-label="Close" className="sheet-close" onClick={props.onClose} type="button">
+          ×
+        </button>
         <div className="edit-face">
-          <span className="edit-badge"><Badge head={undefined} live={false} swarm={preview} /></span>
+          <span className="edit-badge">
+            <Badge head={undefined} live={false} swarm={preview} />
+          </span>
           <div className="edit-looks">
             <div aria-label="Emoji" className="edit-emojis" role="radiogroup">
               {emojis.map((each) => (
-                <button aria-checked={draft.look.at === 'emoji' && draft.look.emoji === each} className="edit-emoji" key={each} onClick={() => look({ at: 'emoji', color: emoji.color, emoji: each })} role="radio" type="button">{each}</button>
+                <button
+                  aria-checked={draft.look.at === 'emoji' && draft.look.emoji === each}
+                  className="edit-emoji"
+                  key={each}
+                  onClick={() => look({ at: 'emoji', color: emoji.color, emoji: each })}
+                  role="radio"
+                  type="button"
+                >
+                  {each}
+                </button>
               ))}
             </div>
             <div aria-label="Color" className="edit-colors" role="radiogroup">
               {Pictures.colors.map((color) => (
-                <button aria-checked={draft.look.at === 'emoji' && draft.look.color === color} aria-label={color} className="edit-color" data-color={color} key={color} onClick={() => look({ at: 'emoji', color, emoji: emoji.emoji })} role="radio" type="button"><i className="badge" data-color={color} /></button>
+                <button
+                  aria-checked={draft.look.at === 'emoji' && draft.look.color === color}
+                  aria-label={color}
+                  className="edit-color"
+                  data-color={color}
+                  key={color}
+                  onClick={() => look({ at: 'emoji', color, emoji: emoji.emoji })}
+                  role="radio"
+                  type="button"
+                >
+                  <i className="badge" data-color={color} />
+                </button>
               ))}
             </div>
             <p className="edit-other">
-              <button className="edit-link" disabled={reading.at === 'reading'} onClick={() => file.current?.click()} type="button">{reading.at === 'reading' ? 'Reading…' : 'Upload a picture'}</button>
-              {(swarm.picture || draft.look.at !== 'kept') && <button className="edit-link" onClick={() => look(swarm.picture ? { at: 'pattern' } : { at: 'kept' })} type="button">Use the pattern</button>}
-              <input accept="image/png,image/jpeg,image/webp,image/gif" hidden onChange={(event) => void pick(event.target.files?.[0])} ref={file} type="file" />
+              <button className="edit-link" disabled={reading.at === 'reading'} onClick={() => file.current?.click()} type="button">
+                {reading.at === 'reading' ? 'Reading…' : 'Upload a picture'}
+              </button>
+              {(swarm.picture || draft.look.at !== 'kept') && (
+                <button className="edit-link" onClick={() => look(swarm.picture ? { at: 'pattern' } : { at: 'kept' })} type="button">
+                  Use the pattern
+                </button>
+              )}
+              <input
+                accept="image/png,image/jpeg,image/webp,image/gif"
+                hidden
+                onChange={(event) => void pick(event.target.files?.[0])}
+                ref={file}
+                type="file"
+              />
             </p>
-            {reading.at === 'failed' && <p className="edit-why" role="alert">{reading.why}</p>}
+            {reading.at === 'failed' && (
+              <p className="edit-why" role="alert">
+                {reading.why}
+              </p>
+            )}
           </div>
         </div>
         <label className="edit-field">
           <span>Title</span>
-          <input className="field" maxLength={Limits.Operations.titleChars} onChange={(event) => setDraft((current) => ({ ...current, title: event.target.value }))} ref={first} value={draft.title} />
+          <input
+            className="field"
+            maxLength={Limits.Operations.titleChars}
+            onChange={(event) => setDraft((current) => ({ ...current, title: event.target.value }))}
+            ref={first}
+            value={draft.title}
+          />
         </label>
         <label className="edit-field">
           <span>Address</span>
           <span className="edit-address field">
             <i aria-hidden="true">swarms.new/</i>
-            <input autoCapitalize="none" autoComplete="off" maxLength={Nickname.most} onChange={(event) => setDraft((current) => ({ ...current, nickname: event.target.value }))} placeholder={'s/' + swarm.id} spellCheck={false} value={draft.nickname} />
+            <input
+              autoCapitalize="none"
+              autoComplete="off"
+              maxLength={Nickname.most}
+              onChange={(event) => setDraft((current) => ({ ...current, nickname: event.target.value }))}
+              placeholder={'s/' + swarm.id}
+              spellCheck={false}
+              value={draft.nickname}
+            />
           </span>
         </label>
         {why && (title || nickname) && <p className="edit-why">{why}</p>}
-        {failed && <Alert title={failed.title} tone="bad">{failed.detail}</Alert>}
+        {failed && (
+          <Alert title={failed.title} tone="bad">
+            {failed.detail}
+          </Alert>
+        )}
         <div className="edit-go">
-          <button className="btn btn-high" disabled={!!why || !changed} type="submit">Save</button>
-          <button className="btn btn-medium" onClick={props.onClose} type="button">Cancel</button>
+          <button className="btn btn-high" disabled={!!why || !changed} type="submit">
+            Save
+          </button>
+          <button className="btn btn-medium" onClick={props.onClose} type="button">
+            Cancel
+          </button>
         </div>
       </form>
     </div>

@@ -22,7 +22,12 @@ export type Summary = {
   why?: Why | null
 }
 
-export type Overview = Summary & { failure?: Failed | null; reason: string | null; updates: { at: number; done: boolean; excerpt?: string; spent: string }[]; working: { since: number; stalled?: boolean } | null }
+export type Overview = Summary & {
+  failure?: Failed | null
+  reason: string | null
+  updates: { at: number; done: boolean; excerpt?: string; spent: string }[]
+  working: { since: number; stalled?: boolean } | null
+}
 
 type Headline = { inFlight?: number }
 
@@ -53,7 +58,13 @@ type Machine = { by: string | null; connected: boolean; kind: string; label: str
 
 function ago(at: number, now = Date.now()) {
   const seconds = Math.max(0, Math.round((now - at) / 1000))
-  return seconds < 60 ? `${seconds}s` : seconds < 3600 ? `${Math.round(seconds / 60)}m` : seconds < Limits.Cli.daySeconds ? `${Math.round(seconds / 3600)}h` : `${Math.round(seconds / Limits.Cli.daySeconds)}d`
+  return seconds < 60
+    ? `${seconds}s`
+    : seconds < 3600
+      ? `${Math.round(seconds / 60)}m`
+      : seconds < Limits.Cli.daySeconds
+        ? `${Math.round(seconds / 3600)}h`
+        : `${Math.round(seconds / Limits.Cli.daySeconds)}d`
 }
 
 function clock(at: number) {
@@ -73,7 +84,18 @@ export async function ls(ctx: Context) {
     const shown = showArchived ? swarms : swarms.filter((each) => !each.archivedAt)
     if (!shown.length) return 'No swarms yet. Start one with swarms new <name>.'
     const hidden = swarms.length - shown.length
-    return table([['NAME', 'STATUS', 'LEFT', 'RIDERS', 'TITLE'], ...shown.map((each) => [each.nickname ?? each.id, state(each, listing.heads?.[each.id]), usd(each.remaining), String(each.contributors), line(each.title, 60)])]) + (hidden ? `\n\n+${hidden} archived (--all shows them)` : '')
+    return (
+      table([
+        ['NAME', 'STATUS', 'LEFT', 'RIDERS', 'TITLE'],
+        ...shown.map((each) => [
+          each.nickname ?? each.id,
+          state(each, listing.heads?.[each.id]),
+          usd(each.remaining),
+          String(each.contributors),
+          line(each.title, 60),
+        ]),
+      ]) + (hidden ? `\n\n+${hidden} archived (--all shows them)` : '')
+    )
   })
 }
 
@@ -115,7 +137,10 @@ export async function create(ctx: Context) {
     if (!ctx.json) ctx.say(`Started ${made.title} at ${url}`)
     funded = await (await import('./fund.ts')).ride(ctx, made, asked.amount)
   }
-  ctx.out({ funded, swarm: made, url }, `Started ${made.title} at ${url}${funded ? `, riding it with ${usd(asked.amount)}` : ''}.${funded ? '' : `\nRide it with swarms fund ${made.nickname ?? made.id} <usd>.`}`)
+  ctx.out(
+    { funded, swarm: made, url },
+    `Started ${made.title} at ${url}${funded ? `, riding it with ${usd(asked.amount)}` : ''}.${funded ? '' : `\nRide it with swarms fund ${made.nickname ?? made.id} <usd>.`}`,
+  )
 }
 
 export async function open(ctx: Context) {
@@ -131,16 +156,17 @@ export async function status(ctx: Context) {
   ctx.out(read, () => {
     const latest = read.updates.at(-1)
     const told = said(read)
-    return table(
+    return table([
+      ['swarm', `${read.title}  ${page(ctx.host, read)}`],
+      ['status', told.status],
       [
-        ['swarm', `${read.title}  ${page(ctx.host, read)}`],
-        ['status', told.status],
-        ['money', `${usd(read.remaining)} left of ${usd(read.balance)} · ${spent(read.spent)} spent · ${read.contributors} rider${read.contributors === 1 ? '' : 's'}`],
-        ['goal', line(read.goal, Limits.Cli.detailChars)],
-        ...(told.why ? [['why', line(told.why, Limits.Cli.detailChars)]] : []),
-        ...(latest ? [['latest', `${ago(latest.at)} ago: ${line(latest.excerpt ?? '', Limits.Cli.detailChars)}`]] : []),
+        'money',
+        `${usd(read.remaining)} left of ${usd(read.balance)} · ${spent(read.spent)} spent · ${read.contributors} rider${read.contributors === 1 ? '' : 's'}`,
       ],
-    )
+      ['goal', line(read.goal, Limits.Cli.detailChars)],
+      ...(told.why ? [['why', line(told.why, Limits.Cli.detailChars)]] : []),
+      ...(latest ? [['latest', `${ago(latest.at)} ago: ${line(latest.excerpt ?? '', Limits.Cli.detailChars)}`]] : []),
+    ])
   })
 }
 
@@ -177,9 +203,13 @@ export async function tree(ctx: Context) {
   ctx.out(read, () => {
     const nodes = new Map(read.nodes.map((node) => [node.id, node]))
     const top = read.nodes.find((node) => node.id === (ctx.flag('root') ?? 'root')) ?? read.nodes.find((node) => !node.parent || !nodes.has(node.parent))
-    const lines = [`${read.headline.proven} proven · ${read.headline.frontier} on the frontier · ${read.headline.inFlight} in flight · ${read.headline.deadEnds} dead ends · ${spent(read.headline.spent)} spent`]
+    const lines = [
+      `${read.headline.proven} proven · ${read.headline.frontier} on the frontier · ${read.headline.inFlight} in flight · ${read.headline.deadEnds} dead ends · ${spent(read.headline.spent)} spent`,
+    ]
     const draw = (node: Node, lead: string, last: boolean, first: boolean) => {
-      lines.push(`${first ? '' : `${lead}${last ? '└─ ' : '├─ '}`}[${node.status}] ${line(node.title, Limits.Cli.treeTitleChars)}  ${usd(node.money?.pledged)}  ${node.id}`)
+      lines.push(
+        `${first ? '' : `${lead}${last ? '└─ ' : '├─ '}`}[${node.status}] ${line(node.title, Limits.Cli.treeTitleChars)}  ${usd(node.money?.pledged)}  ${node.id}`,
+      )
       const next = first ? '' : lead + (last ? '   ' : '│  ')
       const shown = node.children.filter((child) => nodes.has(child))
       shown.forEach((child, at) => draw(nodes.get(child)!, next, at === shown.length - 1 && shown.length === node.children.length, false))
@@ -193,7 +223,20 @@ export async function tree(ctx: Context) {
 export async function machines(ctx: Context) {
   const id = await swarm(ctx, ctx.need(1, 'the swarm'))
   const read = await ctx.api<{ machines: Machine[] }>('GET', `/v1/swarms/${encodeURIComponent(id)}/machines`)
-  ctx.out(read, () => (read.machines.length ? table([['NAME', 'KIND', 'CONNECTED', 'RUNS', 'BY'], ...read.machines.map((each) => [each.label ?? each.name, each.kind, each.connected ? 'yes' : 'no', each.runs ? `${each.runs.count}${each.runs.failed ? ` (${each.runs.failed} failed)` : ''}` : '0', each.by ?? ''])]) : 'No machines yet.'))
+  ctx.out(read, () =>
+    read.machines.length
+      ? table([
+          ['NAME', 'KIND', 'CONNECTED', 'RUNS', 'BY'],
+          ...read.machines.map((each) => [
+            each.label ?? each.name,
+            each.kind,
+            each.connected ? 'yes' : 'no',
+            each.runs ? `${each.runs.count}${each.runs.failed ? ` (${each.runs.failed} failed)` : ''}` : '0',
+            each.by ?? '',
+          ]),
+        ])
+      : 'No machines yet.',
+  )
 }
 
 const pictures: Record<string, string> = { '.gif': 'image/gif', '.jpeg': 'image/jpeg', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp' }
@@ -204,7 +247,8 @@ export async function edit(ctx: Context) {
   const value = ctx.args.slice(Limits.Cli.subjectArg).join(' ').trim()
   const edits: { pfp?: string; slug?: string; title?: string } = {}
   if (field) {
-    if (field !== 'title' && field !== 'slug' && field !== 'pfp') throw new Failure(`${field} is not something swarms edit changes.`, { code: 'usage', exit: 2, next: 'Run swarms edit <swarm> title|slug|pfp <value>.' })
+    if (field !== 'title' && field !== 'slug' && field !== 'pfp')
+      throw new Failure(`${field} is not something swarms edit changes.`, { code: 'usage', exit: 2, next: 'Run swarms edit <swarm> title|slug|pfp <value>.' })
     if (!value) throw new Failure(`Missing the new ${field}.`, { code: 'usage', exit: 2, next: `Run swarms edit <swarm> ${field} <value>.` })
     edits[field] = value
   }
@@ -214,12 +258,20 @@ export async function edit(ctx: Context) {
   const path = `/v1/swarms/${encodeURIComponent(id)}`
   let read: Summary | undefined
   if (edits.title !== undefined || edits.slug !== undefined)
-    read = await ctx.api<Summary>('PATCH', path, { ...(edits.title !== undefined ? { title: edits.title } : {}), ...(edits.slug !== undefined ? { nickname: edits.slug === 'none' ? null : edits.slug.replace(/^\//, '').toLowerCase() } : {}) })
+    read = await ctx.api<Summary>('PATCH', path, {
+      ...(edits.title !== undefined ? { title: edits.title } : {}),
+      ...(edits.slug !== undefined ? { nickname: edits.slug === 'none' ? null : edits.slug.replace(/^\//, '').toLowerCase() } : {}),
+    })
   if (edits.pfp === 'none') read = await ctx.api<Summary>('DELETE', `${path}/picture`)
   else if (edits.pfp !== undefined) {
     const [fs, nodePath] = await Promise.all([import('node:fs'), import('node:path')])
     const type = pictures[nodePath.extname(edits.pfp).toLowerCase()]
-    if (!type) throw new Failure('The picture is a PNG, JPEG, WebP or GIF file.', { code: 'usage', exit: 2, next: 'Pass a path ending in .png, .jpg, .webp or .gif, or none to drop it.' })
+    if (!type)
+      throw new Failure('The picture is a PNG, JPEG, WebP or GIF file.', {
+        code: 'usage',
+        exit: 2,
+        next: 'Pass a path ending in .png, .jpg, .webp or .gif, or none to drop it.',
+      })
     let bytes: Uint8Array
     try {
       bytes = fs.readFileSync(edits.pfp)

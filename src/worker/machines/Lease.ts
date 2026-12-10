@@ -1,6 +1,5 @@
 import * as Assert from '../../shared/Assert.ts'
 
-
 export type State =
   | { kind: 'Unowned'; epoch: number }
   | { epoch: number; kind: 'Claiming' }
@@ -75,4 +74,3 @@ export function renewable(state: State) {
 export function writable(state: State, epoch: number, now: number) {
   return state.kind === 'Owned' && state.epoch === epoch && now < state.until
 }
-

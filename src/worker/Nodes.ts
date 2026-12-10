@@ -20,7 +20,15 @@ export const triage = 'triage'
 
 export type Settings = { ideaMin: string; quietRuns: number; runCap: string; runMin: string; runStep: string; slots: number; triageShare: number }
 
-export const defaults: Settings = { ideaMin: '1.000000', quietRuns: Limits.Nodes.quietRuns, runCap: '25.000000', runMin: '0.500000', runStep: '5.000000', slots: Limits.Nodes.slots, triageShare: Limits.Nodes.triageShare }
+export const defaults: Settings = {
+  ideaMin: '1.000000',
+  quietRuns: Limits.Nodes.quietRuns,
+  runCap: '25.000000',
+  runMin: '0.500000',
+  runStep: '5.000000',
+  slots: Limits.Nodes.slots,
+  triageShare: Limits.Nodes.triageShare,
+}
 
 export const retry: Work.Retry = { ...Limits.Nodes.retry }
 
@@ -115,7 +123,15 @@ export function settings(self: Swarm): Settings {
 
 export function units(self: Swarm) {
   const set = settings(self)
-  return { ideaMin: Memo.units(set.ideaMin), quietRuns: set.quietRuns ?? defaults.quietRuns, runCap: Memo.units(set.runCap), runMin: Memo.units(set.runMin), runStep: Memo.units(set.runStep), slots: set.slots, triageShare: set.triageShare }
+  return {
+    ideaMin: Memo.units(set.ideaMin),
+    quietRuns: set.quietRuns ?? defaults.quietRuns,
+    runCap: Memo.units(set.runCap),
+    runMin: Memo.units(set.runMin),
+    runStep: Memo.units(set.runStep),
+    slots: set.slots,
+    triageShare: set.triageShare,
+  }
 }
 
 export function swarm(self: Swarm) {
@@ -202,11 +218,21 @@ function needsMet(found: State, task: Work.Task) {
 }
 
 function weights(self: Swarm) {
-  return new Map(self.ctx.storage.sql.exec<{ node: string; weight: number }>('SELECT node, weight FROM tree_weights').toArray().map((row) => [row.node, Number(row.weight)]))
+  return new Map(
+    self.ctx.storage.sql
+      .exec<{ node: string; weight: number }>('SELECT node, weight FROM tree_weights')
+      .toArray()
+      .map((row) => [row.node, Number(row.weight)]),
+  )
 }
 
 export function weigh(self: Swarm, nid: string, weight: number) {
-  self.ctx.storage.sql.exec('INSERT INTO tree_weights (node, weight, at) VALUES (?, ?, ?) ON CONFLICT (node) DO UPDATE SET weight = excluded.weight, at = excluded.at', nid, Math.max(0, Math.min(Limits.Nodes.weightMost, Math.round(weight))), Date.now())
+  self.ctx.storage.sql.exec(
+    'INSERT INTO tree_weights (node, weight, at) VALUES (?, ?, ?) ON CONFLICT (node) DO UPDATE SET weight = excluded.weight, at = excluded.at',
+    nid,
+    Math.max(0, Math.min(Limits.Nodes.weightMost, Math.round(weight))),
+    Date.now(),
+  )
   changed(self)
 }
 
@@ -235,7 +261,11 @@ export function resume(self: Swarm, nid: string) {
 
 export function emit(self: Swarm, nid: string, event: Event, text: string) {
   const at = Date.now()
-  const seq = Number(self.ctx.storage.sql.exec<{ seq: number }>('INSERT INTO tree_deltas (at, node, event, text) VALUES (?, ?, ?, ?) RETURNING seq', at, nid, event, redact(text)).one().seq)
+  const seq = Number(
+    self.ctx.storage.sql
+      .exec<{ seq: number }>('INSERT INTO tree_deltas (at, node, event, text) VALUES (?, ?, ?, ?) RETURNING seq', at, nid, event, redact(text))
+      .one().seq,
+  )
   changed(self)
   if (Chat.threadedEvents.has(event)) Chat.follow(self, nid, text)
   self.ctx.waitUntil(
@@ -251,7 +281,10 @@ export function emit(self: Swarm, nid: string, event: Event, text: string) {
         const node = shown.nodes.get(nid)
         if (!node) return
         const delta: Tree.Delta = { at, event, node, seq, text: redact(text) }
-        if (told) await Telegram.announce(self.env, swarm(self), shown.nodes.get(root)?.title ?? '', delta).catch((error: unknown) => console.error('Announcing a delta failed', error))
+        if (told)
+          await Telegram.announce(self.env, swarm(self), shown.nodes.get(root)?.title ?? '', delta).catch((error: unknown) =>
+            console.error('Announcing a delta failed', error),
+          )
         await send(self, delta, true)
       })
       .catch((error: unknown) => console.error('Sending a tree delta failed', error)),
@@ -280,7 +313,16 @@ export function seq(self: Swarm) {
   return Number(self.ctx.storage.sql.exec<{ seq: number | null }>('SELECT MAX(seq) AS seq FROM tree_deltas').one().seq ?? 0)
 }
 
-export type Posting = { by: string; form: Tree.Form; needs: string[]; nid?: string; parent: string | null; statement: string | null; title: string; words: string }
+export type Posting = {
+  by: string
+  form: Tree.Form
+  needs: string[]
+  nid?: string
+  parent: string | null
+  statement: string | null
+  title: string
+  words: string
+}
 
 export async function post(self: Swarm, input: Posting) {
   const id = input.nid ?? (input.parent === null ? root : await nid(input.parent, input.title))
@@ -383,7 +425,7 @@ async function project(self: Swarm) {
 
 function lineage(found: State, nid: string) {
   const chain = [nid]
-  for (let task = found.nodes.get(nid); task; ) {
+  for (let task = found.nodes.get(nid); task;) {
     const parent = parentOf(task)
     if (parent === null || chain.includes(parent)) break
     chain.push(parent)
@@ -398,11 +440,21 @@ export async function charge(self: Swarm, nid: string, key: string, amount: bigi
     if (await Flow.written(self.env, id, key)) return true
     const found = await state(self)
     const chain = [...lineage(found, nid), Flow.free]
-    const rest = [...found.ledger.left].filter(([node, value]) => value > 0n && !chain.includes(node)).sort((a, b) => (b[1] > a[1] ? 1 : b[1] < a[1] ? -1 : 0)).map(([node]) => node)
+    const rest = [...found.ledger.left]
+      .filter(([node, value]) => value > 0n && !chain.includes(node))
+      .sort((a, b) => (b[1] > a[1] ? 1 : b[1] < a[1] ? -1 : 0))
+      .map(([node]) => node)
     const buckets = [...chain, ...rest].map((node) => ({ held: Flow.shares(found.rows, { node, run: null }), node }))
     const from = buckets.find((one) => Flow.sum(one.held.values()) >= amount)
     if (!from) return false
-    const wrote = await Flow.write(self.env, { from: { node: from.node, run: null }, id: key, kind: 'spend', parts: Flow.split(from.held, amount), swarm: id, to: null })
+    const wrote = await Flow.write(self.env, {
+      from: { node: from.node, run: null },
+      id: key,
+      kind: 'spend',
+      parts: Flow.split(from.held, amount),
+      swarm: id,
+      to: null,
+    })
     if (wrote) changed(self)
     return wrote
   })
@@ -445,7 +497,14 @@ function eligible(self: Swarm, found: State, weighed: Map<string, number>, nid: 
 async function grant(self: Swarm, found: State, from: string, to: string, amount: bigint, key: string) {
   const parts = Flow.split(Flow.shares(found.rows, { node: from, run: null }), amount)
   if (!parts.length) return 0n
-  const written = await Flow.write(self.env, { from: { node: from, run: null }, id: key, kind: 'grant', parts, swarm: swarm(self), to: { node: to, run: null } })
+  const written = await Flow.write(self.env, {
+    from: { node: from, run: null },
+    id: key,
+    kind: 'grant',
+    parts,
+    swarm: swarm(self),
+    to: { node: to, run: null },
+  })
   if (!written) return 0n
   await refresh(self, found)
   return Flow.sum(parts.map(([, value]) => value))
@@ -502,7 +561,14 @@ async function commit(self: Swarm, found: State, nid: string, run: string, amoun
 export async function postRun(self: Swarm, found: State, nid: string, run: string) {
   const node = found.nodes.get(nid)
   const posted = await self.board.post(
-    { id: run, labels: { kind: 'run', node: nid }, needs: node ? needs(node).map(nodeId) : [], parent: nodeId(nid), spec: 'run ' + kOf(run) + ' of ' + nid, terms: { retry } },
+    {
+      id: run,
+      labels: { kind: 'run', node: nid },
+      needs: node ? needs(node).map(nodeId) : [],
+      parent: nodeId(nid),
+      spec: 'run ' + kOf(run) + ' of ' + nid,
+      terms: { retry },
+    },
     { key: 'commit:' + nid + ':' + kOf(run) },
   )
   if (!posted.ok && posted.rejection.kind !== 'Exists') throw new Error('Posting ' + run + ' was refused: ' + posted.rejection.kind)
@@ -584,7 +650,15 @@ export async function settleRun(self: Swarm, run: string, spent: bigint, hold = 
       const held = Flow.shares(rows, bucket)
       await Flow.write(self.env, { from: bucket, id: 'settle:' + run + ':spend', kind: 'spend', parts: Flow.split(held, spent), swarm: id, to: null })
       rows = await Flow.rows(self.env, id)
-      if (!hold) await Flow.write(self.env, { from: bucket, id: 'settle:' + run + ':settle', kind: 'settle', parts: [...Flow.shares(rows, bucket)], swarm: id, to: { node: nid, run: null } })
+      if (!hold)
+        await Flow.write(self.env, {
+          from: bucket,
+          id: 'settle:' + run + ':settle',
+          kind: 'settle',
+          parts: [...Flow.shares(rows, bucket)],
+          swarm: id,
+          to: { node: nid, run: null },
+        })
       self.kv.delete('live:' + run)
       changed(self)
       return Flow.sum(held.values())
@@ -601,7 +675,8 @@ export async function release(self: Swarm, run: string) {
     const found = await state(self)
     const node = found.nodes.get(nid)
     const parts = [...Flow.shares(found.rows, bucket)]
-    if (node && Work.terminal(node.phase)) await Flow.write(self.env, { from: bucket, id: 'settle:' + run + ':settle', kind: 'return', parts, swarm: id, to: { node: Flow.free, run: null } })
+    if (node && Work.terminal(node.phase))
+      await Flow.write(self.env, { from: bucket, id: 'settle:' + run + ':settle', kind: 'return', parts, swarm: id, to: { node: Flow.free, run: null } })
     else await Flow.write(self.env, { from: bucket, id: 'settle:' + run + ':settle', kind: 'settle', parts, swarm: id, to: { node: nid, run: null } })
     changed(self)
   })
@@ -631,9 +706,24 @@ export async function settleNode(self: Swarm, nid: string) {
         const up = parent === null ? 0n : a <= 0n ? 0n : b <= 0n ? held : (held * a) / (a + b)
         if (up > 0n) toParent.push([contributor, up])
       }
-      if (parent !== null) await Flow.write(self.env, { from: bucket, id: 'return:' + nid + ':parent', kind: 'return', parts: toParent, swarm: id, to: { node: parent, run: null } })
+      if (parent !== null)
+        await Flow.write(self.env, {
+          from: bucket,
+          id: 'return:' + nid + ':parent',
+          kind: 'return',
+          parts: toParent,
+          swarm: id,
+          to: { node: parent, run: null },
+        })
       const rest = Flow.shares(await Flow.rows(self.env, id), bucket)
-      await Flow.write(self.env, { from: bucket, id: 'return:' + nid + ':free', kind: 'return', parts: [...rest], swarm: id, to: { node: Flow.free, run: null } })
+      await Flow.write(self.env, {
+        from: bucket,
+        id: 'return:' + nid + ':free',
+        kind: 'return',
+        parts: [...rest],
+        swarm: id,
+        to: { node: Flow.free, run: null },
+      })
       changed(self)
     }),
   )
@@ -676,16 +766,16 @@ export const heldMs = Limits.Nodes.heldMs
 
 async function claimNode(self: Swarm, nid: string) {
   const until = Date.now() + heldMs
-  let held = await self.board.claim(nodeId(nid), { leaseMs: lockMs })
+  let held = await Work.claimed(self.board, nodeId(nid), { leaseMs: lockMs })
   for (let tries = 1; !held.ok && held.rejection.kind === 'Held' && Date.now() < until && tries < Limits.Nodes.claimTries; tries++) {
     await new Promise((resolve) => setTimeout(resolve, Limits.Nodes.claimPollMs))
-    held = await self.board.claim(nodeId(nid), { leaseMs: lockMs })
+    held = await Work.claimed(self.board, nodeId(nid), { leaseMs: lockMs })
   }
   return held
 }
 
 export async function heedNode(self: Swarm, nid: string, upto: number) {
-  const held = await self.board.claim(nodeId(nid), { leaseMs: lockMs })
+  const held = await Work.claimed(self.board, nodeId(nid), { leaseMs: lockMs })
   if (!held.ok) return false
   try {
     const heeded = await self.board.heed(nodeId(nid), held.claim, upto)
@@ -771,7 +861,9 @@ export async function reconcile(self: Swarm, spentOf: (run: string) => Promise<b
       if (spent !== null) await settleRun(self, run, spent)
     }
   }
-  const orphans = [...found.runs.values()].flat().filter((task) => guards.orphan && !terminal(task) && !found.ledger.runs.has(task.id) && task.labels['node'] !== undefined)
+  const orphans = [...found.runs.values()]
+    .flat()
+    .filter((task) => guards.orphan && !terminal(task) && !found.ledger.runs.has(task.id) && task.labels['node'] !== undefined)
   await Promise.all(orphans.map((task) => self.board.cancel(task.id, 'orphan')))
   for (const [nid, task] of found.nodes) if (terminal(task) && left(found, nid) > 0n) await settleNode(self, nid)
 }
@@ -800,7 +892,8 @@ function ending(task: Work.Task): Tree.End | null {
 function ranOf(runs: readonly Work.Task[]): Tree.Ran | null {
   const task = runs.filter((run) => run.phase === 'done' || run.phase === 'failed').sort((a, b) => kOf(b.id) - kOf(a.id))[0]
   if (!task) return null
-  if (task.phase === 'failed') return { k: kOf(task.id), outcome: 'failed', summary: (task.outcome && 'failed' in task.outcome ? task.outcome.failed : task.reason) ?? '' }
+  if (task.phase === 'failed')
+    return { k: kOf(task.id), outcome: 'failed', summary: (task.outcome && 'failed' in task.outcome ? task.outcome.failed : task.reason) ?? '' }
   const done = json<{ outcome?: Tree.Ran['outcome']; summary?: string }>(task.outcome && 'done' in task.outcome ? task.outcome.done : undefined)
   return done?.outcome ? { k: kOf(task.id), outcome: done.outcome, summary: done.summary ?? '' } : null
 }
@@ -845,7 +938,10 @@ function fold(self: Swarm, found: State, names: Map<string, string>): View {
   )
   const lasts = new Map(
     self.ctx.storage.sql
-      .exec<{ at: number; event: Tree.Last['event']; node: string; text: string }>(`SELECT node, event, text, at FROM tree_deltas WHERE seq IN (SELECT MAX(seq) FROM tree_deltas WHERE event IN (${Tree.worked.map(() => '?').join(', ')}) GROUP BY node)`, ...Tree.worked)
+      .exec<{ at: number; event: Tree.Last['event']; node: string; text: string }>(
+        `SELECT node, event, text, at FROM tree_deltas WHERE seq IN (SELECT MAX(seq) FROM tree_deltas WHERE event IN (${Tree.worked.map(() => '?').join(', ')}) GROUP BY node)`,
+        ...Tree.worked,
+      )
       .toArray()
       .map((row) => [row.node, { at: Number(row.at), event: row.event, text: row.text }]),
   )
@@ -870,7 +966,19 @@ function fold(self: Swarm, found: State, names: Map<string, string>): View {
     const last = open ?? (checking ? runs.at(-1) : undefined)
     const spawned = last ? self.kv.get<Spawned>('run:' + last.id) : undefined
     const run: Tree.Run | null = last
-      ? { agent: spawned?.sub ?? null, attempt: last.attempts, budget: Flow.usd(bucket), checking, doing: null, k: kOf(last.id), model: spawned?.pick?.model ?? null, since: spawned?.at ?? 0, spent: Flow.usd(live), task: last.id, until: last.untilMs ?? 0 }
+      ? {
+          agent: spawned?.sub ?? null,
+          attempt: last.attempts,
+          budget: Flow.usd(bucket),
+          checking,
+          doing: null,
+          k: kOf(last.id),
+          model: spawned?.pick?.model ?? null,
+          since: spawned?.at ?? 0,
+          spent: Flow.usd(live),
+          task: last.id,
+          until: last.untilMs ?? 0,
+        }
       : null
     const parsed = parse(task.spec)
     const childIds = (kids.get(nid) ?? []).sort()
@@ -923,7 +1031,10 @@ function fold(self: Swarm, found: State, names: Map<string, string>): View {
       title: parsed.title,
       updatedAt: times.get(nid)?.last ?? 0,
     }
-    Assert.assert((status === 'proven') === (task.phase === 'done') && (node.proof === null || status === 'proven'), 'Only a proven node holds a proof.', { nid, status })
+    Assert.assert((status === 'proven') === (task.phase === 'done') && (node.proof === null || status === 'proven'), 'Only a proven node holds a proof.', {
+      nid,
+      status,
+    })
     Assert.assert((status === 'dead end') === (node.end !== null), 'A node is a dead end exactly when it has ended.', { nid, status })
     nodes.set(nid, node)
     return node

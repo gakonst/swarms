@@ -5,7 +5,8 @@ import * as Search from './Search.ts'
 import type { Swarm } from './Swarm.ts'
 import * as Limits from '../shared/Limits.ts'
 
-export const pushedTurns = "WHERE n IN (SELECT n FROM turns WHERE commits != '[]' UNION ALL SELECT n FROM (SELECT n FROM turns WHERE status = 'completed' AND message IS NOT NULL ORDER BY n DESC LIMIT 3))"
+export const pushedTurns =
+  "WHERE n IN (SELECT n FROM turns WHERE commits != '[]' UNION ALL SELECT n FROM (SELECT n FROM turns WHERE status = 'completed' AND message IS NOT NULL ORDER BY n DESC LIMIT 3))"
 
 export const newerTurns = "WHERE n IN (SELECT n FROM turns WHERE status = 'completed' AND message IS NOT NULL AND ended_at > ? ORDER BY n DESC LIMIT 5)"
 
@@ -13,7 +14,8 @@ export const lastTurns = "WHERE n IN (SELECT n FROM turns WHERE status = 'comple
 
 export const searched = Limits.Feed.searched
 
-export const machined = "(kind = 'machine' OR (kind IN ('output', 'error') AND substr(text, 1, 14) = 'compute_create') OR (kind = 'tool' AND text = 'Called browser_create'))"
+export const machined =
+  "(kind = 'machine' OR (kind IN ('output', 'error') AND substr(text, 1, 14) = 'compute_create') OR (kind = 'tool' AND text = 'Called browser_create'))"
 
 export const searchable = "text || ' ' || substr(coalesce(detail, ''), 1, 4000)"
 
@@ -61,7 +63,13 @@ export function indexed(self: Swarm) {
   const below = self.kv.get<number>('unindexed')
   if (below === undefined) return false
   const sql = self.ctx.storage.sql
-  const edge = sql.exec<{ low: number | null; n: number }>('SELECT MIN(seq) AS low, COUNT(*) AS n FROM (SELECT seq FROM feed WHERE seq <= ? ORDER BY seq DESC LIMIT ?)', below, indexChunk).one()
+  const edge = sql
+    .exec<{ low: number | null; n: number }>(
+      'SELECT MIN(seq) AS low, COUNT(*) AS n FROM (SELECT seq FROM feed WHERE seq <= ? ORDER BY seq DESC LIMIT ?)',
+      below,
+      indexChunk,
+    )
+    .one()
   if (edge.low !== null) sql.exec(`INSERT INTO feed_search (rowid, body) SELECT seq, ${searchable} FROM feed WHERE seq BETWEEN ? AND ?`, edge.low, below)
   if (edge.low === null || edge.n < indexChunk) {
     self.kv.delete('unindexed')
@@ -85,7 +93,8 @@ export function span(self: Swarm, n: number): { from: number; to: number | null 
     Number(sql.exec<{ seq: number }>(`SELECT COALESCE(MAX(seq), 0) AS seq FROM feed WHERE at ${inclusive ? '<=' : '<'} ?`, at).one().seq)
   const from = row['feed_from'] === null ? below(row['started_at'] ?? 0, false) : Number(row['feed_from'])
   const next = sql.exec<Record<string, SqlStorageValue>>('SELECT started_at, feed_from FROM turns WHERE n > ? ORDER BY n LIMIT 1', n).toArray()[0]
-  const ended = row['feed_to'] !== null ? Number(row['feed_to']) : row['ended_at'] !== null && row['ended_at'] !== undefined ? below(row['ended_at'], true) : null
+  const ended =
+    row['feed_to'] !== null ? Number(row['feed_to']) : row['ended_at'] !== null && row['ended_at'] !== undefined ? below(row['ended_at'], true) : null
   const cut = next ? (next['feed_from'] === null ? below(next['started_at'] ?? 0, false) : Number(next['feed_from'])) : null
   const to = ended === null ? cut : cut === null ? ended : Math.min(ended, cut)
   return { from, to }

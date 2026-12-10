@@ -133,7 +133,9 @@ function older(error: unknown) {
 }
 
 function replied(value: unknown): value is Reply {
-  return typeof value === 'object' && value !== null && (value as { v?: unknown }).v === 1 && Array.isArray((value as { spans?: unknown }).spans) && 'value' in value
+  return (
+    typeof value === 'object' && value !== null && (value as { v?: unknown }).v === 1 && Array.isArray((value as { spans?: unknown }).spans) && 'value' in value
+  )
 }
 
 function method(target: object, name: string) {
@@ -186,7 +188,9 @@ export function object<T extends object>(stub: T, label = 'do'): T {
           return span(name, answered)
         }
         const result = Reflect.apply(value as (...args: unknown[]) => unknown, target, args) as unknown
-        return result instanceof Promise || (result && typeof (result as { then?: unknown }).then === 'function') ? span(label + '.' + property, Promise.resolve(result)) : result
+        return result instanceof Promise || (result && typeof (result as { then?: unknown }).then === 'function')
+          ? span(label + '.' + property, Promise.resolve(result))
+          : result
       }
     },
   })

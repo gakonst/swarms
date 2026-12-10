@@ -15,9 +15,11 @@ function sentences(text: string) {
 }
 
 export function bullets(text: string) {
-  const lines = Answer.unround(text)
-    .split('\n')
-  const listed = lines.filter((line) => /^ ?([-*+]|\d+[.)])\s+\S/.test(line)).map(clean).filter(Boolean)
+  const lines = Answer.unround(text).split('\n')
+  const listed = lines
+    .filter((line) => /^ ?([-*+]|\d+[.)])\s+\S/.test(line))
+    .map(clean)
+    .filter(Boolean)
   if (listed.length >= 2) return listed.slice(0, most)
   return sentences(lines.filter((line) => !/^\s*#{1,6}\s/.test(line)).join('\n')).slice(0, most)
 }
@@ -30,6 +32,7 @@ export function brief(input: {
   if (input.status.length) return { at: input.surfaced?.updatedAt ?? null, lines: input.status.slice(0, most) }
   const told = input.update ? bullets(input.update.text) : []
   const summed = (input.surfaced?.summary ?? '').split(/;\s+/).flatMap(sentences).slice(0, most)
-  if (summed.length && (!told.length || (input.surfaced?.updatedAt ?? 0) > (input.update?.at ?? 0))) return { at: input.surfaced?.updatedAt ?? null, lines: summed }
+  if (summed.length && (!told.length || (input.surfaced?.updatedAt ?? 0) > (input.update?.at ?? 0)))
+    return { at: input.surfaced?.updatedAt ?? null, lines: summed }
   return told.length ? { at: input.update?.at ?? null, lines: told } : null
 }

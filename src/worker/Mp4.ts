@@ -85,7 +85,15 @@ export function mux(frames: Uint8Array[], options: { fps: number; height: number
     return data
   })
   if (!sps || !pps) throw new Error('The stream has no parameter sets')
-  const avcc = box('avcC', bytes([1, sps[1] ?? iso.baselineProfile, sps[2] ?? 0, sps[iso.levelAt] ?? iso.defaultLevel, iso.lengthSizeByte, iso.spsCountByte]), shorts([sps.length]), sps, bytes([1]), shorts([pps.length]), pps)
+  const avcc = box(
+    'avcC',
+    bytes([1, sps[1] ?? iso.baselineProfile, sps[2] ?? 0, sps[iso.levelAt] ?? iso.defaultLevel, iso.lengthSizeByte, iso.spsCountByte]),
+    shorts([sps.length]),
+    sps,
+    bytes([1]),
+    shorts([pps.length]),
+    pps,
+  )
   const colr = box('colr', ascii('nclx'), shorts([1, 1, 1]), bytes([0]))
   const pasp = box('pasp', words([1, 1]))
   const avc1 = box(
@@ -119,7 +127,15 @@ export function mux(frames: Uint8Array[], options: { fps: number; height: number
       full('mvhd', 0, 0, words([0, 0, 1000, millis, iso.unitRate]), shorts([iso.unitVolume, 0]), words([0, 0]), matrix, words([0, 0, 0, 0, 0, 0, 2])),
       box(
         'trak',
-        full('tkhd', 0, iso.trackEnabledInMovie, words([0, 0, 1, 0, millis, 0, 0]), shorts([0, 0, 0, 0]), matrix, words([options.width << iso.fixedPointShift, options.height << iso.fixedPointShift])),
+        full(
+          'tkhd',
+          0,
+          iso.trackEnabledInMovie,
+          words([0, 0, 1, 0, millis, 0, 0]),
+          shorts([0, 0, 0, 0]),
+          matrix,
+          words([options.width << iso.fixedPointShift, options.height << iso.fixedPointShift]),
+        ),
         box(
           'mdia',
           full('mdhd', 0, 0, words([0, 0, timescale, duration]), shorts([iso.undeterminedLanguage, 0])),

@@ -29,7 +29,12 @@ async function rpc(method: string, params: unknown, token?: string) {
   id += 1
   const response = await fetch(dev.url + '/mcp', {
     body: JSON.stringify({ id, jsonrpc: '2.0', method, params }),
-    headers: { accept: 'application/json, text/event-stream', 'content-type': 'application/json', 'mcp-protocol-version': '2025-06-18', ...(token ? { authorization: 'Bearer ' + token } : {}) },
+    headers: {
+      accept: 'application/json, text/event-stream',
+      'content-type': 'application/json',
+      'mcp-protocol-version': '2025-06-18',
+      ...(token ? { authorization: 'Bearer ' + token } : {}),
+    },
     method: 'POST',
   })
   const text = await response.text()
@@ -77,7 +82,10 @@ const encode = (bytes: Buffer) => bytes.toString('base64url')
 async function post(path: string, body: Record<string, unknown>, options: { form?: boolean; token?: string } = {}) {
   const response = await fetch(dev.url + path, {
     body: options.form ? new URLSearchParams(body as Record<string, string>).toString() : JSON.stringify(body),
-    headers: { 'content-type': options.form ? 'application/x-www-form-urlencoded' : 'application/json', ...(options.token ? { authorization: 'Bearer ' + options.token } : {}) },
+    headers: {
+      'content-type': options.form ? 'application/x-www-form-urlencoded' : 'application/json',
+      ...(options.token ? { authorization: 'Bearer ' + options.token } : {}),
+    },
     method: 'POST',
   })
   return { body: (await response.json().catch(() => ({}))) as Record<string, string>, headers: response.headers, status: response.status }
@@ -86,11 +94,25 @@ async function post(path: string, body: Record<string, unknown>, options: { form
 const redirect = 'http://127.0.0.1:9/callback'
 
 async function connect(who: Rider, scope: string) {
-  const registered = await post('/oauth/register', { client_name: 'e2e client', grant_types: ['authorization_code', 'refresh_token'], redirect_uris: [redirect], token_endpoint_auth_method: 'none' })
+  const registered = await post('/oauth/register', {
+    client_name: 'e2e client',
+    grant_types: ['authorization_code', 'refresh_token'],
+    redirect_uris: [redirect],
+    token_endpoint_auth_method: 'none',
+  })
   assert.equal(registered.status, 201, JSON.stringify(registered.body))
   const client = registered.body['client_id']!
   const verifier = encode(randomBytes(32))
-  const params = { client_id: client, code_challenge: encode(createHash('sha256').update(verifier).digest()), code_challenge_method: 'S256', redirect_uri: redirect, resource: dev.url + '/mcp', response_type: 'code', scope, state: 'st4te' }
+  const params = {
+    client_id: client,
+    code_challenge: encode(createHash('sha256').update(verifier).digest()),
+    code_challenge_method: 'S256',
+    redirect_uri: redirect,
+    resource: dev.url + '/mcp',
+    response_type: 'code',
+    scope,
+    state: 'st4te',
+  }
   const asked = await fetch(dev.url + '/oauth/request?' + new URLSearchParams(params).toString())
   const shown = (await asked.json()) as { client_name: string; scopes: { scope: string }[] }
   assert.equal(asked.status, 200, JSON.stringify(shown))
@@ -101,7 +123,11 @@ async function connect(who: Rider, scope: string) {
   assert.equal(back.origin + back.pathname, redirect)
   assert.equal(back.searchParams.get('state'), 'st4te')
   const code = back.searchParams.get('code')!
-  const tokens = await post('/oauth/token', { client_id: client, code, code_verifier: verifier, grant_type: 'authorization_code', redirect_uri: redirect }, { form: true })
+  const tokens = await post(
+    '/oauth/token',
+    { client_id: client, code, code_verifier: verifier, grant_type: 'authorization_code', redirect_uri: redirect },
+    { form: true },
+  )
   assert.equal(tokens.status, 200, JSON.stringify(tokens.body))
   assert.equal(tokens.body['token_type'], 'Bearer')
   assert.match(tokens.body['access_token']!, /^swa_/)
@@ -114,7 +140,11 @@ test('OAuth: metadata, registration, PKCE, consent, tokens, refresh and revocati
   assert.deepEqual(resource['authorization_servers'], [dev.url])
   assert.deepEqual(resource['scopes_supported'], ['swarms:read', 'swarms:write', 'swarms:money', 'swarms:admin'])
   const origin = new URL(dev.url).origin
-  for (const path of ['/swarms/.well-known/oauth-authorization-server', '/.well-known/oauth-authorization-server/swarms', '/.well-known/openid-configuration/swarms']) {
+  for (const path of [
+    '/swarms/.well-known/oauth-authorization-server',
+    '/.well-known/oauth-authorization-server/swarms',
+    '/.well-known/openid-configuration/swarms',
+  ]) {
     const server = (await (await fetch(origin + path)).json()) as Record<string, unknown>
     assert.equal(server['issuer'], dev.url, path)
     assert.equal(server['token_endpoint'], dev.url + '/oauth/token')
@@ -129,26 +159,55 @@ test('OAuth: metadata, registration, PKCE, consent, tokens, refresh and revocati
 
   const granted = await connect(ana, 'swarms:read swarms:write')
   assert.equal(granted.scope, 'swarms:read swarms:write')
-  const reused = await post('/oauth/token', { client_id: granted.client, code: granted.code, code_verifier: granted.verifier, grant_type: 'authorization_code', redirect_uri: redirect }, { form: true })
+  const reused = await post(
+    '/oauth/token',
+    { client_id: granted.client, code: granted.code, code_verifier: granted.verifier, grant_type: 'authorization_code', redirect_uri: redirect },
+    { form: true },
+  )
   assert.equal(reused.body['error'], 'invalid_grant')
 
   const registered = await post('/oauth/register', { client_name: 'pkce', redirect_uris: [redirect] })
-  const params = { client_id: registered.body['client_id']!, code_challenge: encode(createHash('sha256').update('right'.repeat(10)).digest()), code_challenge_method: 'S256', redirect_uri: redirect, response_type: 'code' }
+  const params = {
+    client_id: registered.body['client_id']!,
+    code_challenge: encode(createHash('sha256').update('right'.repeat(10)).digest()),
+    code_challenge_method: 'S256',
+    redirect_uri: redirect,
+    response_type: 'code',
+  }
   assert.equal((await post('/oauth/approve', { ...params, allow: true })).status, 401)
-  assert.equal((await post('/oauth/approve', { ...params, allow: true, code_challenge_method: 'plain' }, { token: ana.token })).body['error'], 'invalid_request')
+  assert.equal(
+    (await post('/oauth/approve', { ...params, allow: true, code_challenge_method: 'plain' }, { token: ana.token })).body['error'],
+    'invalid_request',
+  )
   const denied = await post('/oauth/approve', { ...params, allow: false }, { token: ana.token })
   assert.equal(new URL(denied.body['redirect']!).searchParams.get('error'), 'access_denied')
   const coded = new URL((await post('/oauth/approve', { ...params, allow: true }, { token: ana.token })).body['redirect']!).searchParams.get('code')!
-  const wrong = await post('/oauth/token', { client_id: params.client_id, code: coded, code_verifier: 'wrong'.repeat(10), grant_type: 'authorization_code' }, { form: true })
+  const wrong = await post(
+    '/oauth/token',
+    { client_id: params.client_id, code: coded, code_verifier: 'wrong'.repeat(10), grant_type: 'authorization_code' },
+    { form: true },
+  )
   assert.equal(wrong.body['error'], 'invalid_grant')
 
   const refreshed = await post('/oauth/token', { client_id: granted.client, grant_type: 'refresh_token', refresh_token: granted.refresh }, { form: true })
   assert.equal(refreshed.status, 200, JSON.stringify(refreshed.body))
   assert.notEqual(refreshed.body['access_token'], granted.access)
-  assert.equal((await post('/oauth/token', { client_id: granted.client, grant_type: 'refresh_token', refresh_token: granted.refresh }, { form: true })).body['error'], 'invalid_grant')
+  assert.equal(
+    (await post('/oauth/token', { client_id: granted.client, grant_type: 'refresh_token', refresh_token: granted.refresh }, { form: true })).body['error'],
+    'invalid_grant',
+  )
   ok(await call('swarms_list', {}, refreshed.body['access_token']), 'a refreshed token reads')
 
-  assert.equal((await fetch(dev.url + '/oauth/revoke', { body: new URLSearchParams({ token: refreshed.body['access_token']! }), headers: { 'content-type': 'application/x-www-form-urlencoded' }, method: 'POST' })).status, 200)
+  assert.equal(
+    (
+      await fetch(dev.url + '/oauth/revoke', {
+        body: new URLSearchParams({ token: refreshed.body['access_token']! }),
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        method: 'POST',
+      })
+    ).status,
+    200,
+  )
   const revoked = await rpc('tools/list', {}, refreshed.body['access_token'])
   assert.equal(revoked.status, 401)
   assert.match(revoked.headers.get('www-authenticate') ?? '', /error="invalid_token"/)
@@ -168,7 +227,10 @@ test('scopes: anonymous reads, a write asks for OAuth, a narrow token is refused
   assert.ok(challenge.includes('scope="swarms:read swarms:write"'), challenge)
 
   const narrow = await connect(ana, 'swarms:read swarms:write')
-  const made = ok(await call('swarm_create', { goal: 'Made with a read and write token, on mocks.', template: 'cheap', title: 'Narrow (e2e)' }, narrow.access), 'write scope creates')
+  const made = ok(
+    await call('swarm_create', { goal: 'Made with a read and write token, on mocks.', template: 'cheap', title: 'Narrow (e2e)' }, narrow.access),
+    'write scope creates',
+  )
   for (const [name, args, scope] of [
     ['swarm_fund', { amount: 1, branch: 1, confirm: 'x', swarm: made['id'] }, 'swarms:money'],
     ['swarm_archive', { confirm: 'x', swarm: made['id'] }, 'swarms:admin'],
@@ -189,7 +251,10 @@ test('every tool and resource, signed in with OAuth, on mocks', { timeout: 600_0
   const full = (await connect(ana, 'swarms:read swarms:write swarms:money swarms:admin')).access
   const op = (await connect(boss, 'swarms:read swarms:write swarms:money swarms:admin')).access
 
-  const agent = ok(await call('swarm_create', { goal: 'Answer what an MCP client asks, on mocks.', template: 'cheap', title: 'MCP agent (e2e)' }, full), 'create agent')
+  const agent = ok(
+    await call('swarm_create', { goal: 'Answer what an MCP client asks, on mocks.', template: 'cheap', title: 'MCP agent (e2e)' }, full),
+    'create agent',
+  )
   const tree = ok(await call('swarm_create', { form: 'tree', goal: 'A tree swarm for the MCP sweep, on mocks.', title: 'MCP tree (e2e)' }, full), 'create tree')
   const a = String(agent['id'])
   const t = String(tree['id'])
@@ -262,7 +327,10 @@ test('every tool and resource, signed in with OAuth, on mocks', { timeout: 600_0
 
   assert.equal(ok(await call('swarm_edit', { swarm: a, title: 'MCP agent, renamed (e2e)' }, full), 'edit title')['title'], 'MCP agent, renamed (e2e)')
   asks(await call('swarm_edit', { nickname: 'mcp-edit-e2e', swarm: a }, full), 'rename ' + a + ' to mcp-edit-e2e')
-  assert.equal(ok(await call('swarm_edit', { confirm: 'rename ' + a + ' to mcp-edit-e2e', nickname: 'mcp-edit-e2e', swarm: a }, full), 'edit slug')['nickname'], 'mcp-edit-e2e')
+  assert.equal(
+    ok(await call('swarm_edit', { confirm: 'rename ' + a + ' to mcp-edit-e2e', nickname: 'mcp-edit-e2e', swarm: a }, full), 'edit slug')['nickname'],
+    'mcp-edit-e2e',
+  )
   asks(await call('swarm_nickname', { nickname: null, swarm: a }, full), 'rename ' + a + ' to none')
   assert.equal(ok(await call('swarm_nickname', { confirm: 'rename ' + a + ' to none', nickname: null, swarm: a }, full), 'drop slug')['nickname'], null)
 
@@ -276,11 +344,18 @@ test('every tool and resource, signed in with OAuth, on mocks', { timeout: 600_0
   reached(await call('swarm_byok', { action: 'stop', swarm: a }, full), 'byok stop')
 
   const templates = await rpc('resources/templates/list', {})
-  assert.deepEqual(((templates.body.result?.['resourceTemplates'] ?? []) as { uriTemplate: string }[]).map((each) => each.uriTemplate).sort(), ['swarm://{swarm}/status', 'swarm://{swarm}/tree'])
+  assert.deepEqual(((templates.body.result?.['resourceTemplates'] ?? []) as { uriTemplate: string }[]).map((each) => each.uriTemplate).sort(), [
+    'swarm://{swarm}/status',
+    'swarm://{swarm}/tree',
+  ])
   const resources = ((await rpc('resources/list', {})).body.result?.['resources'] ?? []) as { uri: string }[]
-  assert.ok(resources.some((each) => each.uri === 'swarm://' + a + '/status'), JSON.stringify(resources.slice(0, 5)))
+  assert.ok(
+    resources.some((each) => each.uri === 'swarm://' + a + '/status'),
+    JSON.stringify(resources.slice(0, 5)),
+  )
   assert.ok(resources.some((each) => each.uri === 'swarm://' + t + '/tree'))
-  const read = async (uri: string) => JSON.parse(((await rpc('resources/read', { uri })).body.result?.['contents'] as { text: string }[])[0]!.text) as Record<string, unknown>
+  const read = async (uri: string) =>
+    JSON.parse(((await rpc('resources/read', { uri })).body.result?.['contents'] as { text: string }[])[0]!.text) as Record<string, unknown>
   assert.equal((await read('swarm://' + a + '/status'))['id'], a)
   assert.ok(Array.isArray((await read('swarm://' + t + '/tree'))['nodes']))
 
@@ -294,7 +369,11 @@ test('every tool and resource, signed in with OAuth, on mocks', { timeout: 600_0
   assert.equal(typeof felled['archivedAt'], 'number')
 
   const named = ((await rpc('tools/list', {})).body.result?.['tools'] as { name: string }[]).map((each) => each.name)
-  assert.deepEqual(named.filter((each) => !used.has(each)), [], 'every tool was driven')
+  assert.deepEqual(
+    named.filter((each) => !used.has(each)),
+    [],
+    'every tool was driven',
+  )
 })
 
 test('swarms mcp: the local stdio server proxies every tool and resource with the CLI token', { timeout: 300_000 }, async () => {
@@ -322,17 +401,29 @@ test('swarms mcp: the local stdio server proxies every tool and resource with th
       listTools: async () => (await send('tools/list')) as { tools: { name: string }[] },
       readResource: async (params: Record<string, unknown>) => (await send('resources/read', params)) as { contents: unknown[] },
     }
-    return { client, close: async () => { await served.close(); input.end() } }
+    return {
+      client,
+      close: async () => {
+        await served.close()
+        input.end()
+      },
+    }
   }
   const signed = await run(ana.token)
   const remote = ((await rpc('tools/list', {})).body.result?.['tools'] as { name: string }[]).map((each) => each.name).sort()
   assert.deepEqual((await signed.client.listTools()).tools.map((each) => each.name).sort(), remote)
   assert.ok(signed.client.getInstructions()?.includes('Swarms'))
-  const made = await signed.client.callTool({ arguments: { goal: 'Started from the local stdio MCP, on mocks.', template: 'cheap', title: 'Stdio (e2e)' }, name: 'swarm_create' })
+  const made = await signed.client.callTool({
+    arguments: { goal: 'Started from the local stdio MCP, on mocks.', template: 'cheap', title: 'Stdio (e2e)' },
+    name: 'swarm_create',
+  })
   assert.equal(made.isError, undefined, JSON.stringify(made))
   const swarm = (JSON.parse((made.content as { text: string }[])[0]!.text) as { id: string }).id
   const paid = ana.pay(swarm, '2')
-  const counted = await signed.client.callTool({ arguments: { confirm: 'back ' + swarm + ' ' + paid.hash.slice(0, 10), hash: paid.hash, swarm }, name: 'swarm_contribute' })
+  const counted = await signed.client.callTool({
+    arguments: { confirm: 'back ' + swarm + ' ' + paid.hash.slice(0, 10), hash: paid.hash, swarm },
+    name: 'swarm_contribute',
+  })
   assert.notEqual(counted.isError, true, JSON.stringify(counted))
   const watched = await signed.client.callTool({ arguments: { after: 0, swarm, timeout: 30 }, name: 'swarm_watch' })
   assert.notEqual(watched.isError, true, JSON.stringify(watched))
@@ -348,4 +439,3 @@ test('swarms mcp: the local stdio server proxies every tool and resource with th
   assert.equal((await anonymous.client.callTool({ arguments: {}, name: 'swarms_list' })).isError, undefined)
   await anonymous.close()
 })
-

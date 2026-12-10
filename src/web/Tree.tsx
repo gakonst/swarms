@@ -8,7 +8,15 @@ export function word(status: Tree.Status) {
 }
 
 export function Mark(props: { checking?: boolean | undefined; status: Tree.Status }) {
-  return <i aria-label={props.checking ? 'Checking' : words[props.status]} className="mark" data-checking={props.checking || undefined} data-status={props.status} role="img" />
+  return (
+    <i
+      aria-label={props.checking ? 'Checking' : words[props.status]}
+      className="mark"
+      data-checking={props.checking || undefined}
+      data-status={props.status}
+      role="img"
+    />
+  )
 }
 
 export function Filters(props: { filter: Grove.Filter; nodes: Readonly<Record<string, Tree.Node>>; onFilter: (filter: Grove.Filter) => void }) {

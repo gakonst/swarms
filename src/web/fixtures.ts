@@ -870,12 +870,14 @@ function delay<T>(wanted: number, value: T) {
   const ms = wanted * pace
   if (scene.has('wait')) return new Promise<T>(() => {})
   if (scene.has('down'))
-    return new Promise<T>((_, reject) => setTimeout(() => reject(fail(Limits.Http.unavailable, 'unavailable', 'Swarms is not answering right now.')), ms))
+    return new Promise<T>((_, reject) =>
+      setTimeout(() => reject(fail(Limits.Http.unavailable, 'unavailable', 'Swarms is not answering right now.')), Math.min(ms, Limits.Timer.ceilMs)),
+    )
   return steady(value, ms)
 }
 
 function steady<T>(value: T, ms: number = Limits.Fixture.readMs) {
-  return new Promise<T>((resolve) => setTimeout(() => resolve(structuredClone(value)), ms * pace))
+  return new Promise<T>((resolve) => setTimeout(() => resolve(structuredClone(value)), Math.min(ms * pace, Limits.Timer.ceilMs)))
 }
 
 const reasons = {
@@ -1185,7 +1187,7 @@ export function live(key: string, after: number, listener: (event: LiveEvent | {
   let cursor = after
   let working = false
   const later = (ms: number, run: () => void) => {
-    timer = setTimeout(() => alive && run(), ms)
+    timer = setTimeout(() => alive && run(), Math.min(ms, Limits.Timer.ceilMs))
   }
   const flush = (swarm: Live) => {
     for (const entry of swarm.feed)
@@ -1280,9 +1282,9 @@ function begin(swarm: Live) {
   if (swarm.script.length === 0) swarm.script = translation
 }
 
-export const sent = new Map<string, { amount: bigint; token: Currency }>()
+export const sent = new Map<string, { amount: bigint; token: Currency }>([])
 
-const dropped = new Set<string>()
+const dropped = new Set<string>([])
 
 export async function contribute(key: string, input: { hash: string; note?: string }): Promise<Contributed> {
   const swarm = await find(key)
@@ -1680,7 +1682,7 @@ const remarks = [
   'Watching the cost column more than the solve rate at this point.',
 ]
 
-const listeners = new Map<string, Set<(event: Chatter | { type: 'open' | 'closed' }) => void>>()
+const listeners = new Map<string, Set<(event: Chatter | { type: 'open' | 'closed' }) => void>>([])
 
 const names = new Map<string, string>([
   ...(!staged && scene.has('nameless') ? [] : [[gakonst, staged ? 'gakonst' : 'ada'] as [string, string]]),
@@ -2147,7 +2149,7 @@ export function lent(key: string): { hands: Lent[] } {
   }
 }
 
-const reactions = new Map<string, Map<number, Reaction[]>>()
+const reactions = new Map<string, Map<number, Reaction[]>>([])
 
 function reactionsOf(swarm: Live) {
   const known = reactions.get(swarm.id) ?? new Map<number, Reaction[]>()
@@ -2365,7 +2367,7 @@ export async function btw(
   return delay(Limits.Fixture.askMs, { answer, question: input.question.trim() })
 }
 
-const versions = new Map<string, number>()
+const versions = new Map<string, number>([])
 
 function version(key: string) {
   const next = (versions.get(key) ?? 0) + 1
@@ -2533,11 +2535,11 @@ type Sprout = readonly [number, number | null, string, string, Branch['state'], 
 
 const sprouts: readonly Sprout[] = Limits.FixtureBranches.sprouts
 
-const planted = new Map<string, { amount: bigint; branch: number; contributor: `0x${string}` }[]>()
+const planted = new Map<string, { amount: bigint; branch: number; contributor: `0x${string}` }[]>([])
 
-const woken = new Set<string>()
+const woken = new Set<string>([])
 
-const halted = new Set<string>()
+const halted = new Set<string>([])
 
 const errors: Record<number, string> = {
   [Limits.FixtureBranches.moe2]: 'subagent 9 could not resume after a runtime restart: invalid task request\n\nTool calls observed during the interrupted turn',
@@ -3633,9 +3635,9 @@ function emit(found: Twig, event: Tree.Delta['event'], text: string) {
   return delta
 }
 
-const proposals = new Map<string, Twig>()
+const proposals = new Map<string, Twig>([])
 
-const proposed = new Map<string, string>()
+const proposed = new Map<string, string>([])
 
 export async function propose(
   key: string,
@@ -3876,7 +3878,7 @@ const hallSaid: Said[] = [
   },
 ]
 
-const hallListeners = new Set<(event: Heard | { type: 'open' | 'closed' }) => void>()
+const hallListeners = new Set<(event: Heard | { type: 'open' | 'closed' }) => void>([])
 
 export async function general(query: { after?: number; before?: number }): Promise<Hall> {
   const messages = query.before ? hallSaid.filter((item) => item.id < (query.before ?? 0)) : hallSaid.filter((item) => item.id > (query.after ?? 0))

@@ -17,19 +17,42 @@ export type Ridden = { amount: string; balance: string; counted: boolean; hash: 
 
 export async function ride(ctx: Context, summary: Summary, amount: string): Promise<Ridden> {
   const given = amount.replace(/^\$/, '')
-  if (!/^\d+(\.\d{1,6})?$/.test(given) || units(given) < Limits.Cli.fundLeast) throw new Failure(`${amount} is not an amount to send.`, { code: 'usage', exit: 2, next: 'Pass dollars, at least 0.01, such as swarms fund my-swarm 5.' })
+  if (!/^\d+(\.\d{1,6})?$/.test(given) || units(given) < Limits.Cli.fundLeast)
+    throw new Failure(`${amount} is not an amount to send.`, { code: 'usage', exit: 2, next: 'Pass dollars, at least 0.01, such as swarms fund my-swarm 5.' })
   const path = `/v1/swarms/${encodeURIComponent(summary.id)}`
   const note = ctx.flag('note')
   const node = ctx.flag('node')
   const hash = ctx.flag('hash')
   if (hash) {
-    const counted = await ctx.api<{ contribution: { amount: string }; swarm: Summary }>('POST', `${path}/contributions`, { hash, ...(note ? { note } : {}), ...(node ? { node } : {}) })
-    return { amount: counted.contribution.amount, balance: counted.swarm.balance, counted: true, hash, link: null, swarm: counted.swarm, url: page(ctx.host, counted.swarm) }
+    const counted = await ctx.api<{ contribution: { amount: string }; swarm: Summary }>('POST', `${path}/contributions`, {
+      hash,
+      ...(note ? { note } : {}),
+      ...(node ? { node } : {}),
+    })
+    return {
+      amount: counted.contribution.amount,
+      balance: counted.swarm.balance,
+      counted: true,
+      hash,
+      link: null,
+      swarm: counted.swarm,
+      url: page(ctx.host, counted.swarm),
+    }
   }
-  if (summary.archivedAt) throw new Failure(`${summary.title} is archived: it takes no new rides.`, { code: 'gone', next: 'Pick another swarm with swarms ls.', status: Limits.Http.gone })
+  if (summary.archivedAt)
+    throw new Failure(`${summary.title} is archived: it takes no new rides.`, {
+      code: 'gone',
+      next: 'Pick another swarm with swarms ls.',
+      status: Limits.Http.gone,
+    })
   await confirm(ctx, `Send ${usd(given)} of real money to ${asked(summary.title)}?`)
   const token = ctx.flag('token')
-  const prepared = await ctx.api<Prepared>('POST', `${path}/transfer`, { amount: given, ...(note ? { note } : {}), ...(node ? { node } : {}), ...(token ? { token } : {}) })
+  const prepared = await ctx.api<Prepared>('POST', `${path}/transfer`, {
+    amount: given,
+    ...(note ? { note } : {}),
+    ...(node ? { node } : {}),
+    ...(token ? { token } : {}),
+  })
   const before = units((await ctx.api<Summary>('GET', path)).balance)
   const opened = await browse(ctx, prepared.link)
   ctx.say(`${opened ? 'Opened' : 'Open'} ${prepared.link}\nSend ${usd(given)} with Tempo Wallet there. Waiting for the transfer to be counted…`)
@@ -37,7 +60,11 @@ export async function ride(ctx: Context, summary: Summary, amount: string): Prom
   const every = Math.max(Limits.Cli.pollFloorMs, Number(process.env['SWARMS_POLL_MS'] ?? Limits.Cli.fundPollMs))
   let now: Summary | undefined
   while (!now || units(now.balance) - before < units(given)) {
-    if (now && Date.now() > until) throw new Failure('No transfer was counted in time.', { code: 'timeout', next: `If you sent it, count it with swarms fund ${summary.nickname ?? summary.id} ${given} --hash <0x…>.` })
+    if (now && Date.now() > until)
+      throw new Failure('No transfer was counted in time.', {
+        code: 'timeout',
+        next: `If you sent it, count it with swarms fund ${summary.nickname ?? summary.id} ${given} --hash <0x…>.`,
+      })
     await sleep(every)
     now = await ctx.api<Summary>('GET', path)
   }

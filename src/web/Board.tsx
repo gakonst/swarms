@@ -71,7 +71,7 @@ const flows: readonly Flow[] = [
       { name: 'Out of money', url: idea('dex-guide') },
       { name: 'A payment was refused', url: idea('dex-guide', '&scene=refused') },
       { name: 'Without a surface', url: idea('mev-map') },
-      { name: 'One agent\'s traces', steps: [{ click: '.traces-who button:nth-child(3)' }], url: idea('bench-coders') },
+      { name: "One agent's traces", steps: [{ click: '.traces-who button:nth-child(3)' }], url: idea('bench-coders') },
       { name: 'A trace opened', steps: [{ click: '.trace-rows li:last-child button' }], url: idea('bench-coders') },
       { name: 'Results', url: made('bench-coders') },
       { name: 'Results, scrolled', note: 'scrolled', steps: [{ scroll: 'page' }], url: made('mev-map') },
@@ -88,7 +88,11 @@ const flows: readonly Flow[] = [
     frames: [
       { name: 'Signed out', url: chat('bench-coders') },
       { name: 'Rider', url: chat('bench-coders', '&scene=in') },
-      { name: 'Telling the AI', steps: [{ click: '.chat-ai' }, { type: ['.chat-bar textarea', 'Try a second pass at temperature 0'] }], url: chat('bench-coders', '&scene=in') },
+      {
+        name: 'Telling the AI',
+        steps: [{ click: '.chat-ai' }, { type: ['.chat-bar textarea', 'Try a second pass at temperature 0'] }],
+        url: chat('bench-coders', '&scene=in'),
+      },
       { name: 'Quiet', url: chat('rust-book-el', '&scene=in') },
     ],
     id: 'chat',
@@ -117,10 +121,22 @@ const flows: readonly Flow[] = [
       { name: 'Ride this lemma', steps: [{ click: '.node-ride-btn' }], url: grove(`/n/${razb}`, '&scene=in') },
       { name: 'Ride the whole swarm', steps: [{ click: '.head-dots' }, { click: '.head-menu .head-item' }], url: grove('', '&scene=in') },
       { name: 'Ride an agent swarm', steps: [{ click: '.head-dots' }, { click: '.head-menu .head-item' }], url: idea('bench-coders', '&scene=in,open') },
-      { name: 'Riding an agent swarm', steps: [{ click: '.head-dots' }, { click: '.head-menu .head-item' }, { click: '.ride .fuel-go' }, { wait: Limits.WebBoard.rideMs }], url: idea('bench-coders', '&scene=in,open') },
+      {
+        name: 'Riding an agent swarm',
+        steps: [{ click: '.head-dots' }, { click: '.head-menu .head-item' }, { click: '.ride .fuel-go' }, { wait: Limits.WebBoard.rideMs }],
+        url: idea('bench-coders', '&scene=in,open'),
+      },
       { name: 'Check prompt', steps: [{ click: '.node-ride-btn' }, { click: '.ride .fuel-go' }], url: grove(`/n/${razb}`, '&scene=hang,in') },
-      { name: 'Riding', steps: [{ click: '.node-ride-btn' }, { click: '.ride .fuel-go' }, { wait: Limits.WebBoard.rideMs }], url: grove(`/n/${razb}`, '&scene=in') },
-      { name: 'Sent, not counted yet', steps: [{ click: '.node-ride-btn' }, { click: '.ride .fuel-go' }, { wait: Limits.WebBoard.uncountedMs }], url: grove(`/n/${razb}`, '&scene=uncounted,in') },
+      {
+        name: 'Riding',
+        steps: [{ click: '.node-ride-btn' }, { click: '.ride .fuel-go' }, { wait: Limits.WebBoard.rideMs }],
+        url: grove(`/n/${razb}`, '&scene=in'),
+      },
+      {
+        name: 'Sent, not counted yet',
+        steps: [{ click: '.node-ride-btn' }, { click: '.ride .fuel-go' }, { wait: Limits.WebBoard.uncountedMs }],
+        url: grove(`/n/${razb}`, '&scene=uncounted,in'),
+      },
       { name: 'Propose a lemma', steps: [{ click: '.node-acts .channel-add' }], url: grove(`/n/${mono}`, '&scene=in') },
       { name: 'An archived swarm', url: idea('dex-guide') },
     ],
@@ -149,12 +165,16 @@ const flows: readonly Flow[] = [
   },
 ]
 
-const sizes = { card: { height: Limits.WebBoard.cardHeight, scale: Limits.WebBoard.cardScale, width: Limits.WebBoard.cardWidth }, desktop: { height: Limits.Web.desktopHeight, scale: Limits.WebBoard.desktopScale, width: Limits.Web.desktopWidth }, phone: { height: Limits.Web.phoneHeight, scale: Limits.WebBoard.phoneScale, width: Limits.Web.phoneWidth } } as const
+const sizes = {
+  card: { height: Limits.WebBoard.cardHeight, scale: Limits.WebBoard.cardScale, width: Limits.WebBoard.cardWidth },
+  desktop: { height: Limits.Web.desktopHeight, scale: Limits.WebBoard.desktopScale, width: Limits.Web.desktopWidth },
+  phone: { height: Limits.Web.phoneHeight, scale: Limits.WebBoard.phoneScale, width: Limits.Web.phoneWidth },
+} as const
 
 type Size = 'phone' | 'desktop'
 
 function sleep(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms))
+  return new Promise((resolve) => setTimeout(resolve, Math.min(ms, Limits.Timer.ceilMs)))
 }
 
 async function find(doc: Document, selector: string) {
@@ -174,7 +194,6 @@ function scroller(element: HTMLElement | null, doc: Document) {
   const main = doc.querySelector<HTMLElement>('.app > main')
   return main && main.scrollHeight > main.clientHeight ? main : (doc.scrollingElement as HTMLElement)
 }
-
 
 const slots = { busy: 0, queue: [] as (() => void)[] }
 
@@ -282,44 +301,95 @@ function Shot(props: { frame: Frame; index: string; size: Size }) {
       </div>
       <figcaption>
         <span className="shot-index">{props.index}</span>
-        <a href={Site.at(props.frame.url)} rel="noreferrer" target="_blank">{props.frame.name} ↗</a>
+        <a href={Site.at(props.frame.url)} rel="noreferrer" target="_blank">
+          {props.frame.name} ↗
+        </a>
         {props.frame.note && <span className="shot-note">{props.frame.note}</span>}
-        <button aria-label={`Replay ${props.frame.name}`} className="shot-replay" onClick={() => setKey(key + 1)} type="button">↻</button>
+        <button aria-label={`Replay ${props.frame.name}`} className="shot-replay" onClick={() => setKey(key + 1)} type="button">
+          ↻
+        </button>
       </figcaption>
     </figure>
   )
 }
 
-const inks = [['--bg', 'Page'], ['--wash', 'Wash'], ['--line', 'Line'], ['--rule', 'Rule'], ['--edge', 'Edge'], ['--muted', 'Muted'], ['--soft', 'Soft'], ['--fg', 'Text'], ['--green', 'Live'], ['--warn', 'Needs money'], ['--red', 'Error'], ['--blue', 'Link']] as const
+const inks = [
+  ['--bg', 'Page'],
+  ['--wash', 'Wash'],
+  ['--line', 'Line'],
+  ['--rule', 'Rule'],
+  ['--edge', 'Edge'],
+  ['--muted', 'Muted'],
+  ['--soft', 'Soft'],
+  ['--fg', 'Text'],
+  ['--green', 'Live'],
+  ['--warn', 'Needs money'],
+  ['--red', 'Error'],
+  ['--blue', 'Link'],
+] as const
 
 function Design() {
   return (
     <section className="board-flow board-design">
-      <h2><span>00</span>The look</h2>
+      <h2>
+        <span>00</span>The look
+      </h2>
       <div className="design">
         <div className="design-type">
           <p className="design-event">Make a breakthrough. Ride a swarm.</p>
           <p className="design-intro">A swarm is many AI agents working one hard problem, in the open. A rider points it.</p>
           <p className="design-headline">Benchmark every open-weight coding model</p>
-          <p className="design-body">Body text, names, navigation and section labels are all Paradigm Serif at 16 px. Links are underlined. Whitespace separates sections.</p>
+          <p className="design-body">
+            Body text, names, navigation and section labels are all Paradigm Serif at 16 px. Links are underlined. Whitespace separates sections.
+          </p>
           <p className="design-mono">$9.04 balance · 9 riders · updated 3 min ago</p>
           <ol className="go">
-            <li><a href="#"><b>[1]</b><span>Start a swarm</span></a></li>
-            <li><a href="#"><b>[2]</b><span>Ride a swarm</span></a></li>
+            <li>
+              <a href="#">
+                <b>[1]</b>
+                <span>Start a swarm</span>
+              </a>
+            </li>
+            <li>
+              <a href="#">
+                <b>[2]</b>
+                <span>Ride a swarm</span>
+              </a>
+            </li>
           </ol>
         </div>
         <div className="design-side">
           <div className="design-buttons">
-            <button className="btn btn-high" type="button">Ride it</button>
-            <button className="btn btn-medium" type="button">Share</button>
-            <span className="pill" data-mood="live"><i />Working now</span>
-            <span className="pill" data-mood="stuck"><i />Retrying</span>
-            <span className="pill" data-mood="money"><i />Needs money</span>
-            <span className="pill" data-mood="new"><i />No riders yet</span>
+            <button className="btn btn-high" type="button">
+              Ride it
+            </button>
+            <button className="btn btn-medium" type="button">
+              Share
+            </button>
+            <span className="pill" data-mood="live">
+              <i />
+              Working now
+            </span>
+            <span className="pill" data-mood="stuck">
+              <i />
+              Retrying
+            </span>
+            <span className="pill" data-mood="money">
+              <i />
+              Needs money
+            </span>
+            <span className="pill" data-mood="new">
+              <i />
+              No riders yet
+            </span>
           </div>
           <ul className="design-inks">
             {inks.map(([token, name]) => (
-              <li key={token}><i style={{ background: `var(${token})` }} /><b>{name}</b><span>{token}</span></li>
+              <li key={token}>
+                <i style={{ background: `var(${token})` }} />
+                <b>{name}</b>
+                <span>{token}</span>
+              </li>
             ))}
           </ul>
         </div>
@@ -352,25 +422,36 @@ export function Board() {
         <div className="board-controls">
           <div className="board-chips" role="tablist">
             {(['phone', 'desktop'] as const).map((item) => (
-              <button aria-selected={size === item} className="chip" key={item} onClick={() => setSize(item)} role="tab" type="button">{item === 'phone' ? 'Phone' : 'Desktop'}</button>
+              <button aria-selected={size === item} className="chip" key={item} onClick={() => setSize(item)} role="tab" type="button">
+                {item === 'phone' ? 'Phone' : 'Desktop'}
+              </button>
             ))}
           </div>
           <div className="board-chips" role="tablist">
             {[{ id: 'all', title: 'Everything' }, ...flows].map((flow) => (
-              <button aria-selected={only === flow.id} className="chip" key={flow.id} onClick={() => setOnly(flow.id)} role="tab" type="button">{flow.title}</button>
+              <button aria-selected={only === flow.id} className="chip" key={flow.id} onClick={() => setOnly(flow.id)} role="tab" type="button">
+                {flow.title}
+              </button>
             ))}
           </div>
         </div>
       </header>
       {only === 'all' && <Design />}
-      {flows.filter((flow) => only === 'all' || only === flow.id).map((flow) => (
-        <section className="board-flow" key={`${flow.id}-${size}`}>
-          <h2><span>{String(flows.indexOf(flow) + 1).padStart(2, '0')}</span>{flow.title}</h2>
-          <div className="board-row">
-            {flow.frames.map((frame, index) => <Shot frame={frame} index={`${flows.indexOf(flow) + 1}.${index + 1}`} key={frame.name} size={size} />)}
-          </div>
-        </section>
-      ))}
+      {flows
+        .filter((flow) => only === 'all' || only === flow.id)
+        .map((flow) => (
+          <section className="board-flow" key={`${flow.id}-${size}`}>
+            <h2>
+              <span>{String(flows.indexOf(flow) + 1).padStart(2, '0')}</span>
+              {flow.title}
+            </h2>
+            <div className="board-row">
+              {flow.frames.map((frame, index) => (
+                <Shot frame={frame} index={`${flows.indexOf(flow) + 1}.${index + 1}`} key={frame.name} size={size} />
+              ))}
+            </div>
+          </section>
+        ))}
     </div>
   )
 }

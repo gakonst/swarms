@@ -16,7 +16,12 @@ export async function rider(dev: Dev, name: string) {
   const challenge = await dev.call<{ id: string; message: string }>('POST', '/v1/auth/challenge', {})
   if (challenge.status !== 200) throw new Error('challenge failed: ' + JSON.stringify(challenge.body))
   const signature = await account.signMessage({ message: challenge.body.message })
-  const signed = await dev.call<{ token: string }>('POST', '/v1/auth', { address: account.address, id: challenge.body.id, message: challenge.body.message, signature })
+  const signed = await dev.call<{ token: string }>('POST', '/v1/auth', {
+    address: account.address,
+    id: challenge.body.id,
+    message: challenge.body.message,
+    signature,
+  })
   if (signed.status !== 200) throw new Error('sign-in failed: ' + JSON.stringify(signed.body))
   const token = signed.body.token
   return {

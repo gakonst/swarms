@@ -55,7 +55,8 @@ function list(value: unknown, limit: number) {
 
 function tone(value: unknown): Tone | null {
   const said = typeof value === 'string' ? value.trim().toLowerCase() : ''
-  if (/^(good|ok|done|pass|passing|kept|keep|supported|merged|high|tested|ported|proved|proven|verified|solved|complete|completed|shipped)$/.test(said)) return 'good'
+  if (/^(good|ok|done|pass|passing|kept|keep|supported|merged|high|tested|ported|proved|proven|verified|solved|complete|completed|shipped)$/.test(said))
+    return 'good'
   if (/^(bad|fail|failed|failing|crash|error|pruned|dropped|discard|discarded|refuted|low)$/.test(said)) return 'bad'
   if (/^(warn|warning|testing|pending|medium|waiting|blocked|parked|porting)$/.test(said)) return 'warn'
   if (/^(live|running|run|working|doing|active|in work|in progress|wip)$/.test(said)) return 'live'
@@ -123,7 +124,17 @@ function node(value: unknown, index: number): Node[] {
         const read = Array.isArray(pair) ? number(pair[1]) : null
         return at !== null && read !== null ? [[at, read]] : []
       })
-      return [{ ...base, goal: number(fields['goal']), goalLabel: text(fields['goalLabel'] ?? fields['goal_label'], cap.goalLabel), kind: 'chart', points, tried, unit: text(fields['unit'], cap.unitChars) }]
+      return [
+        {
+          ...base,
+          goal: number(fields['goal']),
+          goalLabel: text(fields['goalLabel'] ?? fields['goal_label'], cap.goalLabel),
+          kind: 'chart',
+          points,
+          tried,
+          unit: text(fields['unit'], cap.unitChars),
+        },
+      ]
     }
     case 'bars':
     case 'budget': {
@@ -131,9 +142,13 @@ function node(value: unknown, index: number): Node[] {
         const row = record(item)
         const label = text(row?.['label'], cap.barLabel)
         const amount = number(row?.['value'])
-        return label && amount !== null && amount >= 0 ? [{ label, note: text(row?.['note'], 24), tone: tone(row?.['tone'] ?? row?.['state']), value: amount }] : []
+        return label && amount !== null && amount >= 0
+          ? [{ label, note: text(row?.['note'], 24), tone: tone(row?.['tone'] ?? row?.['state']), value: amount }]
+          : []
       })
-      return read.length ? [{ ...base, items: read, kind: 'bars', mark: number(fields['mark']), max: number(fields['max']), unit: text(fields['unit'], cap.unitChars) }] : []
+      return read.length
+        ? [{ ...base, items: read, kind: 'bars', mark: number(fields['mark']), max: number(fields['max']), unit: text(fields['unit'], cap.unitChars) }]
+        : []
     }
     case 'list':
     case 'findings':
@@ -150,14 +165,18 @@ function node(value: unknown, index: number): Node[] {
     case 'meter': {
       const max = number(fields['max'])
       const read = number(fields['value'])
-      return max !== null && max > 0 && read !== null ? [{ ...base, kind: 'meter', label: text(fields['label'], cap.meterLabel), max, value: Math.min(Math.max(read, 0), max) }] : []
+      return max !== null && max > 0 && read !== null
+        ? [{ ...base, kind: 'meter', label: text(fields['label'], cap.meterLabel), max, value: Math.min(Math.max(read, 0), max) }]
+        : []
     }
     case 'range':
     case 'estimate': {
       const low = number(fields['low'])
       const high = number(fields['high'])
       const mid = number(fields['mid'] ?? fields['value'])
-      return low !== null && high !== null && mid !== null && low <= mid && mid <= high ? [{ ...base, high, kind: 'range', low, mid, note: text(fields['note'], cap.rangeNote), unit: text(fields['unit'], cap.rangeUnit) }] : []
+      return low !== null && high !== null && mid !== null && low <= mid && mid <= high
+        ? [{ ...base, high, kind: 'range', low, mid, note: text(fields['note'], cap.rangeNote), unit: text(fields['unit'], cap.rangeUnit) }]
+        : []
     }
     case 'tiles': {
       const read = items(cap.tiles).flatMap((item): Tile[] => {

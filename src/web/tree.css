@@ -82,7 +82,7 @@
 .node-field .mono { font-family:var(--mono); font-size:16px; }
 .node-soon { padding-top:12px; border-top:1px solid var(--line); font:12px var(--mono); color:var(--faint); }
 
-@keyframes tree-landed { 0% { background:var(--green-wash); } 100% { background:transparent; } }
+@keyframes tree-landed { 0% { opacity:0.5; } 100% { opacity:1; } }
 
 .branches, .branches ol { margin:0; padding:0; list-style:none; }
 .branches { padding:6px 0 12px; }
