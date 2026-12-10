@@ -428,7 +428,7 @@ export const canaries: { flip: () => () => void; invariant: string; name: string
     seeds: ['1', '2', '3'],
   },
   {
-    flip: mutant('pay.unsent', 'src/web/pay.ts', '(error: unknown) => message(error))', '() => undefined)'),
+    flip: mutant('pay.unsent', 'src/web/pay.ts', '(error: unknown) => message(error),', '() => undefined,'),
     invariant: 'a ride whose note is refused is counted and says the note was not sent',
     name: 'pay.unsent',
     scenario: 'pay',

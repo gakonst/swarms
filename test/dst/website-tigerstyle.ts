@@ -1130,7 +1130,7 @@ export const canaries: Canary[] = [
     mutant(
       'website.xss.boot',
       'src/worker/Page.ts',
-      "return JSON.stringify(value).replace(/</g, '\\\\u003c').replace(/\\u2028/g, '\\\\u2028').replace(/\\u2029/g, '\\\\u2029')",
+      "return JSON.stringify(value)\n    .replace(/</g, '\\\\u003c')\n    .replace(/\\u2028/g, '\\\\u2028')\n    .replace(/\\u2029/g, '\\\\u2029')",
       'return JSON.stringify(value)',
     ),
     'xss boot escape',
