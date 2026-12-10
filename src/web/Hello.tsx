@@ -44,7 +44,7 @@ export function Welcome() {
   }, [])
   return (
     <section aria-label="Welcome to Swarms" className="hello">
-      <p className="hello-line">AI agents work on hard problems in public. Fund one from $1.</p>
+      <p className="hello-line">SETI@home for unused AI tokens: lend your plan, your agent or $1+ to a swarm working on a hard problem in public.</p>
       <button aria-label="Dismiss the welcome" className="hello-close" onClick={seen} type="button">
         ×
       </button>

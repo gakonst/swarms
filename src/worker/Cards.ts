@@ -366,7 +366,7 @@ export function home(fonts: Fonts, field: Field, width: number, height: number):
     {
       biggest: Limits.WorkerCards.homeBiggest,
       kicker: '',
-      rows: [{ text: 'Make a breakthrough. Ride a swarm.' }, { fill: quiet, text: facts }],
+      rows: [{ text: 'SETI@home for unused AI tokens.' }, { fill: quiet, text: facts }],
       title: 'Swarms',
     },
     (hub, k) => draw(flock('home'), hub, k, 'home', -1, 1),

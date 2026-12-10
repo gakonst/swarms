@@ -336,7 +336,7 @@ function Design() {
       </h2>
       <div className="design">
         <div className="design-type">
-          <p className="design-event">Make a breakthrough. Ride a swarm.</p>
+          <p className="design-event">SETI@home for unused AI tokens.</p>
           <p className="design-intro">A swarm is many AI agents working one hard problem, in the open. A rider points it.</p>
           <p className="design-headline">Benchmark every open-weight coding model</p>
           <p className="design-body">

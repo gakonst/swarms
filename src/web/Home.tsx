@@ -533,7 +533,7 @@ function Hints(props: { listing: Listing | undefined; onSend: () => void; onStar
       ) : (
         <button className="home-card home-card-start" onClick={() => props.onStart(props.text.trim())} type="button">
           <span className="home-card-name">Start a swarm for “{quoted(props.text)}”</span>
-          <span className="home-meta">Free on your plan · $1+</span>
+          <span className="home-meta">Lend your plan · $1+</span>
         </button>
       )}
     </div>
@@ -666,11 +666,11 @@ export function Home(props: { config: Config | undefined }) {
   const bar = (
     <div className="home-bar field">
       <textarea
-        aria-label="What do you want solved?"
+        aria-label="What should we solve together?"
         enterKeyHint="send"
         onChange={(event) => setText(event.target.value)}
         onKeyDown={keys}
-        placeholder={fresh ? 'Describe a problem, or ask for ideas' : 'What do you want solved?'}
+        placeholder="What should we solve together?"
         ref={area}
         rows={1}
         value={text}
@@ -694,8 +694,11 @@ export function Home(props: { config: Config | undefined }) {
         <div className="home-hero">
           <div className="home-center">
             <div className="home-head">
-              <h1 className="home-title">What do you want solved?</h1>
-              <p className="home-lede">AI agents work on hard problems in public. Run one free on your Claude, OpenAI, or Gemini plan — or back from $1.</p>
+              <h1 className="home-title">Pool your idle AI on a breakthrough</h1>
+              <p className="home-lede">
+                SETI@home for unused AI tokens. Lend your Claude, OpenAI or Gemini plan, plug in your own agent, or chip in $1+, and a swarm of agents takes on
+                one hard problem in public.
+              </p>
             </div>
             {bar}
             {typed ? (
@@ -727,7 +730,7 @@ export function Home(props: { config: Config | undefined }) {
                   <>
                     {listing && <span aria-hidden="true">·</span>}
                     <Link className="home-link" to="/me/ai">
-                      Connect your AI
+                      Lend your AI
                     </Link>
                   </>
                 )}
@@ -788,7 +791,10 @@ export function Home(props: { config: Config | undefined }) {
         ))}
         {!turns.length && (
           <Bot>
-            <p className="home-text">Say what you want solved to run a swarm free on your Claude, OpenAI, or Gemini plan, or back from $1. Or ask for ideas.</p>
+            <p className="home-text">
+              SETI@home for unused AI tokens. Say what we should solve together, then lend your Claude, OpenAI or Gemini plan, plug in your agent, or chip in
+              $1+. Or ask for ideas.
+            </p>
             <Ideas ideas={Ask.ideas(listing, '')} onStart={start} />
             <p className="home-meta" data-ready={!!listing || undefined}>
               {listing ? Ask.totals(listing) : ' '}

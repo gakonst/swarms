@@ -249,7 +249,7 @@ export function StartSheet(props: { ask?: string | undefined; config: Config | u
         </button>
         <div className="start-head">
           <h2 className="start-title">Start a swarm</h2>
-          <p className="start-sub">Run free on your AI plan, back from $1, or connect your own agents.</p>
+          <p className="start-sub">Lend your AI plan's spare tokens, plug in your own agent, or chip in $1+.</p>
         </div>
         <label className="start-ask">
           <span>What do you want solved?</span>
