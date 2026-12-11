@@ -1616,7 +1616,6 @@ export const WebRoom = {
   joinMs: 5 * 60_000,
   litShare: 3,
   options: 6,
-  runningThreadsMost: 4,
   tickMs: 60_000,
   tintPrime: 31,
   typedMs: 3000,

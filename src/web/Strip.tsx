@@ -90,7 +90,7 @@ export function Head(props: {
         ['results', 'Results', nav.artifacts && nav.artifacts > 0 ? nav.artifacts : undefined],
         ...(nav.code ? ([['code', 'Code', undefined]] as const) : []),
         ['riders', 'Riders', nav.riders && nav.riders > 0 ? nav.riders : undefined],
-        ['traces', 'Traces', undefined],
+        ['traces', 'Threads', undefined],
         ['about', 'About', undefined],
       ]
     : []

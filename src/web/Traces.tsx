@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Branch, Entry } from '../shared/Api.ts'
 import * as Crew from '../shared/Crew.ts'
+import * as Setup from '../shared/Setup.ts'
 import * as Status from '../shared/Status.ts'
 import * as Trace from '../shared/Trace.ts'
 import * as Api from './api.ts'
-import { clock, day } from './format.ts'
-import { agent, speaker, useLive, useNow, useVisible } from './hooks.ts'
+import { clock, day, spent } from './format.ts'
+import { agent, speaker, useLive, useNow, useVisible, type Live } from './hooks.ts'
 import * as Limits from '../shared/Limits.ts'
 
 const first = 60
@@ -30,7 +31,18 @@ function named(who: string | null) {
 
 type Kept = { earlier: boolean; entries: readonly Entry[]; tip: number }
 
-function Trail(props: { following: boolean; id: string; kept: Map<string, Kept>; stir: number; turn?: number | undefined; who: string | undefined }) {
+type Hub = { live: Live; on: (listen: (entry: Entry) => void) => () => void }
+
+function Trail(props: {
+  following: boolean
+  hub?: Hub | undefined
+  id: string
+  kept: Map<string, Kept>
+  lane?: boolean
+  stir: number
+  turn?: number | undefined
+  who: string | undefined
+}) {
   const { id, turn, who } = props
   const cacheKey = `${id}:${who ?? ''}:${turn ?? ''}`
   const scope = { ...(who === undefined ? {} : { who }), ...(turn === undefined ? {} : { turn }) }
@@ -99,12 +111,15 @@ function Trail(props: { following: boolean; id: string; kept: Map<string, Kept>;
     }
   }, [props.stir, loaded])
 
-  const live = useLive(
+  const own = useLive(
     id,
-    props.following && loaded,
+    props.following && loaded && !props.hub,
     (entry) => merge([entry]),
     () => tip.current,
   )
+  const hub = props.hub
+  useEffect(() => (hub && loaded ? hub.on((entry) => merge([entry])) : undefined), [hub, loaded, merge])
+  const live = hub ? hub.live : own
 
   const back = useCallback(() => {
     const oldest = entries?.[0]?.seq
@@ -155,7 +170,7 @@ function Trail(props: { following: boolean; id: string; kept: Map<string, Kept>;
   }
 
   return (
-    <div className="traces-wrap">
+    <div className="traces-wrap" data-lane={props.lane || undefined}>
       <div
         aria-busy={!loaded && !failed}
         className="traces-box"
@@ -202,7 +217,7 @@ function Trail(props: { following: boolean; id: string; kept: Map<string, Kept>;
                   type="button"
                 >
                   <time>{clock(row.at).slice(0, Limits.WebTraces.clockChars)}</time>
-                  <b>{named(row.who)}</b>
+                  {!props.lane && <b>{named(row.who)}</b>}
                   <i aria-hidden="true">{marks[row.kind]}</i>
                   <span>{row.text}</span>
                   {row.count > 1 && <em>×{row.count.toLocaleString('en-US')}</em>}
@@ -214,7 +229,7 @@ function Trail(props: { following: boolean; id: string; kept: Map<string, Kept>;
         )}
         {streams.map(([name, stream]) => (
           <p className="trace-live" data-channel={stream.thinking ? 'thinking' : stream.text ? 'text' : 'input'} key={name}>
-            <b>{name === agent ? 'lead' : name}</b>
+            {!props.lane && <b>{name === agent ? 'lead' : name}</b>}
             <span>
               {stream.thinking || stream.text || stream.input}
               <i aria-hidden="true" className="trace-caret" />
@@ -235,8 +250,55 @@ export function state(word: Status.Word) {
   return word === 'Working' ? 'live' : word === 'Stuck' ? 'stalled' : 'idle'
 }
 
+type Lane = { spec: string | null; spent: string | null; state: Branch['state']; title: string; who: string }
+
+function moving(state: Branch['state']) {
+  return state === 'pending' || state === 'running'
+}
+
+function useHub(id: string, active: boolean): Hub {
+  const listeners = useRef(new Set<(entry: Entry) => void>()).current
+  const tip = useRef(0)
+  const [ready, setReady] = useState(false)
+  useEffect(() => {
+    let alive = true
+    setReady(false)
+    Api.feed(id, 0, { before: far, limit: 1 }).then(
+      (page) => {
+        if (!alive) return
+        tip.current = Math.max(tip.current, page.next)
+        setReady(true)
+      },
+      () => alive && setReady(true),
+    )
+    return () => {
+      alive = false
+    }
+  }, [id])
+  const live = useLive(
+    id,
+    active && ready,
+    (entry) => {
+      tip.current = Math.max(tip.current, entry.seq)
+      for (const listen of listeners) listen(entry)
+    },
+    () => tip.current,
+  )
+  const on = useCallback(
+    (listen: (entry: Entry) => void) => {
+      listeners.add(listen)
+      return () => {
+        listeners.delete(listen)
+      }
+    },
+    [listeners],
+  )
+  return useMemo(() => ({ live, on }), [live, on])
+}
+
 export function Traces(props: {
   branches: readonly Branch[] | undefined
+  focus?: string
   id: string
   label?: string
   running: boolean
@@ -245,34 +307,78 @@ export function Traces(props: {
   word: Status.Word
 }) {
   const titleId = useId()
-  const [who, setWho] = useState<string>()
+  const [focus, setFocus] = useState<string | undefined>(props.focus)
+  const [finished, setFinished] = useState(false)
   const kept = useRef(new Map<string, Kept>()).current
   const shown = useVisible()
+  const following = props.running && props.visible && shown
+  const hub = useHub(props.id, following)
   useEffect(() => {
-    setWho(undefined)
+    setFocus(props.focus)
+    setFinished(false)
   }, [props.id])
   const crew = (props.branches ?? []).filter((branch) => branch.parent === null)
-  const chip = (to: string | undefined, label: string, quiet = false) => (
-    <button aria-pressed={who === to} data-quiet={quiet || undefined} key={to ?? ''} onClick={() => setWho(to)} type="button">
-      {label}
-    </button>
-  )
+  const lane = (branch: Branch): Lane => ({
+    spec: Setup.agentSpec(branch.model, branch.thinking),
+    spent: branch.spent,
+    state: branch.state,
+    title: Crew.title(branch),
+    who: branch.who,
+  })
+  const lead: Lane = { spec: null, spent: null, state: props.running ? 'running' : 'completed', title: 'Lead', who: agent }
+  const active = crew.filter((branch) => moving(branch.state)).map(lane)
+  const done = crew.filter((branch) => !moving(branch.state)).map(lane)
+  const all = [lead, ...active, ...done]
+  const picked = focus === undefined ? undefined : all.find((item) => item.who === focus)
+  const lanes = picked ? [picked] : [lead, ...active, ...(finished ? done : [])]
   return (
-    <section aria-labelledby={titleId} className="traces">
+    <section aria-labelledby={titleId} className="traces" data-lanes={lanes.length}>
       <header className="traces-head">
-        <h2 id={titleId}>Traces</h2>
+        <h2 id={titleId}>{picked ? picked.title : 'Threads'}</h2>
         <span className="traces-state" data-mood={state(props.word)}>
           {props.label ?? Status.pill(props.word)}
         </span>
-        {crew.length > 0 && (
-          <nav aria-label="Agent" className="traces-who">
-            {chip(undefined, 'All')}
-            {chip(agent, 'lead')}
-            {crew.map((branch) => chip(branch.who, Crew.title(branch), branch.state !== 'pending' && branch.state !== 'running'))}
-          </nav>
-        )}
+        <nav aria-label="Threads" className="traces-who">
+          {picked && all.length > 1 && (
+            <button onClick={() => setFocus(undefined)} type="button">
+              ← All {all.length} threads
+            </button>
+          )}
+          {!picked && done.length > 0 && (
+            <button aria-pressed={finished} data-quiet onClick={() => setFinished(!finished)} type="button">
+              {finished ? 'Hide finished' : `Show ${done.length} finished`}
+            </button>
+          )}
+        </nav>
       </header>
-      <Trail following={props.running && props.visible && shown} id={props.id} kept={kept} key={`${props.id}:${who ?? ''}`} stir={props.stir} who={who} />
+      <div className="trace-lanes">
+        {lanes.map((item) => (
+          <article className="trace-lane" data-state={item.state} key={item.who}>
+            <button
+              aria-pressed={picked !== undefined}
+              className="trace-lane-head"
+              onClick={() => setFocus(picked ? undefined : item.who)}
+              title={picked ? 'Back to every thread' : 'Open this thread on its own'}
+              type="button"
+            >
+              <i aria-hidden="true" />
+              <b>{item.title}</b>
+              {item.spec && <span>{item.spec}</span>}
+              {item.spent && Number(item.spent) > 0 && <em>{spent(item.spent)}</em>}
+            </button>
+            <Trail
+              following={following && moving(item.state)}
+              hub={hub}
+              id={props.id}
+              kept={kept}
+              key={`${props.id}:${item.who}`}
+              lane
+              stir={props.stir}
+              who={item.who}
+            />
+          </article>
+        ))}
+      </div>
     </section>
   )
 }
@@ -323,6 +429,7 @@ export function Lead(props: {
       <div className="thread-body lead-thread-body">
         <Traces
           branches={props.branches}
+          focus={agent}
           id={props.id}
           {...(props.label === undefined ? {} : { label: props.label })}
           running={props.running}

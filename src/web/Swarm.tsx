@@ -266,7 +266,6 @@ export function Swarm(props: {
             onMessages={heard}
             onReload={reload}
             onResults={() => show('results')}
-            onRiders={() => show('riders')}
             onThread={setReplying}
             tray={({ ai, note, stuck }) => (
               <Plus

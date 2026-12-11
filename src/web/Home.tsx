@@ -695,10 +695,7 @@ export function Home(props: { config: Config | undefined }) {
           <div className="home-center">
             <div className="home-head">
               <h1 className="home-title">Pool your idle AI on a breakthrough</h1>
-              <p className="home-lede">
-                SETI@home for unused AI tokens. Lend your Claude, OpenAI or Gemini plan, plug in your own agent, or chip in $1+, and a swarm of agents takes on
-                one hard problem in public.
-              </p>
+              <p className="home-lede">SETI@home for unused AI tokens. Lend your plan, your agent or $1+, and a swarm takes on one hard problem in public.</p>
             </div>
             {bar}
             {typed ? (
@@ -726,35 +723,15 @@ export function Home(props: { config: Config | undefined }) {
             <footer className="home-foot">
               <p className="home-meta home-foot-line">
                 {listing && <span>{Ask.totals(listing)}</span>}
-                {props.config?.ownAi !== false && (
-                  <>
-                    {listing && <span aria-hidden="true">·</span>}
-                    <Link className="home-link" to="/me/ai">
-                      Lend your AI
-                    </Link>
-                  </>
-                )}
-                {(listing || props.config?.ownAi !== false) && <span aria-hidden="true">·</span>}
-                <Link className="home-link" to="/ideas">
-                  All swarms
-                </Link>
                 {latest && (
                   <>
-                    <span aria-hidden="true">·</span>
+                    {listing && <span aria-hidden="true">·</span>}
                     <button className="home-link" onClick={() => setChatting(true)} type="button">
                       #general: {quoted(latest.text)}
                     </button>
                   </>
                 )}
               </p>
-              {!wallet.session && (
-                <p className="home-meta home-foot-sign">
-                  <button className="home-link" onClick={signIn} type="button">
-                    Sign in
-                  </button>{' '}
-                  with Tempo ID to post, back and steer swarms.
-                </p>
-              )}
             </footer>
           </div>
         </div>

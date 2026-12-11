@@ -7,6 +7,7 @@ import * as Status from '../shared/Status.ts'
 import { Alert, explain } from './Alert.tsx'
 import { ConnectRow } from './Connect.tsx'
 import { signed, usd } from './format.ts'
+import * as Site from '../shared/Site.ts'
 import { useHello, Welcome } from './Hello.tsx'
 import { board } from './Home.tsx'
 import { useFunding, useWallet } from './hooks.ts'
@@ -181,7 +182,7 @@ function Side(props: {
         <Mark />
         <span aria-hidden="true">Swarms</span>
       </Link>
-      {hello === 'new' && <Welcome />}
+      {hello === 'new' && Site.strip(props.path) !== '/' && <Welcome />}
       <Opener className="dock-row dock-search" label="Search swarms">
         <svg aria-hidden="true" viewBox="0 0 16 16">
           <circle cx="7" cy="7" r="4.5" />

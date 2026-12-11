@@ -372,7 +372,6 @@ export const Room = memo(function Room(props: {
   onItem?: ((item: Drive.Item) => void) | undefined
   onLead?: (() => void) | undefined
   onPeer?: ((id: number) => void) | undefined
-  onRiders?: (() => void) | undefined
   onReload?: (() => void) | undefined
   tray?: ((acts: { ai?: (() => void) | undefined; note: string; stuck: string | undefined }) => ReactNode) | undefined
   peer?: number | undefined
@@ -1256,53 +1255,53 @@ export const Room = memo(function Room(props: {
                     {active.done > 0 && <span>· {active.done} done</span>}
                   </span>
                   <span className="nowbar-threads-acts">
-                    {active.threads.length > Limits.WebRoom.runningThreadsMost && (
-                      <button className="nowbar-threads-link" onClick={() => setAllThreads((open) => !open)} type="button">
-                        {allThreads ? 'Show fewer' : 'Show all ' + String(active.threads.length)}
-                      </button>
-                    )}
-                    {props.onRiders && (
-                      <button className="nowbar-threads-link" onClick={props.onRiders} type="button">
-                        Riders →
+                    <button aria-expanded={allThreads} className="nowbar-threads-link" onClick={() => setAllThreads((open) => !open)} type="button">
+                      {allThreads ? 'Hide' : 'List'}
+                    </button>
+                    {props.onAction && (
+                      <button className="nowbar-threads-link" onClick={(event) => props.onAction?.('traces', event.currentTarget)} type="button">
+                        Watch them →
                       </button>
                     )}
                   </span>
                 </div>
-                <ul className="nowbar-threads-list">
-                  {(allThreads ? active.threads : active.threads.slice(0, Limits.WebRoom.runningThreadsMost)).map((entry) => (
-                    <li key={entry.kind + ':' + String(entry.id)}>
-                      <button
-                        className="thread-row"
-                        data-kind={entry.kind}
-                        onClick={() => {
-                          if (entry.kind === 'worker') props.onItem?.(entry.item)
-                          else if (entry.kind === 'lead') entry.item ? props.onItem?.(entry.item) : props.onLead?.()
-                          else if (entry.kind === 'peer') entry.item ? props.onItem?.(entry.item) : props.onPeer?.(entry.peer.id)
-                          else props.onAgent?.(entry.branch.id)
-                        }}
-                        type="button"
-                      >
-                        <i aria-hidden="true" className="thread-dot" />
-                        <span className="thread-kind">
-                          {entry.kind === 'peer' ? 'Peer · ' + entry.runner : entry.kind === 'branch' ? 'Subagent · ' + entry.runner : entry.runner}
-                        </span>
-                        {entry.kind === 'peer' && <span className="thread-who">{named(entry.owner)}</span>}
-                        <span className="thread-title">
-                          {entry.kind === 'worker' || (entry.kind === 'lead' && entry.id > 0) ? (
-                            <small>#{entry.id}</small>
-                          ) : entry.kind === 'peer' && entry.itemId !== null ? (
-                            <small>#{entry.itemId}</small>
-                          ) : null}
-                          <Inline text={entry.title} />
-                        </span>
-                        <span className="thread-spec">{Setup.agentSpec(entry.model, entry.thinking) ?? entry.model}</span>
-                        <span className="thread-meta">
-                          {entry.kind === 'branch' ? spent(String(entry.spent)) : entry.startedAt ? duration(Math.max(0, now - entry.startedAt)) : ''}
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
+                {allThreads && (
+                  <ul className="nowbar-threads-list">
+                    {active.threads.map((entry) => (
+                      <li key={entry.kind + ':' + String(entry.id)}>
+                        <button
+                          className="thread-row"
+                          data-kind={entry.kind}
+                          onClick={() => {
+                            if (entry.kind === 'worker') props.onItem?.(entry.item)
+                            else if (entry.kind === 'lead') entry.item ? props.onItem?.(entry.item) : props.onLead?.()
+                            else if (entry.kind === 'peer') entry.item ? props.onItem?.(entry.item) : props.onPeer?.(entry.peer.id)
+                            else props.onAgent?.(entry.branch.id)
+                          }}
+                          type="button"
+                        >
+                          <i aria-hidden="true" className="thread-dot" />
+                          <span className="thread-kind">
+                            {entry.kind === 'peer' ? 'Peer · ' + entry.runner : entry.kind === 'branch' ? 'Subagent · ' + entry.runner : entry.runner}
+                          </span>
+                          {entry.kind === 'peer' && <span className="thread-who">{named(entry.owner)}</span>}
+                          <span className="thread-title">
+                            {entry.kind === 'worker' || (entry.kind === 'lead' && entry.id > 0) ? (
+                              <small>#{entry.id}</small>
+                            ) : entry.kind === 'peer' && entry.itemId !== null ? (
+                              <small>#{entry.itemId}</small>
+                            ) : null}
+                            <Inline text={entry.title} />
+                          </span>
+                          <span className="thread-spec">{Setup.agentSpec(entry.model, entry.thinking) ?? entry.model}</span>
+                          <span className="thread-meta">
+                            {entry.kind === 'branch' ? spent(String(entry.spent)) : entry.startedAt ? duration(Math.max(0, now - entry.startedAt)) : ''}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
             )}
             {detailOpen && props.now.detail && <pre className="nowbar-detail">{props.now.detail}</pre>}
