@@ -566,7 +566,7 @@ export function ItemThread(props: {
               <section aria-label="Work on this item" className="item-work" data-at={work.at}>
                 <p className="item-work-said">{Work.said(work)}</p>
                 {work.at === 'turn' ? (
-                  <Steps id={props.swarm} live={work.live} n={work.n} />
+                  <Steps id={props.swarm} item={item.id} live={work.live} />
                 ) : item.state === 'flying' ? (
                   <LiveSteps id={props.swarm} live />
                 ) : null}

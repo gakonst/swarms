@@ -166,8 +166,9 @@ export function coded(id: string) {
   return snapshots.get(id)?.value ?? seeded<Snapshot>(`code:${id}`)
 }
 
-export function feed(id: string, after: number, filter: { before?: number; limit?: number; turn?: number; who?: string } = {}) {
+export function feed(id: string, after: number, filter: { before?: number; item?: number; limit?: number; turn?: number; who?: string } = {}) {
   const query = new URLSearchParams({ after: String(after) })
+  if (filter.item !== undefined) query.set('item', String(filter.item))
   if (filter.turn !== undefined) query.set('turn', String(filter.turn))
   if (filter.before !== undefined) query.set('before', String(filter.before))
   if (filter.limit !== undefined) query.set('limit', String(filter.limit))

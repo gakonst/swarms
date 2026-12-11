@@ -37,15 +37,17 @@ function Trail(props: {
   following: boolean
   hub?: Hub | undefined
   id: string
+  item?: number | undefined
   kept: Map<string, Kept>
   lane?: boolean
   stir: number
   turn?: number | undefined
   who: string | undefined
 }) {
-  const { id, turn, who } = props
-  const cacheKey = `${id}:${who ?? ''}:${turn ?? ''}`
-  const scope = { ...(who === undefined ? {} : { who }), ...(turn === undefined ? {} : { turn }) }
+  const { id, item, turn, who } = props
+  const cacheKey = `${id}:${who ?? ''}:${turn ?? ''}:${item ?? ''}`
+  const scope = { ...(who === undefined ? {} : { who }), ...(turn === undefined ? {} : { turn }), ...(item === undefined ? {} : { item }) }
+  const stepped = turn !== undefined || item !== undefined
   const held = props.kept.get(cacheKey)
   const [entries, setEntries] = useState<readonly Entry[] | undefined>(held?.entries)
   const [earlier, setEarlier] = useState(held?.earlier ?? false)
@@ -81,7 +83,7 @@ function Trail(props: {
       ? Api.feed(id, known.tip, scope).then((page) => merge(page.entries))
       : Promise.all([
           Api.feed(id, 0, { before: far, limit: first, ...scope }),
-          who === undefined && turn === undefined ? undefined : Api.feed(id, 0, { before: far, limit: 1 }),
+          who === undefined && !stepped ? undefined : Api.feed(id, 0, { before: far, limit: 1 }),
         ]).then(([page, newest]) => {
           if (!alive) return
           tip.current = Math.max(tip.current, page.next, newest?.next ?? 0)
@@ -92,7 +94,7 @@ function Trail(props: {
     return () => {
       alive = false
     }
-  }, [cacheKey, id, who, turn, tries])
+  }, [cacheKey, id, who, turn, item, tries])
 
   useEffect(() => {
     if (entries) props.kept.set(cacheKey, { earlier, entries, tip: tip.current })
@@ -136,7 +138,7 @@ function Trail(props: {
         () => undefined,
       )
       .finally(() => setBusy(false))
-  }, [busy, entries, id, merge, turn, who])
+  }, [busy, entries, id, merge, turn, item, who])
 
   const rows = useMemo(() => Trace.rows(entries ?? []), [entries])
 
@@ -188,14 +190,14 @@ function Trail(props: {
           </button>
         ) : !loaded ? (
           <p className="traces-note traces-loading" role="status">
-            {turn !== undefined ? 'Loading steps…' : 'Loading traces…'}
+            {stepped ? 'Loading steps…' : 'Loading traces…'}
           </p>
         ) : !rows.length && !streams.length ? (
           <p className="traces-note">
-            {turn !== undefined
+            {stepped
               ? props.following
-                ? 'Nothing from this turn yet. Its steps show up here as it takes them.'
-                : 'No steps were kept from this turn.'
+                ? 'Nothing yet. Steps show up here as the AI takes them.'
+                : 'No steps were kept.'
               : who === undefined
                 ? 'Nothing yet. Every step the agents take shows up here.'
                 : 'Nothing from this agent yet.'}
@@ -383,10 +385,10 @@ export function Traces(props: {
   )
 }
 
-export function Steps(props: { id: string; live: boolean; n: number }) {
+export function Steps(props: { id: string; item: number; live: boolean }) {
   const kept = useRef(new Map<string, Kept>()).current
   const shown = useVisible()
-  return <Trail following={props.live && shown} id={props.id} kept={kept} key={`${props.id}:${props.n}`} stir={0} turn={props.n} who={undefined} />
+  return <Trail following={props.live && shown} id={props.id} item={props.item} kept={kept} key={`${props.id}:item:${props.item}`} stir={0} who={undefined} />
 }
 
 export function AgentSteps(props: { id: string; live: boolean; who: string }) {

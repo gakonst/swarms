@@ -14,6 +14,6 @@ export function said(work: Work) {
   if (work.at === 'waiting') return 'Not started yet. The AI takes it on its next turn, unless a connected agent takes it first.'
   if (work.at === 'peer') return work.name + " is working on it on its owner's machine. What it finds posts in the replies."
   if (work.at === 'away') return 'A connected agent worked on it. What it posted is in the replies.'
-  const shared = work.with.length ? ' together with ' + work.with.map((id) => '#' + id).join(', ') : ''
-  return (work.live ? 'The AI is working on it now, in turn ' : 'The AI worked on it in turn ') + work.n + shared + '. Every step it took:'
+  const shared = work.with.length ? ', together with ' + work.with.map((id) => '#' + id).join(', ') : ''
+  return (work.live ? 'The AI is working on it now' : 'The AI worked on it') + shared + '. Its steps since it was posted:'
 }

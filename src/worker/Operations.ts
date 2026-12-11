@@ -472,6 +472,7 @@ export const schema = {
       .optional()
       .describe("Only entries of one speaker: agent for the swarm's agent, or a subagent's name as entries carry it in who."),
     turn: z.coerce.number().int().min(1).optional().describe('Only entries from one turn, as a Board item names it in turn.'),
+    item: z.coerce.number().int().min(1).optional().describe('Only entries from the time one Board item was open, from when it was posted to when it ended.'),
   }),
   list: z.object({ status: z.enum(statuses).optional().describe('Only swarms with this status.') }),
   rename: z.object({
@@ -1135,6 +1136,7 @@ export async function paged(env: Cloudflare.Env, input: Input<'feed'>): Promise<
 
   const { entries, last } = await stub(env, query.swarm).page(query.after, {
     before: query.before,
+    item: query.item,
     kind: query.kind,
     limit: query.limit,
     turn: query.turn,

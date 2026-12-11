@@ -1013,6 +1013,7 @@ export function document(origin: string) {
             parameter('after', 'query', { default: 0, minimum: 0, type: 'integer' }, 'Entries after this seq.'),
             parameter('before', 'query', { minimum: 1, type: 'integer' }, 'The newest entries before this seq instead.'),
             parameter('who', 'query', string, "Only one speaker: agent, or a subagent's name."),
+            parameter('item', 'query', { minimum: 1, type: 'integer' }, 'Only entries from when one Board item was posted to when it ended.'),
             parameter('kind', 'query', { enum: [...Operations.kinds], type: 'string' }, 'Only entries of this kind.'),
             parameter(
               'limit',

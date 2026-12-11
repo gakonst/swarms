@@ -873,6 +873,7 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     after: number,
     filter: {
       before?: number | undefined
+      item?: number | undefined
       kind?: Kind | undefined
       kinds?: readonly Kind[] | undefined
       limit?: number | undefined
@@ -880,7 +881,7 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
       who?: string | undefined
     } = {},
   ): Entry[] {
-    const span = filter.turn === undefined ? undefined : Feed.span(this, filter.turn)
+    const span = filter.item !== undefined ? Feed.itemSpan(this, filter.item) : filter.turn === undefined ? undefined : Feed.span(this, filter.turn)
     if (span === null) return []
     const where = [
       'seq > ?',
@@ -960,6 +961,7 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     after: number,
     filter: {
       before?: number | undefined
+      item?: number | undefined
       kind?: Kind | undefined
       kinds?: readonly Kind[] | undefined
       limit?: number | undefined

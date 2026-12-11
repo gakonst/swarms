@@ -85,17 +85,26 @@ export async function reindex(self: Swarm) {
   if (alarm === null || alarm > Date.now() + indexMs) await self.ctx.storage.setAlarm(Date.now())
 }
 
+function below(self: Swarm, at: SqlStorageValue, inclusive: boolean) {
+  return Number(self.ctx.storage.sql.exec<{ seq: number }>(`SELECT COALESCE(MAX(seq), 0) AS seq FROM feed WHERE at ${inclusive ? '<=' : '<'} ?`, at).one().seq)
+}
+
+export function itemSpan(self: Swarm, id: number): { from: number; to: number | null } | null {
+  const row = self.ctx.storage.sql.exec<Record<string, SqlStorageValue>>('SELECT at, ended_at FROM board_items WHERE id = ?', id).toArray()[0]
+  if (!row) return null
+  const ended = row['ended_at']
+  return { from: below(self, row['at'] ?? 0, false), to: ended === null || ended === undefined ? null : below(self, ended, true) }
+}
+
 export function span(self: Swarm, n: number): { from: number; to: number | null } | null {
   const sql = self.ctx.storage.sql
   const row = sql.exec<Record<string, SqlStorageValue>>('SELECT started_at, ended_at, feed_from, feed_to FROM turns WHERE n = ?', n).toArray()[0]
   if (!row) return null
-  const below = (at: SqlStorageValue, inclusive: boolean) =>
-    Number(sql.exec<{ seq: number }>(`SELECT COALESCE(MAX(seq), 0) AS seq FROM feed WHERE at ${inclusive ? '<=' : '<'} ?`, at).one().seq)
-  const from = row['feed_from'] === null ? below(row['started_at'] ?? 0, false) : Number(row['feed_from'])
+  const from = row['feed_from'] === null ? below(self, row['started_at'] ?? 0, false) : Number(row['feed_from'])
   const next = sql.exec<Record<string, SqlStorageValue>>('SELECT started_at, feed_from FROM turns WHERE n > ? ORDER BY n LIMIT 1', n).toArray()[0]
   const ended =
-    row['feed_to'] !== null ? Number(row['feed_to']) : row['ended_at'] !== null && row['ended_at'] !== undefined ? below(row['ended_at'], true) : null
-  const cut = next ? (next['feed_from'] === null ? below(next['started_at'] ?? 0, false) : Number(next['feed_from'])) : null
+    row['feed_to'] !== null ? Number(row['feed_to']) : row['ended_at'] !== null && row['ended_at'] !== undefined ? below(self, row['ended_at'], true) : null
+  const cut = next ? (next['feed_from'] === null ? below(self, next['started_at'] ?? 0, false) : Number(next['feed_from'])) : null
   const to = ended === null ? cut : cut === null ? ended : Math.min(ended, cut)
   return { from, to }
 }

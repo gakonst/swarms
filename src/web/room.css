@@ -1687,6 +1687,7 @@ html {
 }
 .item-work .traces-box {
   height: auto;
+  min-height: 0;
   max-height: min(56vh, 520px);
   border-radius: 8px;
 }
