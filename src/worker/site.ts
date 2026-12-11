@@ -3,6 +3,7 @@ import * as Artifacts from './Artifacts.ts'
 import * as Code from './Code.ts'
 import * as Edge from './Edge.ts'
 import * as Feedback from './Feedback.ts'
+import * as Filled from './Filled.ts'
 import * as Lobby from './Lobby.ts'
 import * as Operations from './Operations.ts'
 import * as Og from './Og.ts'
@@ -19,9 +20,19 @@ import * as Limits from '../shared/Limits.ts'
 
 const app = new Hono<{ Bindings: Cloudflare.Env }>()
 
+const warms = /^(?:\/swarms)?\/(?:api|v1)\/swarms\/(?!live$)[^/]+$/
+
+function waited(c: { executionCtx: { waitUntil(work: Promise<unknown>): void } }, work: Promise<unknown>) {
+  try {
+    c.executionCtx.waitUntil(work)
+  } catch {}
+}
+
 app.use('*', (c, next) =>
   Timing.run(async () => {
     c.env = { ...c.env, DB: Timing.database(c.env.DB) }
+    const warming = c.req.method === 'GET' && warms.test(new URL(c.req.url).pathname) ? Filled.warm(c.env) : undefined
+    if (warming) waited(c, warming)
     await next()
     Timing.report('swarms-site', c.req.method + ' ' + Timing.label(new URL(c.req.url).pathname), c.res.status)
     const timing = Timing.header()

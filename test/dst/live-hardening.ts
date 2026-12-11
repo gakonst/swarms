@@ -19,6 +19,7 @@ import { applied, load, mutant, recorder, rng, type Canary, type Outcome } from 
 
 const named = {
   vaultDedupe: 'concurrent Filled.secret calls share one VAULT.secrets RPC and recover after failure',
+  vaultWarm: 'a request warms the vault before any secret is read, and the first read joins that one RPC',
   egressShortCircuit: 'FairEgress short-circuits with HTTP 402 when acquire returns null instead of calling Boundless',
   workersFailClosed: 'Workers.dispatch fails closed when Runtime.credit errors and cached pool_left is below reserve',
   workersRelease404: 'Workers.poll immediately releases a worker whose turn returns HTTP 404',
@@ -113,6 +114,23 @@ async function liveHardening(seed: string): Promise<Outcome> {
   const gotSecrets = await parallelReads
   if (vaultCalls !== 1 || gotSecrets.some((one) => one !== 'deduped-seed-' + seed)) {
     fail(named.vaultDedupe, 'expected 1 VAULT RPC for 4 concurrent reads, got ' + vaultCalls)
+  }
+  Filled.reset()
+  let warmCalls = 0
+  const warmEnv = {
+    VAULT: {
+      secrets: async () => {
+        warmCalls += 1
+        return { SWARMS_WALLET_SEED: 'warmed-seed-' + seed }
+      },
+    },
+  }
+  const warming = Filled.warm(warmEnv)
+  const startedBeforeRead = warmCalls
+  const warmedSecret = await Filled.secret(warmEnv, 'SWARMS_WALLET_SEED')
+  await warming
+  if (startedBeforeRead !== 1 || warmCalls !== 1 || warmedSecret !== 'warmed-seed-' + seed || Filled.warm(warmEnv) !== undefined) {
+    fail(named.vaultWarm, 'warm started ' + startedBeforeRead + ' RPCs before the read and ' + warmCalls + ' in all')
   }
   Filled.reset()
   let flaked = false
@@ -474,11 +492,23 @@ export const canaries: Canary[] = [
     flip: mutant(
       'hardening.vault-dedupe',
       'src/worker/Filled.ts',
-      'export const guards = { dedupeVault: true }',
-      'export const guards = { dedupeVault: false }',
+      'export const guards = { dedupeVault: true, warmVault: true }',
+      'export const guards = { dedupeVault: false, warmVault: true }',
     ),
     invariant: named.vaultDedupe,
     name: 'hardening.vault-dedupe',
+    scenario: 'live_hardening',
+    seeds,
+  },
+  {
+    flip: mutant(
+      'hardening.vault-warm',
+      'src/worker/Filled.ts',
+      'export const guards = { dedupeVault: true, warmVault: true }',
+      'export const guards = { dedupeVault: true, warmVault: false }',
+    ),
+    invariant: named.vaultWarm,
+    name: 'hardening.vault-warm',
     scenario: 'live_hardening',
     seeds,
   },

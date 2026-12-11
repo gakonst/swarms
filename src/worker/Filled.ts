@@ -8,7 +8,7 @@ export type Secrets = Partial<Record<Name, string>>
 
 type Source = { secrets(): Promise<Secrets> | Secrets }
 
-export const guards = { dedupeVault: true }
+export const guards = { dedupeVault: true, warmVault: true }
 
 let kept: Secrets | undefined
 let pending: Promise<Secrets> | undefined
@@ -36,6 +36,12 @@ export async function secret(env: object, name: Name): Promise<string | undefine
   if (typeof own === 'string') return own
   const vault = (env as { VAULT?: Source }).VAULT
   return vault ? (await vaulted(vault))[name] : undefined
+}
+
+export function warm(env: object): Promise<unknown> | undefined {
+  const vault = (env as { VAULT?: Source }).VAULT
+  if (!guards.warmVault || !vault || kept || pending) return undefined
+  return vaulted(vault).catch(() => undefined)
 }
 
 export function reset() {
