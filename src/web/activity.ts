@@ -202,7 +202,7 @@ export function activeThreads(
       runner: branch.title,
       spent: branch.spent,
       thinking: branch.thinking || Setup.defaultThinking(branchModel),
-      title: branch.summary || 'Running subagent',
+      title: branch.summary || 'Active · watch live trace',
     })
   }
 

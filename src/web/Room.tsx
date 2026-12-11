@@ -414,7 +414,7 @@ export const Room = memo(function Room(props: {
   const [closed, setClosed] = useState(false)
   const [all, setAll] = useState(false)
   const [detailOpen, setDetailOpen] = useState(false)
-  const [allThreads, setAllThreads] = useState(false)
+  const [allThreads, setAllThreads] = useState(true)
   const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(() => new Set())
   const [problem, setProblem] = useState<{ text: string }>()
   const [fresh, setFresh] = useState(0)
@@ -1246,6 +1246,24 @@ export const Room = memo(function Room(props: {
                 </button>
               </div>
             )}
+            {active.threads.length === 0 && !archived && (active.done > 0 || active.queued > 0) && (
+              <div aria-label="Agent status" className="nowbar-threads">
+                <div className="nowbar-threads-head">
+                  <span className="nowbar-threads-title">
+                    <b>No agents running</b>
+                    {active.queued > 0 && <span>· {active.queued} queued</span>}
+                    {active.done > 0 && <span>· {active.done} done</span>}
+                  </span>
+                  {props.onAction && (
+                    <span className="nowbar-threads-acts">
+                      <button className="nowbar-threads-link" onClick={(event) => props.onAction?.('traces', event.currentTarget)} type="button">
+                        Past traces →
+                      </button>
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
             {active.threads.length > 0 && (
               <div aria-label="Running threads" className="nowbar-threads">
                 <div className="nowbar-threads-head">
@@ -1573,11 +1591,9 @@ export const Room = memo(function Room(props: {
                       <span>{spent(String(member.spent))} spent</span>
                     </span>
                   </span>
-                  {member.summary && (
-                    <span className="msg-todo-title">
-                      <Inline text={member.summary} />
-                    </span>
-                  )}
+                  <span className="msg-todo-title">
+                    <Inline text={member.summary || 'Working · open live trace →'} />
+                  </span>
                 </button>
               </div>
             </div>

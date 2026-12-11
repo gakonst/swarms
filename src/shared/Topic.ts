@@ -6,7 +6,18 @@ export const guards = {
 }
 
 const boilerplateLead =
-  /^(?:(?:P\s*(?:=|vs\.?|versus)\s*NP|[A-Z][\w\s-]{1,40})\s+is\s+(?:still\s+open|not\s+solved(?:\s+and\s+remains\s+open)?|unresolved)[.;:,—–-]*\s*|this\s+turn\s+(?:only\s+)?(?:finished\s+the\s+(?:three|two|one|\d+)\s+board\s+items?[,:;—–-]*\s*|worked\s+(?:on\s+)?(?:the\s+(?:three|two|one|\d+)\s+items?(?:\s+left\s+from\s+last\s+turn)?[,:;—–-]*\s*)?)?|context:\s*a\s+public\s+research\s+swarm\s+on\s+[^\n.]+(?:\([^)]*\))?[.;:,—–-]*\s*|all\s+prior\s+artifacts\s+are\s+in\s+the\s+swarm\s+bucket[^\n.]*[.;:,—–-]*\s*)+/i
+  /^(?:(?:P\s*(?:=|vs\.?|versus)\s*NP|[A-Z][\w\s-]{1,40})\s+is\s+(?:still\s+open|not\s+solved(?:\s+and\s+remains\s+open|,?\s+and\s+nothing\s+here\s+bears\s+on\s+it)?|unresolved)[.;:,—–-]*\s*|this\s+turn\s+(?:only\s+)?(?:(?:completed|finished|dispatched|worked)\s+(?:on\s+)?(?:the\s+)?(?:three|two|one|\d+)\s+(?:board\s+)?items?(?:\s*\([^)]*\))?(?:\s+left\s+from\s+last\s+turn)?[,:;—–-]*\s*)?|context:\s*(?:a\s+public\s+research\s+swarm\s+on\s+[^\n.]+(?:\([^)]*\))?|you\s+work\s+in\s+a\s+public\s+swarm\s+repo\s+[^\n]+)[.;:,—–-]*\s*|you\s+work\s+in\s+a\s+public\s+swarm\s+repo\s+[^\n]+[.;:,—–-]*\s*|all\s+prior\s+artifacts\s+are\s+in\s+the\s+swarm\s+bucket[^\n.]*[.;:,—–-]*\s*)+/i
+
+const repoBoilerplate = /^\s*(?:context:\s*)?you\s+work\s+in\s+a\s+public\s+swarm\s+repo\s+["'`]?[^"'`\n]+["'`]?\s+on\s+nanoversion[^\n]*/i
+
+function cleanDetail(text: string) {
+  if (!guards.stripBoilerplate || !text) return text
+  const stripped = text
+    .replace(boilerplateLead, '')
+    .replace(/^[·•—–:,-]\s*/, '')
+    .trim()
+  return stripped ? capitalize(stripped) : text
+}
 
 function capitalize(text: string) {
   return text ? text.charAt(0).toUpperCase() + text.slice(1) : text
@@ -37,6 +48,13 @@ export function subagentTask(raw: string): string {
   const afterUpper = trimmed.replace(/^\s*CONTEXT\.[\s\S]*?\n\n/, '').trim()
   if (afterUpper !== trimmed && afterUpper) return afterUpper
   if (guards.stripBoilerplate) {
+    if (repoBoilerplate.test(trimmed)) {
+      const rest = trimmed
+        .replace(repoBoilerplate, '')
+        .replace(/^\s*(?:\n+\s*)+/, '')
+        .trim()
+      return rest.length >= Limits.SharedTopic.minTitleChars ? rest : ''
+    }
     const afterContext = trimmed.replace(/^\s*Context:\s*[^\n]*(?:\n+(?:All\s+prior\s+artifacts[^\n]*))*\n+/i, '').trim()
     if (afterContext && afterContext !== trimmed && afterContext.length >= Limits.SharedTopic.minTitleChars) return afterContext
     const stripped = trimmed.replace(boilerplateLead, '').trim()
@@ -56,18 +74,18 @@ export function splitTitle(raw: string): { detail: string; title: string } {
   if (boldMatch) {
     const title = clipTitle(boldMatch[1]!)
     const tail = (boldMatch[2] ?? '').replace(/^[·•—–:-]\s*/, '').trim()
-    const detail = [tail, rest].filter(Boolean).join('\n').trim()
+    const detail = cleanDetail([tail, rest].filter(Boolean).join('\n').trim())
     return { detail, title }
   }
 
   const headingMatch = /^#{1,6}\s+(.+)$/.exec(first)
   if (headingMatch) {
-    return { detail: rest, title: clipTitle(headingMatch[1]!) }
+    return { detail: cleanDetail(rest), title: clipTitle(headingMatch[1]!) }
   }
 
   const titlePrefix = /^Title:\s*(.+)$/i.exec(first)
   if (titlePrefix) {
-    return { detail: rest, title: clipTitle(titlePrefix[1]!) }
+    return { detail: cleanDetail(rest), title: clipTitle(titlePrefix[1]!) }
   }
 
   const cleaned = guards.stripBoilerplate ? text.replace(boilerplateLead, '').trim() : text

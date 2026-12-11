@@ -242,6 +242,7 @@ const columns = [
 const indexes = [
   "CREATE INDEX IF NOT EXISTS turns_committed ON turns (n) WHERE commits != '[]'",
   'CREATE INDEX IF NOT EXISTS feed_who ON feed (who)',
+  'CREATE INDEX IF NOT EXISTS feed_who_seq ON feed (who, seq)',
   'CREATE INDEX IF NOT EXISTS feed_at ON feed (at)',
   `CREATE INDEX IF NOT EXISTS feed_machines ON feed (seq) WHERE ${Feed.machined}`,
   ...Runs.indexes,
@@ -285,6 +286,7 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
   beating: ReturnType<typeof setInterval> | undefined
 
   boarded: { board: Work.Board; scope: string } | undefined
+  boardEnsured: string | undefined
 
   treeVersion = 0
 
@@ -796,7 +798,10 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     const owner = this.kv.get<string>('owner')
     const turns = shape.pushed ? Feed.rows(this, Feed.pushedTurns) : this.turns()
     const shown = shape.pushed ? Feed.updates(turns).filter((update, index, all) => update.commits.length > 0 || index === all.length - 1) : Feed.updates(turns)
-    if (id && !this.kv.get<number>('archivedAt')) Drive.ensure(this)
+    if (id && this.boardEnsured !== id && !this.kv.get<number>('archivedAt')) {
+      Drive.ensure(this)
+      this.boardEnsured = id
+    }
     return {
       about: About.read(this),
       board: (() => {
@@ -976,6 +981,31 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
   ) {
     const last = this.ctx.storage.sql.exec<{ seq: number | null }>('SELECT MAX(seq) AS seq FROM feed').one().seq ?? 0
     return { entries: this.feed(after, filter), last: Number(last) }
+  }
+
+  lanes(whos: readonly string[], limit: number, detailCap: number = Limits.Operations.laneDetailChars): { lanes: Record<string, Entry[]>; last: number } {
+    const sql = this.ctx.storage.sql
+    const last = Number(sql.exec<{ seq: number | null }>('SELECT MAX(seq) AS seq FROM feed').one().seq ?? 0)
+    const lanes: Record<string, Entry[]> = {}
+    const unique = [...new Set(whos)].slice(0, Limits.Operations.lanesMost)
+    for (const who of unique) {
+      const rows = (
+        who === 'agent'
+          ? sql.exec<Record<string, SqlStorageValue>>(
+              'SELECT seq, at, kind, text, substr(detail, 1, ?) AS detail, who, event FROM feed WHERE who IS NULL ORDER BY seq DESC LIMIT ?',
+              detailCap,
+              limit,
+            )
+          : sql.exec<Record<string, SqlStorageValue>>(
+              'SELECT seq, at, kind, text, substr(detail, 1, ?) AS detail, who, event FROM feed WHERE who = ? ORDER BY seq DESC LIMIT ?',
+              detailCap,
+              who,
+              limit,
+            )
+      ).toArray()
+      lanes[who] = rows.reverse().map(Feed.entry)
+    }
+    return { lanes, last }
   }
 
   search(terms: string[], limit: number): Entry[] {

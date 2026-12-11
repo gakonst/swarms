@@ -4,7 +4,9 @@ import * as Ask from '../shared/Ask.ts'
 import * as Mention from '../shared/Mention.ts'
 import type { Problem } from '../shared/ResearchBrief.ts'
 import * as Nickname from '../shared/Nickname.ts'
+import * as Setup from '../shared/Setup.ts'
 import * as Status from '../shared/Status.ts'
+import * as Topic from '../shared/Topic.ts'
 import type * as Tree from '../shared/Tree.ts'
 import * as Api from './api.ts'
 import { here, seeded } from './boot.ts'
@@ -382,6 +384,8 @@ function LiveCard(props: { head: Tree.Headline | undefined; swarm: Summary }) {
   const money = Status.money(swarm)
   const showMoney = brief.phase !== 'needs-money' || money !== 'Out of money'
   const tally = props.head ? Ask.tally(props.head.proven, props.head.deadEnds) : undefined
+  const model = Setup.shortModel(swarm.setup?.model)
+  const latest = swarm.answer?.text ? Topic.splitTitle(swarm.answer.text).title : null
   return (
     <Link className="home-live-card" to={Nickname.path(swarm)}>
       <span className="home-live-top">
@@ -389,9 +393,18 @@ function LiveCard(props: { head: Tree.Headline | undefined; swarm: Summary }) {
           <i aria-hidden="true" className="mood-dot" data-mood={brief.mood} />
           {brief.badge}
         </span>
-        {showMoney && <span className="home-live-money">{money}</span>}
+        <span className="home-live-money">
+          {[model, showMoney ? money : null, swarm.contributors > 0 ? String(swarm.contributors) + (swarm.contributors === 1 ? ' rider' : ' riders') : null]
+            .filter(Boolean)
+            .join(' · ')}
+        </span>
       </span>
       <Inline className="home-live-title" text={swarm.title} />
+      {latest && (
+        <span className="home-live-said">
+          <Inline text={latest} />
+        </span>
+      )}
       {tally && <span className="home-meta home-live-tally">{tally}</span>}
     </Link>
   )

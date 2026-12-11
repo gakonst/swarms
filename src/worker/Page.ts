@@ -214,16 +214,33 @@ async function gather(env: Cloudflare.Env, url: URL, calling: Calling): Promise<
   const listing = within(Operations.list(env, {}), Limits.Page.quickMs).then((list) => {
     if (list?.ok) data['swarms'] = Operations.listed(list.value)
   })
+  const onTraces = tail === '/traces'
+  const onResults = tail === '/results'
+  const onCode = tail === '/code'
+  const onAbout = tail === '/about'
+  const onRiders = tail === '/riders'
+  const needsRoom = !onTraces && !onResults && !onCode && !onAbout
+  const needsBranches = !onCode && !onAbout && !onRiders
   const detailing = within(Operations.detail(env, { swarm: id }, false), Limits.Page.slowMs)
-  const rooming = within(Operations.room(env, { swarm: id }), Limits.Page.slowMs)
+  const rooming = needsRoom ? within(Operations.room(env, { swarm: id }), Limits.Page.slowMs) : undefined
   const row = await within(Store.find(env, id), Limits.Page.quickMs)
   if (row?.form === 'tree' && !row.archived_at) {
-    const drawn = await grove(env, site, url, id, picked ?? 'root', lost, data, detailing, rooming)
+    const drawn = await grove(
+      env,
+      site,
+      url,
+      id,
+      picked ?? 'root',
+      lost,
+      data,
+      detailing,
+      rooming ?? within(Operations.room(env, { swarm: id }), Limits.Page.slowMs),
+    )
     await listing
     return drawn
   }
-  const shelved = within(Operations.artifacts(env, { swarm: id }, site), Limits.Page.slowMs)
-  const laid = shelved.then((read) => {
+  const shelved = onResults ? within(Operations.artifacts(env, { swarm: id }, site), Limits.Page.slowMs) : undefined
+  const laid = shelved?.then((read) => {
     const found = read?.ok ? read.value.artifacts.find(Surface.is) : undefined
     return found
       ? within(
@@ -232,15 +249,25 @@ async function gather(env: Cloudflare.Env, url: URL, calling: Calling): Promise<
         )
       : undefined
   })
-  const [detail, room, updates, shelf, branched, progressed, snapshot, surface] = await Promise.all([
+  const branchRead = needsBranches ? within(Operations.branches(env, { swarm: id }), Limits.Page.slowMs) : undefined
+  const tracedRead = onTraces
+    ? branchRead?.then((branched) => {
+        const active = (branched?.ok ? branched.value.branches : [])
+          .filter((branch) => branch.parent === null && (branch.state === 'pending' || branch.state === 'running'))
+          .map((branch) => branch.who)
+        return within(Operations.traces(env, { limit: Limits.WebTraces.first, swarm: id, whos: ['agent', ...active] }), Limits.Page.quickMs)
+      })
+    : undefined
+  const [detail, room, updates, shelf, branched, progressed, snapshot, surface, traced] = await Promise.all([
     detailing,
     rooming,
-    within(Operations.updates(env, { limit: Limits.Page.firstUpdates, swarm: id }), Limits.Page.slowMs),
+    onResults || tail?.startsWith('/t/') ? within(Operations.updates(env, { limit: Limits.Page.firstUpdates, swarm: id }), Limits.Page.slowMs) : undefined,
     shelved,
-    within(Operations.branches(env, { swarm: id }), Limits.Page.slowMs),
-    within(Operations.progress(env, { swarm: id }), Limits.Page.slowMs),
-    tail === '/code' ? within(Operations.code(env, { swarm: id }), Limits.Page.slowMs) : undefined,
+    branchRead,
+    onResults ? within(Operations.progress(env, { swarm: id }), Limits.Page.slowMs) : undefined,
+    onCode ? within(Operations.code(env, { swarm: id }), Limits.Page.slowMs) : undefined,
     laid,
+    tracedRead,
   ])
   await listing
   if (!detail) return { data, head: Share.share(site, Share.listing('home', [])), status: Limits.Http.ok, whole: false }
@@ -256,11 +283,12 @@ async function gather(env: Cloudflare.Env, url: URL, calling: Calling): Promise<
   if (branched?.ok) data[`branches:${id}`] = branched.value
   if (progressed?.ok) data[`progress:${id}`] = progressed.value
   if (snapshot?.ok && snapshot.value.snapshot) data[`code:${id}`] = snapshot.value.snapshot
+  if (traced?.ok) data[`traces:${id}`] = traced.value
   return {
     data,
     head: Share.share(site, Share.swarm(detail.value)),
     status: Limits.Http.ok,
-    whole: !!room?.ok && !!updates?.ok,
+    whole: onTraces ? !!branched?.ok && !!traced?.ok : onResults ? !!updates?.ok : onCode ? !!snapshot?.ok : onAbout ? true : !!room?.ok,
   }
 }
 

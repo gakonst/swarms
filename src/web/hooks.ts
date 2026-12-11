@@ -87,7 +87,7 @@ export function useStable<A extends unknown[], R>(run: (...args: A) => R) {
   return useCallback((...args: A) => current.current(...args), [])
 }
 
-export function usePoll<T>(load: () => Promise<T>, ms: number | null | ((data: T | undefined) => number | null), key: string) {
+export function usePoll<T>(load: () => Promise<T>, ms: number | null | ((data: T | undefined) => number | null), key: string, enabled = true) {
   const listen = useCallback((listener: () => void) => Local.subscribe(key, listener), [key])
   const data = useSyncExternalStore(
     listen,
@@ -120,24 +120,24 @@ export function usePoll<T>(load: () => Promise<T>, ms: number | null | ((data: T
   })
 
   useEffect(() => {
-    if (visible && !Local.fresh(key) && (failure?.key !== key || tried.current)) void fetched()
-  }, [key, visible])
+    if (enabled && visible && !Local.fresh(key) && (failure?.key !== key || tried.current)) void fetched()
+  }, [enabled, key, visible])
 
   useEffect(() => {
-    if (!visible) return
+    if (!enabled || !visible) return
     return Local.subscribe(key, () => {
       if (Local.row(key)?.state === 'stale') void fetched()
     })
-  }, [key, visible])
+  }, [enabled, key, visible])
 
   useEffect(() => {
-    if (!visible || every === null) return
+    if (!enabled || !visible || every === null) return
     const timer = setTimeout(
       () => void fetched(),
       Math.min(Math.max(0, Math.max(Local.row(key)?.at ?? 0, tried.current) + every - Date.now()), Limits.Timer.ceilMs),
     )
     return () => clearTimeout(timer)
-  }, [key, every, visible, landed])
+  }, [enabled, key, every, visible, landed])
 
   const reload = useCallback(() => {
     if (document.visibilityState === 'hidden') Local.stale(key)

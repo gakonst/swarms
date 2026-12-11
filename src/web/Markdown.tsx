@@ -24,7 +24,7 @@ const controls = { code: { copy: true, download: false } }
 
 const marks = { mark: ['class', 'data-me', 'data-swarm'] }
 
-const spans = ['strong', 'em', 'code', 'del', 'mark', 'svg', 'g', 'text']
+const spans = ['strong', 'em', 'code', 'del', 'mark', 'svg', 'g', 'text', 'path', 'line', 'rect', 'circle', 'polyline', 'polygon', 'tspan']
 
 let inline: { line: ReturnType<Words['createHtmlRenderer']>; linked: ReturnType<Words['createHtmlRenderer']> } | undefined
 

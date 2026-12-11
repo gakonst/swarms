@@ -28,7 +28,7 @@ import { back, Link, navigate, useBase, useQuery, useThread } from './router.tsx
 import { AgentThread, ChatThread, ItemThread, PeerThread } from './Thread.tsx'
 import * as Drive from '../shared/Drive.ts'
 import { JoinSheet } from './Join.tsx'
-import { Lead, Traces } from './Traces.tsx'
+import { Lead, prefetch as prefetchTraces, Traces } from './Traces.tsx'
 import * as Wire from './wire.ts'
 import { Edit } from './Edit.tsx'
 import * as Limits from '../shared/Limits.ts'
@@ -66,9 +66,14 @@ export function Swarm(props: {
     if (Wire.stirred(signal, 'feed')) setStir((count) => count + 1)
   })
   const [detail, reload, setDetail] = usePoll(() => Api.swarm(id, false), wired === 'down' ? detailMs : null, id)
-  const [shelf, reshelve, setShelf] = usePoll(() => Api.artifacts(id), wired === 'down' ? shelfMs : null, `artifacts:${id}`)
-  const [news, renews] = usePoll(() => Api.updates(id), null, `updates:${id}`)
-  const [progress, reprogress] = usePoll(() => Api.progress(id), null, `progress:${id}`)
+  const [shelf, reshelve, setShelf] = usePoll(
+    () => Api.artifacts(id),
+    wired === 'down' ? shelfMs : null,
+    `artifacts:${id}`,
+    view === 'results' || view === 'chat',
+  )
+  const [news, renews] = usePoll(() => Api.updates(id), null, `updates:${id}`, view === 'results' || props.threadId !== undefined)
+  const [progress, reprogress] = usePoll(() => Api.progress(id), null, `progress:${id}`, view === 'results')
   const [tree, rebranch] = usePoll(
     () => Api.branches(id),
     wired === 'down' && detail.data?.status === 'running' ? Limits.WebSwarm.downMs : null,
@@ -189,6 +194,7 @@ export function Swarm(props: {
   const stood = Status.standing(swarm)
   const running = stood.word === 'Working' || stood.word === 'Stuck'
   const now = Now.describe(swarm, {
+    agents: tree.data?.branches,
     archived,
     canSteer: steers,
     me: wallet.session?.address ?? wallet.address,
@@ -216,7 +222,17 @@ export function Swarm(props: {
   return (
     <article className="swarm" data-view={view}>
       <Head
-        nav={{ artifacts: artifacts.length, base, code: !!swarm.code, onShow: show, riders: Activity.roster(swarm, members, []).totals.riders, view }}
+        nav={{
+          artifacts: artifacts.length,
+          base,
+          code: !!swarm.code,
+          onPrefetch: (next) => {
+            if (next === 'traces') prefetchTraces(id, tree.data?.branches ?? [])
+          },
+          onShow: show,
+          riders: Activity.roster(swarm, members, []).totals.riders,
+          view,
+        }}
         now={now}
         onBack={archived || !hosted ? undefined : (anchor) => steer('', anchor)}
         swarm={swarm}

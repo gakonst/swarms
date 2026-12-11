@@ -11,6 +11,7 @@ import type {
   Hall,
   Heard,
   Issued,
+  Lanes,
   Lent,
   Listing,
   Live,
@@ -19,6 +20,7 @@ import type {
   NodeUpdates,
   NodeView,
   OwnAi,
+  Page,
   Plan,
   Posted,
   Problem,
@@ -166,14 +168,33 @@ export function coded(id: string) {
   return snapshots.get(id)?.value ?? seeded<Snapshot>(`code:${id}`)
 }
 
-export function feed(id: string, after: number, filter: { before?: number; item?: number; limit?: number; turn?: number; who?: string } = {}) {
+export function feed(id: string, after: number, filter: { before?: number; item?: number; limit?: number; turn?: number; who?: string } = {}): Promise<Page> {
   const query = new URLSearchParams({ after: String(after) })
   if (filter.item !== undefined) query.set('item', String(filter.item))
   if (filter.turn !== undefined) query.set('turn', String(filter.turn))
   if (filter.before !== undefined) query.set('before', String(filter.before))
   if (filter.limit !== undefined) query.set('limit', String(filter.limit))
   if (filter.who !== undefined) query.set('who', filter.who)
-  return fixture ? staged((fixtures) => fixtures.feed(id, after, filter)) : request<{ entries: Entry[]; next: number }>(`${path(id)}/feed?${query}`)
+  return fixture
+    ? staged((fixtures) => fixtures.feed(id, after, filter))
+    : request<{ entries: Entry[]; last?: number; next: number }>(`${path(id)}/feed?${query}`)
+}
+
+export function traces(id: string, whos: readonly string[], limit = Limits.WebTraces.first) {
+  if (fixture) {
+    return staged(async (fixtures) => {
+      const pages = await Promise.all(whos.map(async (who) => [who, await fixtures.feed(id, 0, { before: Limits.WebTraces.far, limit, who })] as const))
+      const lanes: Record<string, Entry[]> = {}
+      let last = 0
+      for (const [who, page] of pages) {
+        lanes[who] = page.entries
+        if (page.next > last) last = page.next
+      }
+      return { lanes, last } satisfies Lanes
+    })
+  }
+  const query = new URLSearchParams({ limit: String(limit), whos: whos.join(',') })
+  return request<Lanes>(`${path(id)}/traces?${query}`)
 }
 
 export function live(id: string, after: () => number, listener: (event: Live | { type: 'lost' | 'open' }) => void) {

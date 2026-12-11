@@ -2,6 +2,7 @@ import type { OwnAi, Plan, SignIn } from '../shared/Api.ts'
 import * as Boundless from './Boundless.ts'
 import * as E2b from './E2b.ts'
 import * as Limits from '../shared/Limits.ts'
+import * as Edge from './Edge.ts'
 import * as Key from './machines/Key.ts'
 import * as Setup from '../shared/Setup.ts'
 import * as Shelf from './Shelf.ts'
@@ -219,7 +220,19 @@ export async function wallet(env: Cloudflare.Env): Promise<`0x${string}` | undef
 
 export async function swarmWallet(env: Cloudflare.Env, swarm: string): Promise<`0x${string}` | undefined> {
   if (mocked(env)) return undefined
-  return await Wallet.address(env, swarm)
+  if (!(env as unknown as { SWARMS_WALLET_SEED?: string }).SWARMS_WALLET_SEED?.trim() && !env.VAULT) return undefined
+  if (!env.SWARMS_URL || !env.VAULT) return await Wallet.address(env, swarm)
+  return await Edge.cached(
+    env,
+    'wallet/' + swarm,
+    Limits.Operations.walletSeconds,
+    async () => {
+      const address = await Wallet.address(env, swarm)
+      if (!address) throw new Error('no wallet')
+      return address
+    },
+    Limits.Operations.walletStaleSeconds,
+  ).catch(() => undefined)
 }
 
 export function credit(env: Cloudflare.Env, swarm: string) {

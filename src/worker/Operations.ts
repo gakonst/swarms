@@ -21,6 +21,7 @@ import type {
   Hit,
   Issued,
   Kind,
+  Lanes,
   Lent,
   Listing,
   Me,
@@ -475,6 +476,19 @@ export const schema = {
     item: z.coerce.number().int().min(1).optional().describe('Only entries from the time one Board item was open, from when it was posted to when it ended.'),
   }),
   list: z.object({ status: z.enum(statuses).optional().describe('Only swarms with this status.') }),
+  traces: z.object({
+    limit: z.coerce.number().int().min(1).max(Limits.Operations.pageMost).default(Limits.WebTraces.first),
+    swarm: id,
+    whos: z
+      .union([z.array(z.string().max(Limits.Operations.whoChars)), z.string()])
+      .default('')
+      .transform((value) =>
+        (Array.isArray(value) ? value : value.split(','))
+          .map((item) => item.trim())
+          .filter(Boolean)
+          .slice(0, Limits.Operations.lanesMost),
+      ),
+  }),
   rename: z.object({
     name: z
       .string()
@@ -812,22 +826,38 @@ const unconditional = new Held<true>(limits.unconditional)
 export const unconditionalMs = limits.unconditional.ms
 
 async function viewed(env: Cloudflare.Env, id: string, shape: Shape): Promise<View> {
-  if (unconditional.has(id)) return (await stub(env, id).view(shape)) as View
   const key = `view/${id}/${new URLSearchParams(Object.entries(shape).map(([name, value]) => [name, String(value)]))}`
   const minute = Edge.minute()
   const held = await Edge.held<{ minute: string; view: View }>(env, key)
-  const known = held?.minute === minute ? held.view : undefined
-  const view = (await older(
-    () => stub(env, id).viewed(shape, known?.stamp.version ?? null),
-    () => {
-      unconditional.set(id, true)
-      return stub(env, id).view(shape)
-    },
-    'A conditional swarm view failed, so the whole view was read',
-  )) as View | null
-  if (!view) return known!
-  if (view.stamp.quiet) Edge.hold(env, key, { minute, view }, 60)
-  return view
+  const known = held?.minute === minute && held.view.stamp.quiet ? held.view : undefined
+  const fallback = held?.view
+  const liveRead = (
+    unconditional.has(id)
+      ? Promise.resolve(stub(env, id).view(shape))
+      : older(
+          () => stub(env, id).viewed(shape, known?.stamp.version ?? null),
+          () => {
+            unconditional.set(id, true)
+            return stub(env, id).view(shape)
+          },
+          'A conditional swarm view failed, so the whole view was read',
+        )
+  ).then((view) => {
+    const resolved = (view as View | null) ?? known!
+    Edge.hold(env, key, { minute, view: resolved }, Limits.Operations.viewStaleSeconds)
+    return resolved
+  })
+  if (!fallback) return await liveRead
+  const raced = await within(
+    liveRead.then(
+      (value) => ({ ok: true as const, value }),
+      () => ({ ok: false as const }),
+    ),
+    Limits.Operations.viewPatienceMs,
+  )
+  if (raced?.ok) return raced.value
+  waitUntil(liveRead.catch(() => undefined))
+  return fallback
 }
 
 async function load(env: Cloudflare.Env, id: string, shape: Shape = {}) {
@@ -1134,15 +1164,66 @@ export async function paged(env: Cloudflare.Env, input: Input<'feed'>): Promise<
   const query = parsed.value
   if (!(await Store.exists(env, query.swarm))) return missing()
 
-  const { entries, last } = await stub(env, query.swarm).page(query.after, {
-    before: query.before,
-    item: query.item,
-    kind: query.kind,
-    limit: query.limit,
-    turn: query.turn,
-    who: query.who,
+  const cacheable = query.after === 0 && query.before !== undefined && query.item === undefined && query.turn === undefined && query.kind === undefined
+  const key = cacheable ? `feed/${query.swarm}/${query.who ?? ''}/${query.before}/${query.limit}` : undefined
+  const fallback = key ? await Edge.held<{ entries: Entry[]; last: number }>(env, key) : undefined
+  const liveRead = Promise.resolve(
+    stub(env, query.swarm).page(query.after, {
+      before: query.before,
+      item: query.item,
+      kind: query.kind,
+      limit: query.limit,
+      turn: query.turn,
+      who: query.who,
+    }),
+  ).then((found) => {
+    if (key) Edge.hold(env, key, found, Limits.Operations.feedStaleSeconds)
+    return found
   })
-  return Problem.ok({ last, page: { entries, next: entries.at(-1)?.seq ?? query.after } })
+  let result: { entries: Entry[]; last: number }
+  if (!fallback) {
+    result = await liveRead
+  } else {
+    const raced = await within(
+      liveRead.then(
+        (value) => ({ ok: true as const, value }),
+        () => ({ ok: false as const }),
+      ),
+      Limits.Operations.feedPatienceMs,
+    )
+    if (raced?.ok) result = raced.value
+    else {
+      waitUntil(liveRead.catch(() => undefined))
+      result = fallback
+    }
+  }
+  const { entries, last } = result
+  return Problem.ok({ last, page: { entries, last, next: entries.at(-1)?.seq ?? query.after } })
+}
+
+export async function traces(env: Cloudflare.Env, input: Input<'traces'>): Promise<Problem.Result<Lanes>> {
+  const parsed = parse(schema.traces, input)
+  if (!parsed.ok) return parsed
+  const query = parsed.value
+  if (!(await Store.exists(env, query.swarm))) return missing()
+  const whos = query.whos.length ? query.whos : ['agent']
+  const key = `traces/${query.swarm}/${query.limit}/${whos.join(',')}`
+  const fallback = await Edge.held<Lanes>(env, key)
+  const liveRead = Promise.resolve(stub(env, query.swarm).lanes(whos, query.limit, Limits.Operations.laneDetailChars)).then((found) => {
+    Edge.hold(env, key, found, Limits.Operations.feedStaleSeconds)
+    return found
+  })
+  if (!fallback) return Problem.ok(await liveRead)
+  const raced = await within(
+    liveRead.then(
+      (value) => ({ ok: true as const, value }),
+      () => ({ ok: false as const }),
+    ),
+    Limits.Operations.feedPatienceMs,
+  )
+  if (raced?.ok) return Problem.ok(raced.value)
+  waitUntil(liveRead.catch(() => undefined))
+  return Problem.ok(fallback)
 }
 
 export async function live(env: Cloudflare.Env, input: Input<'swarm'>, signal: AbortSignal, after?: string): Promise<Problem.Result<Response>> {

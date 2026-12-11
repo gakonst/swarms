@@ -256,6 +256,13 @@ app.get('/api/swarms/:id/feed', async (c) => {
   return Edge.matches(c.req.raw, tag) ? Edge.unchanged(tag) : Edge.tagged(c.json(paged.value.page), tag)
 })
 
+app.get('/api/swarms/:id/traces', async (c) => {
+  const found = await Operations.traces(c.env, { ...c.req.query(), swarm: c.req.param('id') })
+  if (!found.ok) return Problem.json(found)
+  const tag = Edge.tag('st', c.req.raw, String(found.value.last))
+  return Edge.matches(c.req.raw, tag) ? Edge.unchanged(tag) : Edge.tagged(c.json(found.value), tag)
+})
+
 app.get('/api/swarms/:id/live', async (c) => Rest.stream(await Operations.live(c.env, { swarm: c.req.param('id') }, c.req.raw.signal, c.req.query('after'))))
 
 app.post('/api/swarms/:id/contributions', async (c) =>

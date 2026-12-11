@@ -338,6 +338,14 @@ export const Operations = {
   shownSeconds: 5,
   shownStale: 600,
   shownPatience: 1500,
+  viewStaleSeconds: 300,
+  viewPatienceMs: 900,
+  feedStaleSeconds: 120,
+  feedPatienceMs: 800,
+  walletSeconds: 3600,
+  walletStaleSeconds: 86_400,
+  lanesMost: 16,
+  laneDetailChars: 4000,
   lendingMs: 10_000,
   ideasPerDay: 5,
   ledgerSeconds: 10,
@@ -1687,6 +1695,7 @@ export const WebSwarm = {
 
 export const WebTraces = {
   clockChars: 5,
+  first: 60,
   far: 2_000_000_000,
   filledRows: 12,
   fills: 3,
@@ -1725,6 +1734,7 @@ export const WebCache = {
   readsMost: 256,
   roomsMost: 64,
   snapshotsMost: 64,
+  tracesMost: 128,
 } as const
 
 export const FixtureBranches = {

@@ -304,7 +304,9 @@ export type Overview = Summary & {
 
 export type Answered = { answer: Answer | null; status: Status; swarm: string; title: string; working: Working | null }
 
-export type Page = { entries: Entry[]; next: number }
+export type Page = { entries: Entry[]; last?: number; next: number }
+
+export type Lanes = { lanes: Record<string, Entry[]>; last: number }
 
 export type Hit = {
   at: number | null

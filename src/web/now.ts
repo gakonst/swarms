@@ -1,4 +1,4 @@
-import type { Detail, Plan, PoolView, Summary } from '../shared/Api.ts'
+import type { Branch, Detail, Plan, PoolView, Summary } from '../shared/Api.ts'
 import * as Drive from '../shared/Drive.ts'
 import * as Prose from '../shared/Prose.ts'
 import * as Limits from '../shared/Limits.ts'
@@ -41,6 +41,7 @@ export type Brief = {
 }
 
 export type Context = {
+  agents?: readonly Branch[] | undefined
   archived?: boolean | undefined
   canSteer?: boolean | undefined
   me?: string | undefined
@@ -226,13 +227,19 @@ export function describe(swarm: Detail, ctx: Context = {}): Now {
     }
     const active = (board?.items ?? []).find((item) => item.state === 'flying' || item.state === 'held')
     const activeCount = (board?.items ?? []).filter((item) => item.state === 'flying' || item.state === 'held').length
+    const runningBranches = (ctx.agents ?? []).filter((branch) => branch.parent === null && (branch.state === 'running' || branch.state === 'pending')).length
     const queued = board?.counts.open ?? 0
+    const leadOn = !!swarm.working
     const headline =
       active && activeCount > 1
         ? String(activeCount) + ' threads running' + (queued > 0 ? ' · ' + String(queued) + ' queued' : '')
         : active
           ? 'Working on #' + String(active.id) + ': ' + clipped(Prose.plain(active.title), Limits.WebNow.titleChars)
-          : 'AI is actively working on this swarm.'
+          : runningBranches > 0 && leadOn
+            ? 'Lead AI + ' + String(runningBranches) + (runningBranches === 1 ? ' subagent' : ' subagents') + ' working'
+            : runningBranches > 0
+              ? String(runningBranches) + (runningBranches === 1 ? ' subagent' : ' subagents') + ' working'
+              : 'Lead AI working'
     return {
       badge: 'Working',
       cta: { action: 'traces', label: 'Live trace' },

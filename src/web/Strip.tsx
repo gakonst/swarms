@@ -53,6 +53,7 @@ export type HeadNav = {
   artifacts?: number | undefined
   base: string
   code?: boolean | undefined
+  onPrefetch?: ((view: Tab) => void) | undefined
   onShow: (view: Tab) => void
   riders?: number | undefined
   view: Tab
@@ -153,6 +154,8 @@ export function Head(props: {
                   event.preventDefault()
                   nav.onShow(key)
                 }}
+                onFocus={() => nav.onPrefetch?.(key)}
+                onPointerEnter={() => nav.onPrefetch?.(key)}
               >
                 {label}
                 {count !== undefined && <span className="head-tab-count">{count}</span>}

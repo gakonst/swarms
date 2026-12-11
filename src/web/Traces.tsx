@@ -1,17 +1,41 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { Branch, Entry } from '../shared/Api.ts'
+import type { Branch, Entry, Lanes } from '../shared/Api.ts'
 import * as Crew from '../shared/Crew.ts'
 import * as Setup from '../shared/Setup.ts'
 import * as Status from '../shared/Status.ts'
 import * as Trace from '../shared/Trace.ts'
 import * as Api from './api.ts'
+import { seeded } from './boot.ts'
+import { Capped } from './capped.ts'
 import { clock, day, spent } from './format.ts'
 import { agent, speaker, useLive, useNow, useVisible, type Live } from './hooks.ts'
 import * as Limits from '../shared/Limits.ts'
 
-const first = 60
+const first = Limits.WebTraces.first
 
 const far = Limits.WebTraces.far
+
+const keptLanes = new Capped<string, Kept>(Limits.WebCache.tracesMost)
+const keptTips = new Capped<string, number>(Limits.WebCache.roomsMost)
+
+function laneCacheKey(id: string, who: string) {
+  return `${id}:${who}::`
+}
+
+export function prefetch(id: string, branches: readonly Branch[]) {
+  const whos = [...new Set([agent, ...branches.filter((branch) => branch.parent === null && moving(branch.state)).map((branch) => branch.who)])]
+  const missing = whos.filter((who) => !keptLanes.has(laneCacheKey(id, who)))
+  if (!missing.length) return
+  void Api.traces(id, missing, first)
+    .then((batch) => {
+      if (batch.last > (keptTips.get(id) ?? 0)) keptTips.set(id, batch.last)
+      for (const who of missing) {
+        const entries = batch.lanes[who] ?? []
+        keptLanes.set(laneCacheKey(id, who), { earlier: entries.length >= first, entries, tip: batch.last })
+      }
+    })
+    .catch(() => undefined)
+}
 
 const marks = {
   error: '!',
@@ -31,15 +55,17 @@ function named(who: string | null) {
 
 type Kept = { earlier: boolean; entries: readonly Entry[]; tip: number }
 
-type Hub = { live: Live; on: (listen: (entry: Entry) => void) => () => void }
+type Hub = { bump: (seq: number) => void; live: Live; on: (listen: (entry: Entry) => void) => () => void }
 
 function Trail(props: {
+  defer?: boolean | undefined
   following: boolean
   hub?: Hub | undefined
   id: string
   item?: number | undefined
-  kept: Map<string, Kept>
+  kept: Capped<string, Kept> | Map<string, Kept>
   lane?: boolean
+  rev?: number | undefined
   stir: number
   turn?: number | undefined
   who: string | undefined
@@ -79,22 +105,40 @@ function Trail(props: {
     let alive = true
     setFailed(false)
     const known = props.kept.get(cacheKey)
-    const read = known
-      ? Api.feed(id, known.tip, scope).then((page) => merge(page.entries))
-      : Promise.all([
-          Api.feed(id, 0, { before: far, limit: first, ...scope }),
-          who === undefined && !stepped ? undefined : Api.feed(id, 0, { before: far, limit: 1 }),
-        ]).then(([page, newest]) => {
+    if (known) {
+      tip.current = Math.max(tip.current, known.tip)
+      props.hub?.bump(known.tip)
+      setEntries((current) => current ?? known.entries)
+      setEarlier((current) => current || known.earlier)
+      if (props.rev !== undefined && props.rev > 0) return
+      Api.feed(id, known.tip, scope)
+        .then((page) => {
           if (!alive) return
-          tip.current = Math.max(tip.current, page.next, newest?.next ?? 0)
-          setEarlier(page.entries.length >= first)
-          merge(page.entries)
+          const nextTip = Math.max(page.last ?? 0, page.next)
+          tip.current = Math.max(tip.current, nextTip)
+          props.hub?.bump(nextTip)
+          if (page.entries.length) merge(page.entries)
         })
-    read.catch(() => alive && !known && setFailed(true))
+        .catch(() => undefined)
+      return () => {
+        alive = false
+      }
+    }
+    if (props.defer) return
+    Api.feed(id, 0, { before: far, limit: first, ...scope })
+      .then((page) => {
+        if (!alive) return
+        const nextTip = Math.max(page.last ?? 0, page.next)
+        tip.current = Math.max(tip.current, nextTip)
+        props.hub?.bump(nextTip)
+        setEarlier(page.entries.length >= first)
+        merge(page.entries)
+      })
+      .catch(() => alive && setFailed(true))
     return () => {
       alive = false
     }
-  }, [cacheKey, id, who, turn, item, tries])
+  }, [cacheKey, id, who, turn, item, tries, props.defer, props.rev])
 
   useEffect(() => {
     if (entries) props.kept.set(cacheKey, { earlier, entries, tip: tip.current })
@@ -268,30 +312,31 @@ function moving(state: Branch['state']) {
   return state === 'pending' || state === 'running'
 }
 
-function useHub(id: string, active: boolean): Hub {
+function useHub(id: string, active: boolean, initialTip: number): Hub {
   const listeners = useRef(new Set<(entry: Entry) => void>()).current
-  const tip = useRef(0)
-  const [ready, setReady] = useState(false)
+  const tip = useRef(Math.max(initialTip, keptTips.get(id) ?? 0))
+  const [ready, setReady] = useState(() => tip.current > 0)
   useEffect(() => {
-    let alive = true
-    setReady(false)
-    Api.feed(id, 0, { before: far, limit: 1 }).then(
-      (page) => {
-        if (!alive) return
-        tip.current = Math.max(tip.current, page.next)
-        setReady(true)
-      },
-      () => alive && setReady(true),
-    )
-    return () => {
-      alive = false
-    }
-  }, [id])
+    const known = Math.max(initialTip, keptTips.get(id) ?? 0)
+    if (known > tip.current) tip.current = known
+    if (tip.current > 0) setReady(true)
+  }, [id, initialTip])
+  const bump = useCallback(
+    (seq: number) => {
+      if (seq > tip.current) {
+        tip.current = seq
+        keptTips.set(id, seq)
+      }
+      setReady(true)
+    },
+    [id],
+  )
   const live = useLive(
     id,
     active && ready,
     (entry) => {
       tip.current = Math.max(tip.current, entry.seq)
+      keptTips.set(id, tip.current)
       for (const listen of listeners) listen(entry)
     },
     () => tip.current,
@@ -305,7 +350,7 @@ function useHub(id: string, active: boolean): Hub {
     },
     [listeners],
   )
-  return useMemo(() => ({ live, on }), [live, on])
+  return useMemo(() => ({ bump, live, on }), [bump, live, on])
 }
 
 export function Traces(props: {
@@ -322,10 +367,23 @@ export function Traces(props: {
   const titleId = useId()
   const [focus, setFocus] = useState<string | undefined>(props.focus)
   const [finished, setFinished] = useState(false)
-  const kept = useRef(new Map<string, Kept>()).current
+  const bootLanes = useMemo(() => seeded<Lanes>(`traces:${props.id}`), [props.id])
+  const [batchRev, setBatchRev] = useState(0)
+  const [batching, setBatching] = useState(false)
+  const initialTip = useMemo(() => {
+    if (bootLanes) {
+      if (bootLanes.last > (keptTips.get(props.id) ?? 0)) keptTips.set(props.id, bootLanes.last)
+      for (const [who, entries] of Object.entries(bootLanes.lanes)) {
+        const key = laneCacheKey(props.id, who)
+        if (!keptLanes.has(key)) keptLanes.set(key, { earlier: entries.length >= first, entries, tip: bootLanes.last })
+      }
+      return bootLanes.last
+    }
+    return keptTips.get(props.id) ?? 0
+  }, [bootLanes, props.id])
   const shown = useVisible()
   const following = props.running && props.visible && shown
-  const hub = useHub(props.id, following)
+  const hub = useHub(props.id, following, initialTip)
   useEffect(() => {
     setFocus(props.focus)
     setFinished(false)
@@ -353,6 +411,35 @@ export function Traces(props: {
   const all = [lead, ...active, ...done]
   const picked = focus === undefined ? undefined : all.find((item) => item.who === focus)
   const lanes = picked ? [picked] : [lead, ...active, ...(finished ? done : [])]
+  const wantedWhos = useMemo(() => [...new Set(lanes.map((item) => item.who))], [lanes.map((item) => item.who).join(',')])
+  const wantedKey = wantedWhos.join(',')
+  const missingBatch = wantedWhos.some((who) => !keptLanes.has(laneCacheKey(props.id, who)))
+  useEffect(() => {
+    const missing = wantedWhos.filter((who) => !keptLanes.has(laneCacheKey(props.id, who)))
+    if (!missing.length) {
+      setBatching(false)
+      return
+    }
+    let alive = true
+    setBatching(true)
+    Api.traces(props.id, missing, first)
+      .then((batch) => {
+        if (!alive) return
+        hub.bump(batch.last)
+        for (const who of missing) {
+          const entries = batch.lanes[who] ?? []
+          keptLanes.set(laneCacheKey(props.id, who), { earlier: entries.length >= first, entries, tip: batch.last })
+        }
+        setBatching(false)
+        setBatchRev((n) => n + 1)
+      })
+      .catch(() => {
+        if (alive) setBatching(false)
+      })
+    return () => {
+      alive = false
+    }
+  }, [props.id, wantedKey])
   return (
     <section aria-labelledby={titleId} className="traces" data-lanes={lanes.length}>
       <header className="traces-head">
@@ -392,9 +479,11 @@ export function Traces(props: {
               following={following && moving(item.state)}
               hub={hub}
               id={props.id}
-              kept={kept}
+              defer={batching || missingBatch}
+              kept={keptLanes}
               key={`${props.id}:${item.who}`}
               lane
+              rev={batchRev}
               stir={props.stir}
               who={item.who}
             />
@@ -406,21 +495,20 @@ export function Traces(props: {
 }
 
 export function Steps(props: { id: string; item: number; live: boolean }) {
-  const kept = useRef(new Map<string, Kept>()).current
   const shown = useVisible()
-  return <Trail following={props.live && shown} id={props.id} item={props.item} kept={kept} key={`${props.id}:item:${props.item}`} stir={0} who={undefined} />
+  return (
+    <Trail following={props.live && shown} id={props.id} item={props.item} kept={keptLanes} key={`${props.id}:item:${props.item}`} stir={0} who={undefined} />
+  )
 }
 
 export function AgentSteps(props: { id: string; live: boolean; who: string }) {
-  const kept = useRef(new Map<string, Kept>()).current
   const shown = useVisible()
-  return <Trail following={props.live && shown} id={props.id} kept={kept} key={`${props.id}:who:${props.who}`} stir={0} who={props.who} />
+  return <Trail following={props.live && shown} id={props.id} kept={keptLanes} key={`${props.id}:who:${props.who}`} stir={0} who={props.who} />
 }
 
 export function LiveSteps(props: { id: string; live: boolean }) {
-  const kept = useRef(new Map<string, Kept>()).current
   const shown = useVisible()
-  return <Trail following={props.live && shown} id={props.id} kept={kept} key={`${props.id}:live`} stir={0} who={undefined} />
+  return <Trail following={props.live && shown} id={props.id} kept={keptLanes} key={`${props.id}:live`} stir={0} who={undefined} />
 }
 
 export function Lead(props: {

@@ -604,6 +604,34 @@ async function liveHardening(seed: string): Promise<Outcome> {
         'agent model/thinking missing: ' + JSON.stringify({ branchThread, leadThread, specCodex, specFable, specFlash, typedBranch }),
       )
     }
+    steps++
+    const strippedRepo = Topic.subagentTask(
+      '\nCONTEXT: You work in a public swarm repo "solve-p-np" on nanoversion (read with tools.nanoversion_read({repo:"solve-p-np", pa',
+    )
+    const strippedDetail = Topic.splitTitle(
+      '**Completed: Formalize why decision+UP fails**\nP versus NP is not solved, and nothing here bears on it. This turn completed two board items (#146, #147) and isolated the missing separation.',
+    )
+    if (strippedRepo !== '' || /not solved|nothing here bears/i.test(strippedDetail.detail)) {
+      fail(named.topicTitles, 'topic cleanup leaked boilerplate: ' + JSON.stringify({ strippedDetail, strippedRepo }))
+    }
+
+    steps++
+    failCreditWorld.swarm.log('status', 'lead step', 'L'.repeat(120), { who: null })
+    failCreditWorld.swarm.log('status', 'subagent step', 'S'.repeat(120), { who: 'solver' })
+    const batched = failCreditWorld.swarm.lanes(['agent', 'solver'], 10, 40)
+    const leadRow = batched.lanes['agent']?.at(-1)
+    const solverRow = batched.lanes['solver']?.at(-1)
+    if (
+      batched.last < 2 ||
+      !leadRow ||
+      leadRow.text !== 'lead step' ||
+      (leadRow.detail?.length ?? 0) > 40 ||
+      !solverRow ||
+      solverRow.text !== 'subagent step' ||
+      (solverRow.detail?.length ?? 0) > 40
+    ) {
+      fail(named.traceLaneFilter, 'Swarm.lanes batch failed: ' + JSON.stringify({ batched }))
+    }
   } finally {
     failCreditWorld.restore()
   }
