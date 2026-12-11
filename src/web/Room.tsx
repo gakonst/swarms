@@ -825,7 +825,7 @@ export const Room = memo(function Room(props: {
   const halt = board?.halt
   const hidden = (item: Said) => !!board && (item.id === board.root || (halt?.why === 'stuck' && item.text.trim() === halt.question.trim()))
   const listed = rows(outbox.shown, now, board ? shownItems : undefined, hidden)
-  const crew = props.agents ? Crew.board(props.agents) : []
+  const crew = props.agents ? Crew.board(props.agents).filter((member) => member.state === 'working') : []
   const peers = board?.peers ?? []
   const cutAt = listed.map((row) => row.kind !== 'day').lastIndexOf(true)
   const folded = props.board !== undefined && !all && props.thread === undefined && cutAt > 0

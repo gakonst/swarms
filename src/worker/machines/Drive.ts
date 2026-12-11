@@ -167,7 +167,13 @@ export function title(text: string) {
     .split('\n')
     .map((one) => one.trim())
     .find((one) => one.length > 0)
-  return clip((line ?? '').replace(/^([-*+]|\d+[.)])\s+/, '').replace(/^\[[ x]\]\s*/i, ''), Limits.Drive.titleChars)
+  return clip(
+    (line ?? '')
+      .replace(/^([-*+]|\d+[.)])\s+/, '')
+      .replace(/^\[[ x]\]\s*/i, '')
+      .replace(/\*\*([^*]+)\*\*/g, '$1'),
+    Limits.Drive.titleChars,
+  )
 }
 
 function rank(source: Origin) {

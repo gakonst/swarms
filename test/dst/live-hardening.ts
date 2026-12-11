@@ -1,6 +1,7 @@
 import { registerHooks } from 'node:module'
 import type * as Api from '../../src/shared/Api.ts'
 import * as Limits from '../../src/shared/Limits.ts'
+import type * as CrewModule from '../../src/shared/Crew.ts'
 import type * as TopicModule from '../../src/shared/Topic.ts'
 import type * as ActivityModule from '../../src/web/activity.ts'
 import type * as BranchingModule from '../../src/worker/Branching.ts'
@@ -35,6 +36,7 @@ const named = {
   shelfSafeDecode: 'Shelf.code returns HTTP 400 on malformed URI sequences instead of throwing URIError',
   branchingUnspent: 'Branching.unspent handles non-finite or negative budget/spent values without throwing',
   topicTitles: 'Topic.splitTitle and Topic.subagentTask extract crisp single-line titles and strip boilerplate prefixes',
+  crewSanitize: 'Crew.member strips internal submit_result recovery prompt boilerplate from failed subagent summaries',
 }
 
 function hooked() {
@@ -69,6 +71,7 @@ async function liveHardening(seed: string): Promise<Outcome> {
   const Filled = await load<typeof FilledModule>('src/worker/Filled.ts')
   const FairEgress = await load<typeof FairEgressModule>('src/worker/FairEgress.ts')
   const Pool = await load<typeof PoolModule>('src/worker/Pool.ts')
+  const Crew = await load<typeof CrewModule>('src/shared/Crew.ts')
   const Topic = await load<typeof TopicModule>('src/shared/Topic.ts')
   const Activity = await load<typeof ActivityModule>('src/web/activity.ts')
   const Turns = await load<typeof TurnsModule>('src/worker/Turns.ts')
@@ -431,6 +434,28 @@ async function liveHardening(seed: string): Promise<Outcome> {
     ) {
       fail(named.topicTitles, 'Topic title extraction kept boilerplate: ' + JSON.stringify({ parsedExplicit, parsedLead, parsedSubagent }))
     }
+
+    steps++
+    const failedMember = Crew.member({
+      budget: null,
+      funded: '0',
+      funders: [],
+      left: '0',
+      error:
+        'subagent turn ended without a valid submit_result call Inspect child evidence before assigning recovery. A plain final answer is not an accepted result; do not replay task side effects.',
+      id: 1,
+      parent: null,
+      result: '',
+      role: 'proof audit',
+      spent: null,
+      starved: false,
+      state: 'failed',
+      task: 'Audit proof',
+      who: 'proof audit',
+    })
+    if (/Inspect child evidence|do not replay task side effects/i.test(failedMember.summary ?? '') || /Inspect child evidence/i.test(failedMember.told ?? '')) {
+      fail(named.crewSanitize, 'Crew.member leaked internal recovery prompt text: ' + JSON.stringify(failedMember))
+    }
   } finally {
     failCreditWorld.restore()
   }
@@ -576,6 +601,13 @@ export const canaries: Canary[] = [
     flip: mutant('hardening.topic-titles', 'src/shared/Topic.ts', '  stripBoilerplate: true,', '  stripBoilerplate: false,'),
     invariant: named.topicTitles,
     name: 'hardening.topic-titles',
+    scenario: 'live_hardening',
+    seeds,
+  },
+  {
+    flip: mutant('hardening.crew-sanitize', 'src/shared/Crew.ts', '  sanitizeInternalError: true,', '  sanitizeInternalError: false,'),
+    invariant: named.crewSanitize,
+    name: 'hardening.crew-sanitize',
     scenario: 'live_hardening',
     seeds,
   },

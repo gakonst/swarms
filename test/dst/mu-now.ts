@@ -244,6 +244,98 @@ async function describe(seed: string): Promise<Outcome> {
   if (pausedMoneyResting.phase !== 'rate-limited' || pausedMoneyResting.badge !== 'Rate limited') {
     fail(named.pool, 'paused-on-money swarm with all lent accounts resting showed ' + pausedMoneyResting.badge + ' instead of Rate limited')
   }
+  const workingAllResting = Now.describe(
+    makeDetail({
+      board: {
+        cap: null,
+        counts: { dead: 0, done: 3, flying: 1, held: 0, open: 1 },
+        crew: 'both',
+        halt: null,
+        items: [
+          {
+            at: 1_700_000_000_000,
+            id: 181,
+            message: 10,
+            source: 'lead',
+            state: 'flying',
+            title: '**Check the length-key argument**: search exhaustively over small formulas',
+            turn: 10,
+            why: null,
+          },
+        ],
+        peers: [],
+        plan: 'claude',
+        root: 1,
+        source: 'plan',
+        state: 'driving',
+        turns: 14,
+      },
+      lenderPool: {
+        credit: { calls: 0, inFlight: 0, resting: null, spentMicro: 0 },
+        last: null,
+        members: [
+          { at: 1_700_000_000_000, calls: 10, resting: Date.now() + 600_000, rider: '0x0000000000000000000000000000000000000001', spentMicro: 1000 },
+          { at: 1_700_000_000_001, calls: 10, resting: Date.now() + 600_000, rider: '0x0000000000000000000000000000000000000002', spentMicro: 1000 },
+        ],
+      },
+      lenders: ['0x0000000000000000000000000000000000000001', '0x0000000000000000000000000000000000000002'],
+      pool: '0.003200',
+      remaining: '0.003200',
+      status: 'running',
+    }),
+  )
+  if (workingAllResting.phase !== 'rate-limited' || workingAllResting.badge !== 'Rate limited') {
+    fail(named.pool, 'working swarm with all lent accounts resting and $0.0032 spendable showed ' + workingAllResting.badge)
+  }
+  const workingBoldTitle = Now.describe(
+    makeDetail({
+      board: {
+        cap: null,
+        counts: { dead: 0, done: 3, flying: 1, held: 0, open: 0 },
+        crew: 'both',
+        halt: null,
+        items: [
+          {
+            at: 1_700_000_000_000,
+            id: 181,
+            message: 10,
+            source: 'lead',
+            state: 'flying',
+            title: '**Check the length-key argument**: search exhaustively over small formulas',
+            turn: 10,
+            why: null,
+          },
+        ],
+        peers: [],
+        plan: 'claude',
+        root: 1,
+        source: 'plan',
+        state: 'driving',
+        turns: 14,
+      },
+      status: 'running',
+    }),
+  )
+  if (workingBoldTitle.headline.includes('**')) {
+    fail(named.consistent, 'working headline leaked raw markdown asterisks: ' + workingBoldTitle.headline)
+  }
+  const pausedActiveSlot = Now.describe(
+    makeDetail({
+      lenderPool: {
+        last: peer,
+        members: [
+          { at: 1_700_000_000_000, resting: null, rider: me },
+          { at: 1_700_000_000_000, resting: null, rider: peer },
+        ],
+      },
+      lenders: [me, peer],
+      status: 'paused',
+      why: 'stuck',
+    }),
+  )
+  if (pausedActiveSlot.pool?.some((slot) => slot.state === 'active')) {
+    fail(named.pool, 'paused swarm marked a lender slot active (running now): ' + JSON.stringify(pausedActiveSlot.pool))
+  }
 
   return { steps, violations }
 }

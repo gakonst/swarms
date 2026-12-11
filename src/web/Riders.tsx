@@ -6,6 +6,7 @@ import * as Limits from '../shared/Limits.ts'
 import * as Setup from '../shared/Setup.ts'
 import * as Status from '../shared/Status.ts'
 import { Alert, explain } from './Alert.tsx'
+import * as Prose from '../shared/Prose.ts'
 import * as Activity from './activity.ts'
 import * as Api from './api.ts'
 import * as Attempt from './attempt.ts'
@@ -236,7 +237,7 @@ export function Riders(props: {
                           {peer.item !== null && (
                             <button className="rider-res-task" onClick={() => (current ? props.onItem?.(current) : props.onPeer?.(peer.id))} type="button">
                               Working on #{peer.item}
-                              {current ? ': ' + current.title : ''}
+                              {current ? ': ' + Prose.plain(current.title) : ''}
                             </button>
                           )}
                         </div>

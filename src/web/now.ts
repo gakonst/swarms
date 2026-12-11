@@ -1,5 +1,6 @@
 import type { Detail, Plan, PoolView, Summary } from '../shared/Api.ts'
 import * as Drive from '../shared/Drive.ts'
+import * as Prose from '../shared/Prose.ts'
 import * as Limits from '../shared/Limits.ts'
 import * as Setup from '../shared/Setup.ts'
 import * as Status from '../shared/Status.ts'
@@ -73,11 +74,11 @@ function poolView(swarm: { lenderPool?: PoolView }): PoolView | null {
   return view && Array.isArray(view.members) ? view : null
 }
 
-function buildPoolSlots(view: PoolView | null, me: string | undefined, now: number): PoolSlot[] {
+function buildPoolSlots(view: PoolView | null, me: string | undefined, now: number, running: boolean): PoolSlot[] {
   if (!view || !view.members.length) return []
   return view.members.map((member) => {
     const resting = member.resting !== null && member.resting > now
-    const active = !resting && !!view.last && member.rider.toLowerCase() === view.last.toLowerCase()
+    const active = running && !resting && ((member.inFlight ?? 0) > 0 || (!!view.last && member.rider.toLowerCase() === view.last.toLowerCase()))
     const label = me && member.rider.toLowerCase() === me ? 'You' : short(member.rider)
     return {
       label,
@@ -89,11 +90,17 @@ function buildPoolSlots(view: PoolView | null, me: string | undefined, now: numb
 }
 
 function clean(raw: string) {
-  return Drive.plain(raw)
+  const first =
+    raw
+      .split('\n')
+      .map((line) => line.trim())
+      .find(Boolean) ?? raw
+  const stripped = Prose.plain(Drive.plain(first))
     .replace(/^(Paused|Stuck)(?:,\s*here's why)?:\s*/i, '')
     .replace(/\s*Reply in this thread[^.]*\.?/gi, '')
     .replace(/\s+/g, ' ')
     .trim()
+  return stripped ? stripped.charAt(0).toUpperCase() + stripped.slice(1) : stripped
 }
 
 function explainStuck(raw: string | null | undefined, waiting: ReturnType<typeof Status.waiting>, queuedCount: number, _until?: number) {
@@ -172,7 +179,7 @@ export function describe(swarm: Detail, ctx: Context = {}): Now {
   const waiting = ctx.waiting ?? (board?.items ?? []).filter((item) => item.source === 'human' && item.state === 'open').length
   const tail = queued(waiting)
   const now = Date.now()
-  const poolSlots = buildPoolSlots(poolView(swarm), me, now)
+  const poolSlots = buildPoolSlots(poolView(swarm), me, now, swarm.status === 'running')
   const poolField = poolSlots.length > 0 ? { pool: poolSlots } : {}
   const compute = runsOn(swarm, now)
   const raw = swarm.reason?.trim() || (halt?.why === 'stuck' ? halt.question.trim() : null) || null
@@ -190,6 +197,33 @@ export function describe(swarm: Detail, ctx: Context = {}): Now {
   }
 
   if (stood.word === 'Working') {
+    const reserveUsd = Number(Setup.reserve(swarm.setup)) / Limits.Boundless.microScale
+    if (poolSlots.length > 0 && poolSlots.every((slot) => slot.state === 'resting' && slot.until !== null) && Number(Status.spendable(swarm)) < reserveUsd) {
+      const earliest = Math.min(...poolSlots.map((slot) => slot.until!))
+      const totalLenders = Math.max(lenders.length, poolSlots.length)
+      const headline =
+        totalLenders > 1
+          ? 'All ' + String(totalLenders) + ' lent accounts hit their usage limits — earliest resets at ' + clock(earliest) + '.' + tail
+          : 'Connected account hit its usage limit — resets at ' + clock(earliest) + '.' + tail
+      const cta: Now['cta'] =
+        !lending && canLend
+          ? { action: 'lend', label: 'Lend your account to rotate' }
+          : hosted
+            ? { action: 'back', label: 'Back from $1' }
+            : { action: 'connect', label: 'Connect agent' }
+      const secondaryCta: Now['secondaryCta'] = lending && canLend ? { action: 'unlend', label: 'Stop lending your account' } : null
+      return {
+        badge: 'Rate limited',
+        cta,
+        detail: null,
+        headline,
+        mood: 'money',
+        phase: 'rate-limited',
+        ...poolField,
+        runsOn: compute,
+        secondaryCta,
+      }
+    }
     const active = (board?.items ?? []).find((item) => item.state === 'flying' || item.state === 'held')
     const activeCount = (board?.items ?? []).filter((item) => item.state === 'flying' || item.state === 'held').length
     const queued = board?.counts.open ?? 0
@@ -197,7 +231,7 @@ export function describe(swarm: Detail, ctx: Context = {}): Now {
       active && activeCount > 1
         ? String(activeCount) + ' threads running' + (queued > 0 ? ' · ' + String(queued) + ' queued' : '')
         : active
-          ? 'Working on #' + String(active.id) + ': ' + clipped(active.title, Limits.WebNow.titleChars)
+          ? 'Working on #' + String(active.id) + ': ' + clipped(Prose.plain(active.title), Limits.WebNow.titleChars)
           : 'AI is actively working on this swarm.'
     return {
       badge: 'Working',

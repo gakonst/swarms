@@ -76,9 +76,27 @@ function stated(branch: Branch): State {
   return 'stopped'
 }
 
+export const guards = {
+  sanitizeInternalError: true,
+}
+
+function sanitizeError(text: string) {
+  if (!guards.sanitizeInternalError) return text
+  const stripped = text
+    .replace(/\s*Inspect child evidence before assigning recovery\.?/gi, '')
+    .replace(/\s*A plain final answer is not an accepted result;?\s*do not replay task side effects\.?/gi, '')
+    .trim()
+  if (/^subagent turn ended without a valid submit_result call\.?$/i.test(stripped)) {
+    return 'Ended without calling submit_result.'
+  }
+  return stripped || text
+}
+
 function told(text: string | null) {
   const line = (text ?? '').split('\n').map(clean).find(Boolean)
-  return line ? line.replace(/^subagent \d+ /i, '').replace(/^[A-Z][A-Z ]{2,}[.:]\s*/, '') || null : null
+  if (!line) return null
+  const normalized = sanitizeError(line)
+  return normalized.replace(/^subagent \d+ /i, '').replace(/^[A-Z][A-Z ]{2,}[.:]\s*/, '') || null
 }
 
 export function member(branch: Branch): Member {
@@ -106,7 +124,7 @@ export function member(branch: Branch): Member {
     state,
     summary,
     title: title(branch),
-    told: said ? clean(said) : fields ? null : result ? clean(result) : branch.error ? clean(branch.error.split('\n\n')[0] ?? '') : null,
+    told: said ? clean(said) : fields ? null : result ? clean(result) : branch.error ? clean(sanitizeError(branch.error.split('\n\n')[0] ?? '')) : null,
   }
 }
 
