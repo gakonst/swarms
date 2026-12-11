@@ -276,7 +276,7 @@ async function unclaimed(
   const subject = problem ? Share.idea(problem) : Share.listing('new', list?.ok ? list.value.swarms : [])
   return {
     data,
-    head: Share.share(site, subject, { path: `/${name}`, ...(problem ? {} : { title: `Start a swarm on ${Nickname.topic(name)} · Swarms` }) }),
+    head: Share.share(site, subject, { path: `/${name}`, ...(problem ? {} : { title: 'Not found · Swarms' }) }),
     status: Limits.Http.ok,
     whole: false,
   }

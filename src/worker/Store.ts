@@ -332,8 +332,9 @@ async function recalled<T>(key: string, read: () => Promise<T>, swarm: (value: T
   return value
 }
 
-function forget(swarm: string) {
+function forget(swarm: string, name?: string | null) {
   recent.drop((held) => held.swarm === swarm)
+  if (name) recent.delete(`called/${name}`)
 }
 
 export function calledRecently(env: Cloudflare.Env, name: string) {
@@ -361,7 +362,7 @@ export async function nickname(env: Cloudflare.Env, swarm: string, name: string 
   const at = Date.now()
   const letting = env.DB.prepare('update swarm_names set current = 0 where swarm = ? and current = 1').bind(swarm)
   await (name ? env.DB.batch([freeing(env, name), letting, claiming(env, name, swarm, at)]).catch(taken) : letting.run()).finally(() => {
-    forget(swarm)
+    forget(swarm, name)
     wrote(swarm)
   })
 }
@@ -389,7 +390,7 @@ export async function edit(env: Cloudflare.Env, swarm: string, edits: Edits) {
   await env.DB.batch(statements)
     .catch(taken)
     .finally(() => {
-      if (edits.nickname !== undefined) forget(swarm)
+      if (edits.nickname !== undefined) forget(swarm, edits.nickname)
       wrote(swarm)
     })
 }

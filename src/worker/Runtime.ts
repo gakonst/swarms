@@ -377,7 +377,7 @@ export async function credentialed(env: Cloudflare.Env) {
   if (hook) {
     const res = await hook.fetch(new Request('https://runtime.internal' + credentials('0x0000000000000000000000000000000000000000')))
     if (res.ok) return true
-    const text = await res.text().catch(() => '')
+    const text = await detail(res).catch(() => '')
     return res.status !== Limits.Http.missing || !/^No route/.test(text)
   }
   return Boolean((env as RuntimeEnv).PLANS)
