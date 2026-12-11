@@ -44,12 +44,15 @@ export type Minted = { command: string; short: string; tab?: string; token: stri
 export type Subagent = {
   agent_id: number
   budget_usd?: number
+  model?: string | { backend?: string; model: string }
   parent_agent_id: number | null
+  reasoning_mode?: string
   result?: string
   role: string
   spent_usd?: number
   status: { error?: string; state: string }
   task: string
+  thinking?: string
 }
 
 export type Spawn = { budget_usd: number; harness: string; model: string; output_schema: unknown; role: string; task: string }

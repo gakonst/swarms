@@ -106,6 +106,7 @@ export type Branch = {
   funders: Funder[]
   id: number
   left: string | null
+  model?: string | null
   parent: number | null
   result: string | null
   role: string
@@ -113,6 +114,7 @@ export type Branch = {
   starved: boolean
   state: BranchState
   task: string
+  thinking?: string | null
   who: string
 }
 

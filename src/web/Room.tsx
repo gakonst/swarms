@@ -14,6 +14,7 @@ import * as Local from './local.ts'
 import * as Feed from './feed.ts'
 import * as Now from './now.ts'
 import * as Outbox from './outbox.ts'
+import * as Setup from '../shared/Setup.ts'
 import * as Topic from '../shared/Topic.ts'
 import * as Stream from './stream.ts'
 import * as Scroll from './scroll.ts'
@@ -1294,14 +1295,9 @@ export const Room = memo(function Room(props: {
                           ) : null}
                           <Inline text={entry.title} />
                         </span>
+                        <span className="thread-spec">{Setup.agentSpec(entry.model, entry.thinking) ?? entry.model}</span>
                         <span className="thread-meta">
-                          {entry.kind === 'branch'
-                            ? spent(String(entry.spent))
-                            : entry.kind === 'peer'
-                              ? entry.model
-                              : entry.startedAt
-                                ? duration(Math.max(0, now - entry.startedAt))
-                                : ''}
+                          {entry.kind === 'branch' ? spent(String(entry.spent)) : entry.startedAt ? duration(Math.max(0, now - entry.startedAt)) : ''}
                         </span>
                       </button>
                     </li>
@@ -1445,7 +1441,7 @@ export const Room = memo(function Room(props: {
                       ) : (
                         <b>AI</b>
                       )}
-                      <span>lead</span>
+                      <span>lead · {Setup.agentSpec(props.swarm.setup?.model ?? Setup.fable) ?? 'ai'}</span>
                       <Link className="msg-time" keep title="Link to message" to={`${base}/m/${row.item.id}`}>
                         <time dateTime={new Date(row.at).toISOString()}>{minute(row.at)}</time>
                       </Link>
@@ -1573,6 +1569,7 @@ export const Room = memo(function Room(props: {
                   <span className="msg-agent-who">
                     <span className="msg-who">
                       <b>{member.title}</b>
+                      <span>{Setup.agentSpec(member.model ?? props.swarm.setup?.model ?? Setup.fable, member.thinking) ?? 'agent'}</span>
                       <span>{agentWords[member.state]}</span>
                       <span>{spent(String(member.spent))} spent</span>
                     </span>

@@ -1651,6 +1651,7 @@ export const WebStrip = {
 } as const
 
 export const WebNow = {
+  updateMatchMs: 30_000,
   headlineChars: 140,
   titleChars: 72,
 } as const

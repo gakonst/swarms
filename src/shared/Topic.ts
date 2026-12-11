@@ -52,10 +52,11 @@ export function splitTitle(raw: string): { detail: string; title: string } {
   const first = lines[0]?.trim() ?? ''
   const rest = lines.slice(1).join('\n').trim()
 
-  const boldMatch = /^\*\*([^*\n]{3,120})\*\*(?:\s*[:—–-]\s*|\s+|$)([\s\S]*)$/.exec(first)
+  const boldMatch = /^\*\*([^*\n]{3,120})\*\*(?:\s*[:—–·-]\s*|\s+|$)([\s\S]*)$/.exec(first)
   if (boldMatch) {
     const title = clipTitle(boldMatch[1]!)
-    const detail = [boldMatch[2]?.trim(), rest].filter(Boolean).join('\n').trim()
+    const tail = (boldMatch[2] ?? '').replace(/^[·•—–:-]\s*/, '').trim()
+    const detail = [tail, rest].filter(Boolean).join('\n').trim()
     return { detail, title }
   }
 
@@ -93,9 +94,24 @@ export function splitTitle(raw: string): { detail: string; title: string } {
     return { detail, title }
   }
 
+  const dotSplit = /^([^·\n]{4,96})\s+·\s+([\s\S]+)$/.exec(firstCleanLine)
+  if (dotSplit) {
+    const title = clipTitle(stripMarkers(dotSplit[1]!))
+    const remainingLines = source.split('\n').slice(1).join('\n').trim()
+    const detail = [dotSplit[2]!.trim(), remainingLines].filter(Boolean).join('\n').trim()
+    return { detail, title }
+  }
+
   const sentences = Prose.sentences(Prose.line(source))
   const lead = stripMarkers(sentences[0] ?? firstCleanLine)
   const title = clipTitle(lead)
-  const detail = sentences.length > 1 ? sentences.slice(1).join(' ').trim() : ''
+  const detail =
+    sentences.length > 1
+      ? sentences
+          .slice(1)
+          .join(' ')
+          .replace(/^[·•—–:-]\s*/, '')
+          .trim()
+      : ''
   return { detail, title }
 }

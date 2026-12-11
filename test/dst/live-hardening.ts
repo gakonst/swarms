@@ -2,6 +2,7 @@ import { registerHooks } from 'node:module'
 import type * as Api from '../../src/shared/Api.ts'
 import * as Limits from '../../src/shared/Limits.ts'
 import type * as CrewModule from '../../src/shared/Crew.ts'
+import type * as SetupModule from '../../src/shared/Setup.ts'
 import type * as TopicModule from '../../src/shared/Topic.ts'
 import type * as ActivityModule from '../../src/web/activity.ts'
 import type * as BranchingModule from '../../src/worker/Branching.ts'
@@ -38,6 +39,7 @@ const named = {
   branchingUnspent: 'Branching.unspent handles non-finite or negative budget/spent values without throwing',
   topicTitles: 'Topic.splitTitle and Topic.subagentTask extract crisp single-line titles and strip boilerplate prefixes',
   crewSanitize: 'Crew.member strips internal submit_result recovery prompt boilerplate from failed subagent summaries',
+  agentModelThinking: 'Setup.agentSpec, Crew.member, and Activity.activeThreads expose model and thinking level for every agent',
 }
 
 function hooked() {
@@ -73,6 +75,7 @@ async function liveHardening(seed: string): Promise<Outcome> {
   const FairEgress = await load<typeof FairEgressModule>('src/worker/FairEgress.ts')
   const Pool = await load<typeof PoolModule>('src/worker/Pool.ts')
   const Crew = await load<typeof CrewModule>('src/shared/Crew.ts')
+  const Setup = await load<typeof SetupModule>('src/shared/Setup.ts')
   const Topic = await load<typeof TopicModule>('src/shared/Topic.ts')
   const Activity = await load<typeof ActivityModule>('src/web/activity.ts')
   const Turns = await load<typeof TurnsModule>('src/worker/Turns.ts')
@@ -474,6 +477,90 @@ async function liveHardening(seed: string): Promise<Outcome> {
     if (/Inspect child evidence|do not replay task side effects/i.test(failedMember.summary ?? '') || /Inspect child evidence/i.test(failedMember.told ?? '')) {
       fail(named.crewSanitize, 'Crew.member leaked internal recovery prompt text: ' + JSON.stringify(failedMember))
     }
+
+    steps++
+    const dotParsed = Topic.splitTitle('**Cache reuse on general CNF** · P versus NP is not solved.')
+    if (dotParsed.title !== 'Cache reuse on general CNF' || dotParsed.detail.startsWith('·')) {
+      fail(named.topicTitles, 'Topic.splitTitle left stray middle dot: ' + JSON.stringify(dotParsed))
+    }
+    const specFable = Setup.agentSpec(Setup.fable)
+    const specCodex = Setup.agentSpec('boundless/openai/gpt-6.2-sol', 'xhigh')
+    const specFlash = Setup.agentSpec(Setup.flash)
+    const typedBranch = Crew.member({
+      budget: null,
+      error: null,
+      funded: '0',
+      funders: [],
+      id: 7,
+      left: '0',
+      model: 'boundless/openai/gpt-6.2-sol',
+      parent: null,
+      result: '',
+      role: 'solver',
+      spent: null,
+      starved: false,
+      state: 'running',
+      task: 'Test sparse seeds',
+      thinking: 'xhigh',
+      who: 'solver',
+    })
+    const active = Activity.activeThreads(
+      {
+        board: {
+          cap: null,
+          counts: { dead: 0, done: 1, flying: 0, held: 0, open: 0 },
+          halt: null,
+          items: [],
+          peers: [],
+          plan: 'claude',
+          root: 1,
+          source: 'plan',
+          state: 'driving',
+          turns: 1,
+        },
+        setup: { harness: 'claude', model: Setup.fable } as Api.Detail['setup'],
+        status: 'running',
+        working: { since: now },
+      },
+      [
+        {
+          budget: null,
+          error: null,
+          funded: '0',
+          funders: [],
+          id: 7,
+          left: '0',
+          model: 'boundless/openai/gpt-6.2-sol',
+          parent: null,
+          result: '',
+          role: 'solver',
+          spent: null,
+          starved: false,
+          state: 'running',
+          task: 'Test sparse seeds',
+          thinking: 'xhigh',
+          who: 'solver',
+        },
+      ],
+    )
+    const leadThread = active.threads.find((t) => t.kind === 'lead')
+    const branchThread = active.threads.find((t) => t.kind === 'branch')
+    if (
+      specFable !== 'claude-fable-5.2 · high' ||
+      specCodex !== 'gpt-6.2-sol · xhigh' ||
+      specFlash !== 'deepseek-v4.1-flash-1017 · medium' ||
+      typedBranch.model !== 'boundless/openai/gpt-6.2-sol' ||
+      typedBranch.thinking !== 'xhigh' ||
+      leadThread?.model !== 'claude-fable-5.2' ||
+      leadThread?.thinking !== 'high' ||
+      branchThread?.model !== 'gpt-6.2-sol' ||
+      branchThread?.thinking !== 'xhigh'
+    ) {
+      fail(
+        named.agentModelThinking,
+        'agent model/thinking missing: ' + JSON.stringify({ branchThread, leadThread, specCodex, specFable, specFlash, typedBranch }),
+      )
+    }
   } finally {
     failCreditWorld.restore()
   }
@@ -638,6 +725,13 @@ export const canaries: Canary[] = [
     flip: mutant('hardening.crew-sanitize', 'src/shared/Crew.ts', '  sanitizeInternalError: true,', '  sanitizeInternalError: false,'),
     invariant: named.crewSanitize,
     name: 'hardening.crew-sanitize',
+    scenario: 'live_hardening',
+    seeds,
+  },
+  {
+    flip: mutant('hardening.agent-model-thinking', 'src/shared/Setup.ts', '  includeThinking: true,', '  includeThinking: false,'),
+    invariant: named.agentModelThinking,
+    name: 'hardening.agent-model-thinking',
     scenario: 'live_hardening',
     seeds,
   },

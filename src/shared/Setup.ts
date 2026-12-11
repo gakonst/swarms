@@ -288,3 +288,29 @@ export function name(model: string) {
   const brand = brands[first] ?? first
   return brand.endsWith('-') ? `${brand}${words.join(' ')}` : [brand, ...words].join(' ')
 }
+
+export const guards = {
+  includeThinking: true,
+}
+
+export function shortModel(model: string | null | undefined): string {
+  const raw = (model ?? '').trim()
+  if (!raw) return ''
+  const slash = raw.lastIndexOf('/')
+  return slash >= 0 ? raw.slice(slash + 1) : raw
+}
+
+export function defaultThinking(model: string | null | undefined): string {
+  const leaf = shortModel(model).toLowerCase()
+  if (!leaf) return 'high'
+  if (/flash|mini|haiku|nano/.test(leaf)) return 'medium'
+  return 'high'
+}
+
+export function agentSpec(model: string | null | undefined, thinking?: string | null): string | null {
+  const leaf = shortModel(model)
+  if (!leaf) return null
+  if (!guards.includeThinking) return leaf
+  const level = (thinking ?? defaultThinking(leaf)).trim()
+  return level && level !== 'none' ? leaf + ' · ' + level : leaf
+}

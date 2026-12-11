@@ -1746,6 +1746,7 @@ function branched(agent: Runtime.Subagent, money: Awaited<ReturnType<typeof Stor
       })),
     id: agent.agent_id,
     left: budget === null || spent === null ? null : Memo.decimal(budget > spent ? budget - spent : 0n),
+    model: typeof agent.model === 'string' ? agent.model : (agent.model?.model ?? null),
     parent: agent.parent_agent_id,
     result: agent.result?.slice(0, Limits.Operations.resultChars) ?? null,
     role: agent.role,
@@ -1753,6 +1754,7 @@ function branched(agent: Runtime.Subagent, money: Awaited<ReturnType<typeof Stor
     starved,
     state: money.settled.has(agent.agent_id) && agent.status.state !== 'closing' ? 'closed' : (agent.status.state as Branch['state']),
     task: agent.task.slice(0, Limits.Operations.taskChars),
+    thinking: agent.thinking ?? null,
     who,
   }
 }

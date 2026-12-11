@@ -340,7 +340,16 @@ export function Swarm(props: {
       {replying !== undefined && (
         <div className="swarm-thread">
           <button aria-label="Close the thread" className="swarm-scrim" onClick={unthread} type="button" />
-          <ChatThread config={props.config} focus={props.focusMsg} id={replying} key={replying} link={`${base}/t/${replying}`} onClose={unthread} swarm={id} />
+          <ChatThread
+            config={props.config}
+            focus={props.focusMsg}
+            id={replying}
+            key={replying}
+            link={`${base}/t/${replying}`}
+            onClose={unthread}
+            swarm={id}
+            updates={news.data?.updates}
+          />
         </div>
       )}
       {agent !== undefined && tree.data && (
@@ -353,6 +362,7 @@ export function Swarm(props: {
             key={agent}
             onClose={() => setAgent(undefined)}
             root={board?.root}
+            setup={swarm.setup}
             swarm={id}
           />
         </div>

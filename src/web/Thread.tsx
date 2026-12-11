@@ -1,5 +1,6 @@
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { Branch, Config, Member, Reaction, Replied, Said } from '../shared/Api.ts'
+import type { Branch, Config, Member, Reaction, Replied, Said, Update } from '../shared/Api.ts'
+import * as Setup from '../shared/Setup.ts'
 import * as Crew from '../shared/Crew.ts'
 import * as Drive from '../shared/Drive.ts'
 import * as Mention from '../shared/Mention.ts'
@@ -47,6 +48,7 @@ export function ChatThread(props: {
   config: Config | undefined
   focus?: number | undefined
   head?: ReactNode | ((ctx: { handleOf: (address: string) => string }) => ReactNode)
+  updates?: readonly Update[] | undefined
   hideEmptyRule?: boolean | undefined
   id: number
   items?: Items | undefined
@@ -306,7 +308,19 @@ export function ChatThread(props: {
         {state.at === 'failed' && !props.head && <p className="chat-empty">Couldn't load the thread. {state.error}</p>}
         {thread && (
           <ol aria-label="Messages" className="talk chat-thread-list">
-            {typeof props.head === 'function' ? props.head({ handleOf }) : (props.head ?? line(thread.parent, true))}
+            {typeof props.head === 'function'
+              ? props.head({ handleOf })
+              : (props.head ??
+                (() => {
+                  const parent = thread.parent
+                  if (parent.author === null && props.updates?.length) {
+                    const matched = props.updates.find((one) => Math.abs(one.at - parent.at) < Limits.WebNow.updateMatchMs)
+                    if (matched && matched.text.length > parent.text.length) {
+                      return line({ ...parent, text: matched.text }, true)
+                    }
+                  }
+                  return line(parent, true)
+                })())}
             {(count > 0 || !props.hideEmptyRule) && (
               <li aria-hidden="true" className="chat-thread-rule">
                 <span>{count ? `${count} ${count === 1 ? 'reply' : 'replies'}` : 'No replies yet'}</span>
@@ -430,13 +444,15 @@ export function AgentThread(props: {
   id: number
   onClose: () => void
   root: number | undefined
+  setup?: Setup.Setup | null | undefined
   swarm: string
 }) {
   const branch = props.branches.find((each) => each.id === props.id)
   const member = branch ? Crew.member(branch) : undefined
   const helpers = props.branches.filter((each) => each.parent === props.id).map(Crew.member)
   const title = member?.title ?? 'Agent'
-  const sub = member ? `${agentWords[member.state]} · ${spent(String(member.spent))} spent` : undefined
+  const spec = member ? Setup.agentSpec(member.model ?? props.setup?.model ?? Setup.fable, member.thinking) : null
+  const sub = member ? [agentWords[member.state], spec, `${spent(String(member.spent))} spent`].filter(Boolean).join(' · ') : undefined
   if (branch && member && props.root !== undefined)
     return (
       <ChatThread

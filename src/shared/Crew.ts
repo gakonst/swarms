@@ -9,9 +9,11 @@ export type Member = {
   blockers: string | null
   id: number
   metric: string | null
+  model: string | null
   spent: number
   state: State
   summary: string | null
+  thinking: string | null
   title: string
   told: string | null
 }
@@ -120,9 +122,11 @@ export function member(branch: Branch): Member {
     blockers,
     id: branch.id,
     metric: fields ? metric(fields) : null,
+    model: branch.model ?? null,
     spent: Number(branch.spent ?? 0) || 0,
     state,
     summary,
+    thinking: branch.thinking ?? null,
     title: title(branch),
     told: said ? clean(said) : fields ? null : result ? clean(result) : branch.error ? clean(sanitizeError(branch.error.split('\n\n')[0] ?? '')) : null,
   }

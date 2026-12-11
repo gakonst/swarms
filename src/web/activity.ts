@@ -6,8 +6,8 @@ import * as Mention from '../shared/Mention.ts'
 import * as Setup from '../shared/Setup.ts'
 
 export type ActiveThread =
-  | { id: number; item: Drive.Item; kind: 'worker'; runner: string; startedAt: number; title: string }
-  | { id: number; item?: Drive.Item | undefined; kind: 'lead'; runner: string; startedAt: number | null; title: string }
+  | { id: number; item: Drive.Item; kind: 'worker'; model: string; runner: string; startedAt: number; thinking: string; title: string }
+  | { id: number; item?: Drive.Item | undefined; kind: 'lead'; model: string; runner: string; startedAt: number | null; thinking: string; title: string }
   | {
       id: number
       item?: Drive.Item | undefined
@@ -18,9 +18,10 @@ export type ActiveThread =
       peer: Drive.Peer
       runner: string
       startedAt: number
+      thinking?: string | undefined
       title: string
     }
-  | { branch: Crew.Member; id: number; kind: 'branch'; runner: string; spent: number; title: string }
+  | { branch: Crew.Member; id: number; kind: 'branch'; model: string; runner: string; spent: number; thinking: string; title: string }
 
 export type RiderPlan = {
   at: number
@@ -95,10 +96,12 @@ export function resolveHandle(address: string, names: ReadonlyMap<string, string
 }
 
 export function activeThreads(
-  swarm: Pick<Detail, 'board' | 'status' | 'working'>,
+  swarm: Pick<Detail, 'board' | 'setup' | 'status' | 'working'>,
   agents: readonly Branch[] | undefined,
 ): { done: number; queued: number; threads: ActiveThread[] } {
   const board = swarm.board
+  const leadModel = Setup.shortModel(swarm.setup?.model) || Setup.shortModel(Setup.fable)
+  const leadThinking = Setup.defaultThinking(leadModel)
   const items = board?.items ?? []
   const byId = new Map(items.map((item) => [item.id, item]))
   const workers = board?.workers ?? []
@@ -113,8 +116,10 @@ export function activeThreads(
       id: item.id,
       item,
       kind: 'worker',
+      model: leadModel,
       runner: 'Worker',
       startedAt: worker.startedAt,
+      thinking: leadThinking,
       title: item.title,
     })
   }
@@ -127,8 +132,10 @@ export function activeThreads(
       id: item.id,
       item,
       kind: 'lead',
+      model: leadModel,
       runner: item.turn === null ? 'Worker' : 'Lead AI',
       startedAt: swarm.working?.since ?? item.at,
+      thinking: leadThinking,
       title: item.title,
     })
   }
@@ -137,8 +144,10 @@ export function activeThreads(
     threads.push({
       id: 0,
       kind: 'lead',
+      model: leadModel,
       runner: 'Lead AI',
       startedAt: swarm.working.since,
+      thinking: leadThinking,
       title: 'Coordinating the swarm',
     })
   }
@@ -184,12 +193,15 @@ export function activeThreads(
   const crew = agents ? Crew.board(agents) : []
   for (const branch of crew) {
     if (branch.state !== 'working') continue
+    const branchModel = Setup.shortModel(branch.model) || leadModel
     threads.push({
       branch,
       id: branch.id,
       kind: 'branch',
+      model: branchModel,
       runner: branch.title,
       spent: branch.spent,
+      thinking: branch.thinking || Setup.defaultThinking(branchModel),
       title: branch.summary || 'Running subagent',
     })
   }
