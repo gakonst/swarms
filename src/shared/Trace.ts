@@ -4,6 +4,15 @@ import * as Limits from './Limits.ts'
 
 export type Row = { at: number; count: number; detail: string | null; kind: Kind; seq: number; text: string; who: string | null }
 
+export const guards = {
+  filterLaneByWho: true,
+}
+
+export function matchesLane(who: string | undefined, entryWho: string | null, leadKey = 'agent'): boolean {
+  if (!guards.filterLaneByWho || who === undefined) return true
+  return who === leadKey ? entryWho === null : entryWho === who
+}
+
 const folded: ReadonlySet<Kind> = new Set(['error', 'status'])
 
 const plumbing =

@@ -3,6 +3,7 @@ import type * as Api from '../../src/shared/Api.ts'
 import * as Limits from '../../src/shared/Limits.ts'
 import type * as CrewModule from '../../src/shared/Crew.ts'
 import type * as SetupModule from '../../src/shared/Setup.ts'
+import type * as TraceModule from '../../src/shared/Trace.ts'
 import type * as TopicModule from '../../src/shared/Topic.ts'
 import type * as ActivityModule from '../../src/web/activity.ts'
 import type * as BranchingModule from '../../src/worker/Branching.ts'
@@ -40,6 +41,9 @@ const named = {
   topicTitles: 'Topic.splitTitle and Topic.subagentTask extract crisp single-line titles and strip boilerplate prefixes',
   crewSanitize: 'Crew.member strips internal submit_result recovery prompt boilerplate from failed subagent summaries',
   agentModelThinking: 'Setup.agentSpec, Crew.member, and Activity.activeThreads expose model and thinking level for every agent',
+  egress429Resting: 'FairEgress returns HTTP 429 with Retry-After instead of 402 when lent accounts are resting',
+  traceLaneFilter: 'Trace.matchesLane isolates each Threads lane so live events from other agents never bleed across lanes',
+  nanoversionTools: 'Shelf exposes nanoversion_* host tools for code cells and validates repository names',
 }
 
 function hooked() {
@@ -76,6 +80,7 @@ async function liveHardening(seed: string): Promise<Outcome> {
   const Pool = await load<typeof PoolModule>('src/worker/Pool.ts')
   const Crew = await load<typeof CrewModule>('src/shared/Crew.ts')
   const Setup = await load<typeof SetupModule>('src/shared/Setup.ts')
+  const Trace = await load<typeof TraceModule>('src/shared/Trace.ts')
   const Topic = await load<typeof TopicModule>('src/shared/Topic.ts')
   const Activity = await load<typeof ActivityModule>('src/web/activity.ts')
   const Turns = await load<typeof TurnsModule>('src/worker/Turns.ts')
@@ -180,9 +185,47 @@ async function liveHardening(seed: string): Promise<Outcome> {
     },
     method: 'POST',
   })
-  const exhaustRes = await egress.fetch(exhaustReq)
+  const exhaustRes = await egress.fetch(exhaustReq.clone())
   if (exhaustRes.status !== Limits.Http.paymentRequired || boundlessTouched !== 0) {
     fail(named.egressShortCircuit, 'expected 402 with 0 Boundless calls, got status=' + exhaustRes.status + ' calls=' + boundlessTouched)
+  }
+
+  steps++
+  const restingEgress = FairEgress.binding({} as Cloudflare.Env, {
+    acquire: async () => null,
+    restUntil: async () => Date.now() + 120_000,
+    sendCredit: async () => new Response('should not call credit', { status: Limits.Http.paymentRequired }),
+    sendPlan: async () => new Response('unused', { status: Limits.Http.ok }),
+    settle: async () => undefined,
+  })
+  const restingRes = await restingEgress.fetch(exhaustReq.clone())
+  if (restingRes.status !== Limits.Http.tooMany || !restingRes.headers.get('retry-after')) {
+    fail(named.egress429Resting, 'expected 429 with Retry-After when lenders rest, got status=' + restingRes.status)
+  }
+
+  steps++
+  if (
+    !Trace.matchesLane('agent', null) ||
+    Trace.matchesLane('agent', 'experiment runner') ||
+    !Trace.matchesLane('experiment runner', 'experiment runner') ||
+    Trace.matchesLane('experiment runner', null) ||
+    Trace.matchesLane('experiment runner', 'proof writer')
+  ) {
+    fail(named.traceLaneFilter, 'Trace.matchesLane leaked events across agent lanes')
+  }
+
+  steps++
+  const badNv = (await Shelf.runTool({} as Cloudflare.Env, 'abc123', 'nanoversion_refs', { repo: '../evil' })) as { ok?: boolean; status?: number }
+  const nvToolNames = Shelf.toolDefinitions.map((t) => t.name)
+  if (
+    badNv.ok !== false ||
+    badNv.status !== Limits.Http.invalid ||
+    !nvToolNames.includes('nanoversion_write') ||
+    !nvToolNames.includes('nanoversion_read') ||
+    !nvToolNames.includes('nanoversion_refs') ||
+    !nvToolNames.includes('nanoversion_merge')
+  ) {
+    fail(named.nanoversionTools, 'Shelf nanoversion_* tools missing or accepted invalid repo: ' + JSON.stringify({ badNv, nvToolNames }))
   }
 
   steps++
@@ -732,6 +775,20 @@ export const canaries: Canary[] = [
     flip: mutant('hardening.agent-model-thinking', 'src/shared/Setup.ts', '  includeThinking: true,', '  includeThinking: false,'),
     invariant: named.agentModelThinking,
     name: 'hardening.agent-model-thinking',
+    scenario: 'live_hardening',
+    seeds,
+  },
+  {
+    flip: mutant('hardening.egress-429-resting', 'src/worker/FairEgress.ts', '  rateLimitWhenResting: true,', '  rateLimitWhenResting: false,'),
+    invariant: named.egress429Resting,
+    name: 'hardening.egress-429-resting',
+    scenario: 'live_hardening',
+    seeds,
+  },
+  {
+    flip: mutant('hardening.trace-lane-filter', 'src/shared/Trace.ts', '  filterLaneByWho: true,', '  filterLaneByWho: false,'),
+    invariant: named.traceLaneFilter,
+    name: 'hardening.trace-lane-filter',
     scenario: 'live_hardening',
     seeds,
   },

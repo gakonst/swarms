@@ -9,6 +9,7 @@ import type * as Pool from './Pool.ts'
 export const guards = {
   failoverOnLimit: true,
   forwardDispatchHeaders: true,
+  rateLimitWhenResting: true,
   routeLentPlans: true,
   sanitizeCodexHeaders: true,
   shortCircuitExhausted: true,
@@ -39,11 +40,13 @@ export function sanitizeCodexHeaders(headers: readonly [string, string][]): [str
 
 export type PoolStub = {
   acquireResource?: (swarm: string, input: { exclude?: string[]; harness: Setup.Harness }) => Promise<Pool.Acquired | null>
+  lenderRestUntil?: (swarm: string) => Promise<number | null>
   settleResource?: (swarm: string, leaseId: string, outcome: Pool.SettleOutcome) => Promise<void>
 }
 
 export type Deps = {
   acquire?: (swarm: string, input: { exclude: string[]; harness: Setup.Harness }) => Promise<Pool.Acquired | null | undefined>
+  restUntil?: (swarm: string) => Promise<number | null>
   sendCredit?: (request: Request) => Promise<Response>
   sendPlan?: (input: {
     body: Uint8Array
@@ -155,6 +158,17 @@ export function binding(env: Cloudflare.Env, deps: Deps = {}) {
         throw error
       }
     })
+  const restUntil =
+    deps.restUntil ??
+    (async (swarm: string) => {
+      const stub = swarmStub(env, swarm)
+      if (!stub || typeof stub.lenderRestUntil !== 'function') return null
+      try {
+        return await stub.lenderRestUntil(swarm)
+      } catch {
+        return null
+      }
+    })
   const settle =
     deps.settle ??
     (async (swarm: string, leaseId: string, outcome: Pool.SettleOutcome) => {
@@ -193,6 +207,23 @@ export function binding(env: Cloudflare.Env, deps: Deps = {}) {
         policy: policy(),
         sendCredit: async (creditReq) => {
           if (acquiredNull && guards.shortCircuitExhausted) {
+            if (activeSwarm && guards.rateLimitWhenResting) {
+              const until = await restUntil(activeSwarm)
+              const now = Date.now()
+              if (until !== null && until > now) {
+                const retryAfter = String(Math.max(1, Math.ceil((until - now) / Limits.Runner.followBackoffMs)))
+                return new Response(
+                  JSON.stringify({
+                    error: { message: 'All lent accounts are resting until usage limits reset.', type: 'rate_limit_error' },
+                    type: 'error',
+                  }),
+                  {
+                    headers: { 'content-type': 'application/json', 'retry-after': retryAfter },
+                    status: Limits.Http.tooMany,
+                  },
+                )
+              }
+            }
             return new Response(
               JSON.stringify({
                 error: { message: 'No lent account or spendable swarm credit available for this request.', type: 'billing_error' },

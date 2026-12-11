@@ -287,7 +287,7 @@ export function Swarm(props: {
         </div>
       ) : view === 'traces' ? (
         <div className="swarm-traces">
-          <Traces branches={tree.data?.branches} id={swarm.id} label={now.badge} running={running} stir={stir} visible word={stood.word} />
+          <Traces branches={tree.data?.branches} id={swarm.id} label={now.badge} running={running} setup={swarm.setup} stir={stir} visible word={stood.word} />
         </div>
       ) : (
         <div className="swarm-page">
@@ -386,7 +386,16 @@ export function Swarm(props: {
       {leading && (
         <div className="swarm-thread">
           <button aria-label="Close the AI's steps" className="swarm-scrim" onClick={() => setLeading(false)} type="button" />
-          <Lead branches={tree.data?.branches} id={id} label={now.badge} onClose={() => setLeading(false)} running={running} stir={stir} word={stood.word} />
+          <Lead
+            branches={tree.data?.branches}
+            id={id}
+            label={now.badge}
+            onClose={() => setLeading(false)}
+            running={running}
+            setup={swarm.setup}
+            stir={stir}
+            word={stood.word}
+          />
         </div>
       )}
       {lending && !archived && (

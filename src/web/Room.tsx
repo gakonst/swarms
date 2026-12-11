@@ -1065,7 +1065,7 @@ export const Room = memo(function Room(props: {
               ) : (
                 <b>{lead ? 'AI' : agented ? 'Agent' : 'Backer'}</b>
               )}
-              {lead && <span>lead</span>}
+              {lead && <span>lead · {Setup.agentSpec(props.swarm.setup?.model ?? Setup.fable) ?? 'ai'}</span>}
               {by && <span className="msg-aimed">to the AI</span>}
               <Link className="msg-time" keep title="Link to item" to={`${base}/i/${row.item.id}`}>
                 <time dateTime={new Date(row.at).toISOString()}>{minute(row.at)}</time>

@@ -1,4 +1,5 @@
 import * as Limits from '../shared/Limits.ts'
+import * as Nanoversion from './Nanoversion.ts'
 import type { Result } from './Wallet.ts'
 
 export type Commit = { date?: string | null; message: string; parents?: string[]; sha: string }
@@ -285,6 +286,66 @@ export const toolDefinitions: ToolDef[] = [
     inputSchema: { properties: { repo: { type: 'string' } }, required: ['repo'], type: 'object' },
     name: 'git_log',
   },
+  {
+    description: 'List branch refs in a public nanoversion repository.',
+    inputSchema: { properties: { repo: { type: 'string' } }, required: ['repo'], type: 'object' },
+    name: 'nanoversion_refs',
+  },
+  {
+    description: 'Read commit log of a branch ref in a public nanoversion repository.',
+    inputSchema: { properties: { limit: { type: 'number' }, ref: { type: 'string' }, repo: { type: 'string' } }, required: ['repo'], type: 'object' },
+    name: 'nanoversion_log',
+  },
+  {
+    description: 'Read a file or list files in a public nanoversion repository.',
+    inputSchema: { properties: { path: { type: 'string' }, ref: { type: 'string' }, repo: { type: 'string' } }, required: ['repo'], type: 'object' },
+    name: 'nanoversion_read',
+  },
+  {
+    description: 'Commit files directly to a branch ref in a public nanoversion repository (no sandbox or network needed).',
+    inputSchema: {
+      properties: {
+        author: { type: 'string' },
+        base: { type: 'string' },
+        files: {
+          items: {
+            properties: {
+              base64: { type: 'string' },
+              delete: { type: 'boolean' },
+              kind: { type: 'string' },
+              path: { type: 'string' },
+              text: { type: 'string' },
+            },
+            required: ['path'],
+            type: 'object',
+          },
+          type: 'array',
+        },
+        message: { type: 'string' },
+        ref: { type: 'string' },
+        repo: { type: 'string' },
+      },
+      required: ['repo', 'ref', 'message', 'files'],
+      type: 'object',
+    },
+    name: 'nanoversion_write',
+  },
+  {
+    description: 'Merge two branch refs in a public nanoversion repository.',
+    inputSchema: {
+      properties: {
+        author: { type: 'string' },
+        land: { type: 'string' },
+        message: { type: 'string' },
+        ours: { type: 'string' },
+        repo: { type: 'string' },
+        theirs: { type: 'string' },
+      },
+      required: ['repo', 'ours', 'theirs', 'message'],
+      type: 'object',
+    },
+    name: 'nanoversion_merge',
+  },
 ]
 
 export async function runTool(env: Cloudflare.Env, swarm: string, name: string, args: Record<string, unknown>): Promise<unknown> {
@@ -330,5 +391,81 @@ export async function runTool(env: Cloudflare.Env, swarm: string, name: string, 
     return await code(env, swarm, repo + '/blob?path=' + file + ref)
   }
   if (name === 'git_log') return await code(env, swarm, encodeURIComponent(String(args['repo'] ?? 'repo')) + '/log')
+  if (name === 'nanoversion_refs') {
+    const repo = String(args['repo'] ?? '').trim()
+    if (!Nanoversion.validName(repo)) return { detail: 'Invalid repository name.', ok: false, status: Limits.Http.invalid }
+    const refs = await Nanoversion.refs(env, repo)
+    return refs ? { ok: true, refs } : { detail: 'Could not read nanoversion refs.', ok: false, status: Limits.Http.upstream }
+  }
+  if (name === 'nanoversion_log') {
+    const repo = String(args['repo'] ?? '').trim()
+    if (!Nanoversion.validName(repo)) return { detail: 'Invalid repository name.', ok: false, status: Limits.Http.invalid }
+    const ref = typeof args['ref'] === 'string' && args['ref'].trim() ? args['ref'].trim() : 'main'
+    const limit = typeof args['limit'] === 'number' && Number.isFinite(args['limit']) ? args['limit'] : Limits.Repo.logDefault
+    const commits = await Nanoversion.log(env, repo, ref, limit)
+    return commits ? { commits, ok: true } : { detail: 'Could not read nanoversion log.', ok: false, status: Limits.Http.upstream }
+  }
+  if (name === 'nanoversion_read') {
+    const repo = String(args['repo'] ?? '').trim()
+    if (!Nanoversion.validName(repo)) return { detail: 'Invalid repository name.', ok: false, status: Limits.Http.invalid }
+    const ref = typeof args['ref'] === 'string' && args['ref'].trim() ? args['ref'].trim() : 'main'
+    const path = typeof args['path'] === 'string' ? args['path'].trim() : ''
+    if (!path) {
+      const files = await Nanoversion.files(env, repo, ref)
+      return files ? { files, ok: true } : { detail: 'Could not list nanoversion files.', ok: false, status: Limits.Http.upstream }
+    }
+    const blob = await Nanoversion.read(env, repo, path, ref)
+    if (blob === undefined) return { detail: 'Could not read nanoversion file.', ok: false, status: Limits.Http.upstream }
+    if (blob === null) return { detail: 'File not found.', ok: false, status: Limits.Http.missing }
+    return { ok: true, ...blob }
+  }
+  if (name === 'nanoversion_write') {
+    const repo = String(args['repo'] ?? '').trim()
+    if (!Nanoversion.validName(repo)) return { detail: 'Invalid repository name.', ok: false, status: Limits.Http.invalid }
+    const body = {
+      author: typeof args['author'] === 'string' && args['author'].trim() ? args['author'].trim() : 'swarm',
+      ...(typeof args['base'] === 'string' && args['base'].trim() ? { base: args['base'].trim() } : {}),
+      files: Array.isArray(args['files']) ? args['files'] : [],
+      message: String(args['message'] ?? 'update'),
+      ref: typeof args['ref'] === 'string' && args['ref'].trim() ? args['ref'].trim() : 'main',
+    }
+    const response = await Nanoversion.call(
+      env,
+      '/api/r/' + encodeURIComponent(repo) + '/write',
+      { body: JSON.stringify(body), headers: { 'content-type': 'application/json' }, method: 'POST' },
+      'write',
+    )
+    const text = await response.text()
+    try {
+      const parsed = JSON.parse(text) as Record<string, unknown>
+      return response.ok ? { ok: true, ...parsed } : { detail: String(parsed['error'] ?? text), ok: false, status: response.status }
+    } catch {
+      return response.ok ? { ok: true, text } : { detail: text || 'HTTP ' + response.status, ok: false, status: response.status }
+    }
+  }
+  if (name === 'nanoversion_merge') {
+    const repo = String(args['repo'] ?? '').trim()
+    if (!Nanoversion.validName(repo)) return { detail: 'Invalid repository name.', ok: false, status: Limits.Http.invalid }
+    const body = {
+      author: typeof args['author'] === 'string' && args['author'].trim() ? args['author'].trim() : 'swarm',
+      land: typeof args['land'] === 'string' && args['land'].trim() ? args['land'].trim() : String(args['ours'] ?? 'main'),
+      message: String(args['message'] ?? 'merge'),
+      ours: String(args['ours'] ?? 'main'),
+      theirs: String(args['theirs'] ?? ''),
+    }
+    const response = await Nanoversion.call(
+      env,
+      '/api/r/' + encodeURIComponent(repo) + '/merge',
+      { body: JSON.stringify(body), headers: { 'content-type': 'application/json' }, method: 'POST' },
+      'merge',
+    )
+    const text = await response.text()
+    try {
+      const parsed = JSON.parse(text) as Record<string, unknown>
+      return response.ok ? { ok: true, ...parsed } : { detail: String(parsed['error'] ?? text), ok: false, status: response.status }
+    } catch {
+      return response.ok ? { ok: true, text } : { detail: text || 'HTTP ' + response.status, ok: false, status: response.status }
+    }
+  }
   throw new Error('Unknown shelf tool: ' + name)
 }

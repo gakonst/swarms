@@ -116,11 +116,21 @@ function Trail(props: {
   const own = useLive(
     id,
     props.following && loaded && !props.hub,
-    (entry) => merge([entry]),
+    (entry) => {
+      if (Trace.matchesLane(who, entry.who, agent)) merge([entry])
+    },
     () => tip.current,
   )
   const hub = props.hub
-  useEffect(() => (hub && loaded ? hub.on((entry) => merge([entry])) : undefined), [hub, loaded, merge])
+  useEffect(
+    () =>
+      hub && loaded
+        ? hub.on((entry) => {
+            if (Trace.matchesLane(who, entry.who, agent)) merge([entry])
+          })
+        : undefined,
+    [hub, loaded, merge, who],
+  )
   const live = hub ? hub.live : own
 
   const back = useCallback(() => {
@@ -252,7 +262,7 @@ export function state(word: Status.Word) {
   return word === 'Working' ? 'live' : word === 'Stuck' ? 'stalled' : 'idle'
 }
 
-type Lane = { spec: string | null; spent: string | null; state: Branch['state']; title: string; who: string }
+type Lane = { key: string; spec: string | null; spent: string | null; state: Branch['state']; title: string; who: string }
 
 function moving(state: Branch['state']) {
   return state === 'pending' || state === 'running'
@@ -304,6 +314,7 @@ export function Traces(props: {
   id: string
   label?: string
   running: boolean
+  setup?: Setup.Setup | null | undefined
   stir: number
   visible: boolean
   word: Status.Word
@@ -320,14 +331,23 @@ export function Traces(props: {
     setFinished(false)
   }, [props.id])
   const crew = (props.branches ?? []).filter((branch) => branch.parent === null)
+  const fallbackModel = props.setup?.model ?? Setup.fable
   const lane = (branch: Branch): Lane => ({
-    spec: Setup.agentSpec(branch.model, branch.thinking),
+    key: 'branch:' + String(branch.id),
+    spec: Setup.agentSpec(branch.model ?? fallbackModel, branch.thinking),
     spent: branch.spent,
     state: branch.state,
     title: Crew.title(branch),
     who: branch.who,
   })
-  const lead: Lane = { spec: null, spent: null, state: props.running ? 'running' : 'completed', title: 'Lead', who: agent }
+  const lead: Lane = {
+    key: 'lead',
+    spec: Setup.agentSpec(fallbackModel),
+    spent: null,
+    state: props.running ? 'running' : 'completed',
+    title: 'Lead',
+    who: agent,
+  }
   const active = crew.filter((branch) => moving(branch.state)).map(lane)
   const done = crew.filter((branch) => !moving(branch.state)).map(lane)
   const all = [lead, ...active, ...done]
@@ -355,7 +375,7 @@ export function Traces(props: {
       </header>
       <div className="trace-lanes">
         {lanes.map((item) => (
-          <article className="trace-lane" data-state={item.state} key={item.who}>
+          <article className="trace-lane" data-state={item.state} key={item.key}>
             <button
               aria-pressed={picked !== undefined}
               className="trace-lane-head"
@@ -409,6 +429,7 @@ export function Lead(props: {
   label?: string
   onClose: () => void
   running: boolean
+  setup?: Setup.Setup | null | undefined
   stir: number
   word: Status.Word
 }) {
@@ -435,6 +456,7 @@ export function Lead(props: {
           id={props.id}
           {...(props.label === undefined ? {} : { label: props.label })}
           running={props.running}
+          setup={props.setup}
           stir={props.stir}
           visible
           word={props.word}

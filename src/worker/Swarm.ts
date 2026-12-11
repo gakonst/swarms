@@ -422,6 +422,11 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     return acquired
   }
 
+  async lenderRestUntil(swarm: string): Promise<number | null> {
+    this.kv.put('id', swarm)
+    return Pool.soonestRest(this.kv, Date.now())
+  }
+
   async settleResource(swarm: string, leaseId: string, outcome: Pool.SettleOutcome): Promise<void> {
     this.kv.put('id', swarm)
     const settled = Pool.settle(this.kv, this.flights, leaseId, outcome)
