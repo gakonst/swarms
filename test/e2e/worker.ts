@@ -15,7 +15,14 @@ export const Gateway = await import('../../src/worker/Runtime.ts')
 export const Credit = await import('../../src/shared/Credit.ts')
 
 export function env(gateway: { key: string; url: string }) {
-  return { GATEWAY_URL: gateway.url, SWARMS_WALLET_SEED: gateway.key } as unknown as Cloudflare.Env
+  const forward = async (request: Request) => {
+    const url = new URL(request.url)
+    const headers = new Headers(request.headers)
+    headers.set('authorization', 'Bearer ' + gateway.key)
+    const body = ['GET', 'HEAD'].includes(request.method) ? undefined : await request.arrayBuffer()
+    return fetch(gateway.url + url.pathname + url.search, { ...(body ? { body } : {}), headers, method: request.method, signal: request.signal })
+  }
+  return { GATEWAY_URL: gateway.url, RUNTIME_FETCH: { fetch: forward }, SWARMS_WALLET_SEED: gateway.key } as unknown as Cloudflare.Env
 }
 
 export type Frame = { data: Record<string, unknown>; live: boolean }

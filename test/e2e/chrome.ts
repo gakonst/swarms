@@ -22,7 +22,9 @@ export function binary() {
         .map((name) => path.join(cache, name, 'chrome-linux64', 'chrome'))
         .find((file) => fs.existsSync(file))
     : undefined
-  return found ?? ['/usr/bin/chromium', '/usr/bin/google-chrome'].find((file) => fs.existsSync(file))
+  return (
+    found ?? ['/usr/bin/chromium', '/usr/bin/google-chrome', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find((file) => fs.existsSync(file))
+  )
 }
 
 type Pending = { reject: (error: Error) => void; resolve: (value: Record<string, unknown>) => void }

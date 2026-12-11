@@ -139,7 +139,7 @@ test('login signs in through the browser page with a device code, kept in a priv
   const fresh = await rider(dev, 'ana')
   const approved = await dev.call<{ address: string }>('POST', '/v1/auth/device/approve', { code: code.toLowerCase() }, fresh.token)
   assert.equal(approved.status, 200, JSON.stringify(approved.body))
-  assert.equal((await dev.call('POST', '/v1/auth/device/approve', { code }, fresh.token)).status, 410)
+  assert.equal((await dev.call('POST', '/v1/auth/device/approve', { code }, fresh.token)).status, 409)
   const signed = ok<{ address: string; handle: string; host: string; stored: string }>(await login.done)
   assert.deepEqual([signed.address, signed.host, signed.stored], [ana.address, dev.url, 'file'])
   const file = path.join(config, 'auth.json')

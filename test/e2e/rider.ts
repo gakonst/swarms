@@ -3,6 +3,7 @@ import { privateKeyToAccount } from 'viem/accounts'
 import * as Credit from '../../src/shared/Credit.ts'
 import type * as Chain from '../mock/chain.ts'
 import type { Dev } from './dev.ts'
+import { deriveKey } from '../../src/worker/Wallet.ts'
 
 export type Rider = Awaited<ReturnType<typeof rider>>
 
@@ -11,7 +12,9 @@ export function account(name: string) {
 }
 
 export async function rider(dev: Dev, name: string) {
-  const account = privateKeyToAccount(keccak256(stringToHex('rider:' + name)))
+  const seed = dev.env['SWARMS_WALLET_SEED']
+  const key = name === 'operator' && seed ? await deriveKey(seed, 'operator') : keccak256(stringToHex('rider:' + name))
+  const account = privateKeyToAccount(key)
   const address = account.address.toLowerCase() as Chain.Address
   const challenge = await dev.call<{ id: string; message: string }>('POST', '/v1/auth/challenge', {})
   if (challenge.status !== 200) throw new Error('challenge failed: ' + JSON.stringify(challenge.body))

@@ -1,4 +1,5 @@
-import { concat, keccak256, slice, stringToHex, toHex } from 'viem'
+import { concat, keccak256, pad, slice, stringToHex, toHex } from 'viem'
+import * as Real from '../../src/worker/Chain.ts'
 
 export type Address = `0x${string}`
 
@@ -96,19 +97,46 @@ export function create() {
             sum += units(log.amount)
       return sum
     },
-    rpc(body: { id?: unknown; method?: string; params?: unknown[] }) {
+    rpc(body: Call | Call[]): unknown {
+      if (Array.isArray(body)) return body.map((one) => this.rpc(one))
       const answer = (result: unknown) => ({ id: body.id ?? null, jsonrpc: '2.0', result })
       if (body.method === 'eth_chainId') return answer(toHex(chainId))
       if (body.method === 'eth_blockNumber') return answer(toHex(block))
       if (body.method === 'eth_getCode') return answer('0x')
       if (body.method === 'eth_call' && String((body.params?.[0] as { data?: string } | undefined)?.data ?? '').startsWith(configCommitment))
         return answer('0x' + '0'.repeat(64))
+      const call = body.params?.[0] as { data?: string; to?: string } | undefined
+      if (body.method === 'eth_call' && String(call?.data ?? '').startsWith(balanceOf)) {
+        const holder = lower(('0x' + String(call?.data).slice(-40)) as Address)
+        const token = String(call?.to ?? '').toLowerCase()
+        let held = 0n
+        for (const transfer of transfers.values())
+          for (const log of transfer.logs)
+            if (receiptLog(log, 0).address.toLowerCase() === token)
+              held += (log.to === holder ? units(log.amount) : 0n) - (log.from === holder ? units(log.amount) : 0n)
+        return answer(pad(toHex(held > 0n ? held : 0n), { size: 32 }))
+      }
       if (body.method === 'eth_getTransactionReceipt') {
         const found = transfers.get(String(body.params?.[0] ?? '').toLowerCase())
-        return answer(found ? { blockNumber: toHex(found.block), status: '0x1', transactionHash: found.hash } : null)
+        return answer(found ? { blockNumber: toHex(found.block), logs: found.logs.map(receiptLog), status: '0x1', transactionHash: found.hash } : null)
       }
       return { error: { code: -32601, message: `the mock chain does not answer ${String(body.method)}` }, id: body.id ?? null, jsonrpc: '2.0' }
     },
+  }
+}
+
+type Call = { id?: unknown; method?: string; params?: unknown[] }
+
+const balanceOf = '0x70a08231'
+
+const transferWithMemo = keccak256(stringToHex('TransferWithMemo(address,address,uint256,bytes32)'))
+
+function receiptLog(log: Log, index: number) {
+  return {
+    address: log.token === 'mach' ? Real.mach.address : Real.tokens[log.token].address,
+    data: pad(toHex(units(log.amount)), { size: 32 }),
+    logIndex: toHex(index),
+    topics: [transferWithMemo, pad(log.from, { size: 32 }), pad(log.to, { size: 32 }), log.memo],
   }
 }
 

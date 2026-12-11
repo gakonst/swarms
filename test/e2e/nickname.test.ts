@@ -79,7 +79,7 @@ test('a nickname is set, renamed and claimed through the API, and every old addr
   assert.ok(openapi.body.paths['/v1/swarms/{id}']?.['patch'] && openapi.body.paths['/v1/names/{name}']?.['get'])
 })
 
-test('a free name shows the new-swarm page in place, an idea name prefills the idea, and routes and ids never do', async () => {
+test('a free name shows Not found, an idea name prefills the idea, and routes and ids never do', async () => {
   const idea = await page('/pq-signatures')
   assert.equal(idea.status, 200)
   assert.match(idea.html, /Better post-quantum signatures/)
@@ -87,8 +87,9 @@ test('a free name shows the new-swarm page in place, an idea name prefills the i
   assert.match(idea.html, new RegExp(`<link rel="canonical" href="${dev.url}/pq-signatures">`))
   const topic = await page('/faster-json-parsing')
   assert.equal(topic.status, 200)
-  assert.match(topic.html, /faster json parsing<\/textarea>/)
-  assert.match(topic.html, /<b>faster-json-parsing<\/b>/)
+  assert.match(topic.html, /<title>Not found · Swarms<\/title>/)
+  assert.match(topic.html, /"name:faster-json-parsing":null/)
+  assert.doesNotMatch(topic.html, /faster json parsing<\/textarea>/)
   assert.equal((await page('/faster-json-parsing/chat')).status, 404)
   assert.equal((await page('/0123456789ab')).status, 404)
   assert.equal((await page('/ab')).status, 404)
@@ -107,30 +108,31 @@ test('starting a swarm at a free name keeps the address and turns the page into 
     ((await chrome.send('Runtime.evaluate', { awaitPromise: true, expression, returnByValue: true })) as { result?: { value?: value } }).result?.value
   try {
     await chrome.shoot(dev.url + '/pq-signatures?fixture&scene=in', 'desktop', path.join(shots, 'fixture-create-at-name.png'))
-    assert.equal(await evaluate<string>('document.querySelector("h1")?.textContent'), 'Better post-quantum signatures')
+    assert.equal(await evaluate<string>('document.querySelector("textarea.field")?.value'), 'Better post-quantum signatures')
     await evaluate(
       `(() => { window.__flashed = []; new MutationObserver(() => { if (document.querySelector('.lost-orbit, .page.lost')) window.__flashed.push(location.pathname) }).observe(document.body, { childList: true, subtree: true }) })()`,
     )
     for (let tries = 0; tries < 2; tries++) {
-      await evaluate('document.querySelector(".box .fuel-go")?.click()')
+      await evaluate('document.querySelector(".start-go")?.click()')
       await new Promise((resolve) => setTimeout(resolve, 400))
     }
     const until = Date.now() + 30_000
-    while (!(await evaluate<boolean>('!!document.querySelector(".idea-tab")')) && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 200))
-    assert.equal(await evaluate<boolean>('!!document.querySelector(".idea-tab")'), true, 'the page did not become the swarm')
+    while (!(await evaluate<boolean>('!!document.querySelector("section.chat")')) && Date.now() < until)
+      await new Promise((resolve) => setTimeout(resolve, 200))
+    assert.equal(await evaluate<boolean>('!!document.querySelector("section.chat")'), true, 'the page did not become the swarm')
     assert.equal(await evaluate<string>('location.pathname'), '/swarms/pq-signatures')
     assert.deepEqual(await evaluate<string[]>('window.__flashed'), [])
-    assert.equal(await evaluate<string>('document.querySelector("h1")?.textContent'), 'Better post-quantum signatures')
+    assert.equal(await evaluate<string>('document.title'), 'Better post-quantum signatures · Swarms')
   } finally {
     await chrome.close()
   }
 })
 
-test('the create-at-name page and a nicknamed swarm render at 1440x900 and 390x844 with no page error or sideways overflow', async () => {
+test('a free name, the create-at-idea page and a nicknamed swarm render at 1440x900 and 390x844 with no page error or sideways overflow', async () => {
   const chrome = await Chrome.open()
   try {
     for (const [name, route] of [
-      ['create-at-name', '/faster-json-parsing'],
+      ['free-name', '/faster-json-parsing'],
       ['create-at-idea', '/pq-signatures'],
       ['nicknamed', '/pequalsnp'],
     ] as const)

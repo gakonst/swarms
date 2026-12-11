@@ -6,7 +6,8 @@ import * as path from 'node:path'
 import type { Readable } from 'node:stream'
 import type * as Chain from '../mock/chain.ts'
 import * as Mock from '../mock/gateway.ts'
-import { account } from './rider.ts'
+import { privateKeyToAccount } from 'viem/accounts'
+import { deriveKey } from '../../src/worker/Wallet.ts'
 import * as GitHub from '../mock/github.ts'
 
 export type Dev = Awaited<ReturnType<typeof start>>
@@ -36,12 +37,15 @@ export async function start(options: { gateway?: Mock.Options; leaseMs?: number;
   const state = fs.mkdtempSync(path.join(process.env['E2E_STATE'] ?? os.tmpdir(), 'swarms-e2e-'))
   const port = options.port ?? (await free())
   const url = `http://127.0.0.1:${port}/swarms`
-  const gateway = await Mock.start({ wallet: account('operator').address.toLowerCase() as Chain.Address, ...options.gateway })
+  const key = options.gateway?.key ?? process.env['MOCK_GATEWAY_KEY'] ?? 'sk-tempo-mock'
+  const operator = privateKeyToAccount(await deriveKey(key, 'operator')).address.toLowerCase() as Chain.Address
+  const gateway = await Mock.start({ key, wallet: operator, ...options.gateway })
   const github = await GitHub.start({ hook: url + '/v1/hooks/github' })
   const env: Record<string, string | undefined> = {
     ...process.env,
     CLOUDFLARE_INCLUDE_PROCESS_ENV: 'true',
     GITHUB_API: github.url,
+    PLAN_SECRET: process.env['PLAN_SECRET'] ?? 'e2e-plan-secret-' + 'x'.repeat(32),
     SWARMS_GATEWAY: gateway.url,
     SWARMS_WALLET_SEED: gateway.key,
     SWARMS_GITHUB_TOKEN: github.token,

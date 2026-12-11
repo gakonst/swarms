@@ -290,8 +290,8 @@ test('a refund pays the rider back from the recipient wallet at most what they p
 
 test('the rest of the surface Swarms reads answers: models, key, backings, stores, compute, hands, teams', async () => {
   const prices = await Gateway.prices(world)
-  assert.ok(prices?.has('vercel/deepseek/deepseek-v4.1-flash-1017'))
-  assert.ok(!prices?.has('boundless/z-ai/glm-5.3-flash'))
+  assert.ok(prices?.has('boundless/deepseek/deepseek-v4.1-flash-1017'))
+  assert.ok([...(prices?.keys() ?? [])].every((id) => id.startsWith('boundless/')))
   assert.ok((await Gateway.me(world)).ok)
   assert.deepEqual(await Gateway.backings(world, 'x1'), { ok: true, value: { backings: [], left: '0.000000', spent: '0.000000' } })
   for (const [kind, key] of [
@@ -315,7 +315,7 @@ test('the rest of the surface Swarms reads answers: models, key, backings, store
   assert.ok((await Gateway.terminate(world, 'x1', 'sbx_1')).ok)
   assert.ok((await Gateway.hands(world, 'x1')).ok)
   assert.ok((await Gateway.hand(world, 'x1', 'h1')).ok)
-  const denied = await Gateway.me({ ...world, SWARMS_WALLET_SEED: 'wrong' } as Cloudflare.Env)
+  const denied = await Gateway.me(env({ ...gateway, key: 'wrong' }))
   assert.deepEqual([denied.ok, !denied.ok && denied.status], [false, 401])
 })
 
