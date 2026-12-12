@@ -92,7 +92,20 @@ export function path(swarm: { id: string; nickname?: string | null }) {
   return swarm.nickname ? `/${swarm.nickname}` : `/s/${encodeURIComponent(swarm.id)}`
 }
 
-const route = /^\/([a-z0-9-]+)(\/chat|\/code|\/results|\/riders|\/board|\/about|\/traces|\/[ntc]\/[0-9a-z]+|\/[ti]\/[0-9]+\/m\/[0-9]+|\/[mi]\/[0-9]+)?\/?$/
+const route = /^\/([^/]+)(\/chat|\/code|\/results|\/riders|\/board|\/about|\/traces|\/[ntc]\/[0-9a-z]+|\/[ti]\/[0-9]+\/m\/[0-9]+|\/[mi]\/[0-9]+)?\/?$/
+
+export function direct(path: string) {
+  const prefix = '/s'
+  if (!path.startsWith(prefix + '/')) return undefined
+  const [, raw, tail = ''] = route.exec(path.slice(prefix.length)) ?? []
+  if (!raw) return undefined
+  try {
+    const id = decodeURIComponent(raw)
+    return /^[a-zA-Z0-9_-]+$/.test(id) ? { id, tail } : undefined
+  } catch {
+    return undefined
+  }
+}
 
 export function parse(path: string): { name: string; tail: string } | undefined {
   const [, name = '', tail = ''] = route.exec(path) ?? []

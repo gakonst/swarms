@@ -431,6 +431,7 @@
 }
 .home-center {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 32px;
   width: 100%;
   max-width: 840px;
@@ -438,6 +439,7 @@
 }
 .home-composer {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   width: 100%;
   max-width: 660px;
@@ -489,7 +491,7 @@
 }
 .home-hero .home-bar.field textarea {
   padding: 14px 0;
-  font-size: 15.5px;
+  font-size: 16px;
 }
 .home-hero .home-send {
   width: 34px;
@@ -523,6 +525,7 @@
   letter-spacing: 0.06em;
 }
 .home-live-all {
+  justify-self: center;
   font: var(--meta);
   color: var(--muted);
   text-decoration: none;
@@ -643,6 +646,7 @@
   white-space: nowrap;
 }
 .home-foot-sep {
+  display: none;
   width: 1px;
   height: 12px;
   background: var(--rule);
@@ -683,6 +687,9 @@
   }
 }
 @media (min-width: 640px) {
+  .home-foot-sep {
+    display: block;
+  }
   .home-live-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

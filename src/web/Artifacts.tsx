@@ -4,6 +4,7 @@ import * as Surface from '../shared/Surface.ts'
 import * as Wishlist from '../shared/Wishlist.ts'
 import { seeded } from './boot.ts'
 import { Inline, Markdown } from './Markdown.tsx'
+import { useDialog } from './Overlay.tsx'
 import { useRead } from './read.ts'
 import * as Limits from '../shared/Limits.ts'
 
@@ -151,18 +152,16 @@ export function Viewer(props: { artifact: Artifact; onClose: () => void }) {
   const artifact = props.artifact
   const link = /^https?:/.test(artifact.url)
 
+  const card = useDialog(props.onClose)
   useEffect(() => {
-    const close = (event: KeyboardEvent) => event.key === 'Escape' && props.onClose()
-    addEventListener('keydown', close)
     document.documentElement.dataset['viewing'] = 'true'
     return () => {
-      removeEventListener('keydown', close)
       delete document.documentElement.dataset['viewing']
     }
-  }, [props.onClose])
+  }, [])
 
   return (
-    <section aria-label={artifact.title} aria-modal="true" className="viewer" data-form={artifact.form} role="dialog">
+    <div ref={card} aria-label={artifact.title} aria-modal="true" className="viewer" data-form={artifact.form} role="dialog">
       <header className="viewer-bar">
         <button aria-label="Close" className="viewer-close" onClick={props.onClose} type="button">
           ←
@@ -195,6 +194,6 @@ export function Viewer(props: { artifact: Artifact; onClose: () => void }) {
           <Text artifact={artifact} />
         )}
       </div>
-    </section>
+    </div>
   )
 }

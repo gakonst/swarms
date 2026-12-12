@@ -1,7 +1,6 @@
-import { File } from '@pierre/diffs/react'
 import type { FileTreeOptions, FileTreeSsrPayload } from '@pierre/trees'
 import { FileTree, useFileTree } from '@pierre/trees/react'
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { Code as Repo, Snapshot, Unavailable } from '../shared/Api.ts'
 import * as Limits from '../shared/Limits.ts'
 import * as Site from '../shared/Site.ts'
@@ -12,7 +11,7 @@ import { ago } from './format.ts'
 import { message, useMedia, useNow } from './hooks.ts'
 import { Markdown } from './Markdown.tsx'
 import { useRead } from './read.ts'
-import { useQuery } from './router.tsx'
+import { navigate, useQuery } from './router.tsx'
 import * as Wire from './wire.ts'
 
 type Commit = Snapshot['commits'][number]
@@ -24,6 +23,8 @@ type DiffFile = NonNullable<Snapshot['diff']>[number]
 type Tree = { branches?: Branch[]; commits: Commit[]; diff?: DiffFile[] | null; files: string[]; readme: { path: string; text: string } | null }
 
 type Preload = (options: FileTreeOptions & { id: string }) => FileTreeSsrPayload
+
+const File = lazy(() => import('@pierre/diffs/react').then((module) => ({ default: module.File })))
 
 const theme = { disableFileHeader: true, theme: 'pierre-light' } as const
 
@@ -89,7 +90,7 @@ function encodePath(path: string) {
 
 async function fetched<value>(url: string): Promise<value> {
   if (Api.fixture) return import('./fixtures.ts').then((fixtures) => fixtures.git(url) as Promise<value>)
-  const response = await fetch(Site.at(url))
+  const response = await fetch(Site.at(url), { signal: AbortSignal.timeout(Limits.Client.codeReadMs) })
   const data = (await response.json().catch(() => undefined)) as value | undefined
   if (!response.ok || !data)
     throw new Error(response.status === Limits.Http.missing ? 'Not found.' : "The code can't be read right now. Try again in a minute.")
@@ -327,7 +328,7 @@ function BranchMenu(props: { branch: string; branches: readonly Branch[]; nv: bo
     }
   }, [open])
 
-  if (props.branches.length <= 1)
+  if (props.branches.length <= 1 && props.branches[0]?.name === props.branch)
     return (
       <span className="repo-branch-badge" title={'Branch: ' + props.branch}>
         <span aria-hidden="true" className="repo-branch-icon">
@@ -408,8 +409,9 @@ function Files(props: { files: readonly string[]; id: string; onOpen: (path: str
     typeof document === 'undefined' ? preload?.(options) : document.getElementById(props.id)?.shadowRoot ? { id: props.id, shadowHtml: '' } : undefined,
   )
   const syncing = useRef(false)
-  const latest = useRef({ files: new Set(props.files), onOpen: props.onOpen })
-  latest.current = { files: new Set(props.files), onOpen: props.onOpen }
+  const files = useMemo(() => new Set(props.files), [props.files])
+  const latest = useRef({ files, onOpen: props.onOpen })
+  latest.current = { files, onOpen: props.onOpen }
   const { model } = useFileTree({
     ...options,
     onSelectionChange: (paths) => {
@@ -455,8 +457,12 @@ function Viewer(props: {
   swarm: string
   webRoot: string
 }) {
-  const preset = useMemo(() => (props.preset === undefined ? undefined : { size: props.preset.length, text: props.preset }), [props.preset])
-  const read = useRead(props.swarm + ':' + props.sha + ':' + props.path, () => source(props.swarm, props.path, props.sha), preset)
+  const preset = useMemo(
+    () => (props.preset === undefined ? undefined : { size: new TextEncoder().encode(props.preset).length, text: props.preset }),
+    [props.preset],
+  )
+  const [attempt, retry] = useState(0)
+  const read = useRead(props.swarm + ':' + props.sha + ':' + props.path + ':' + attempt, () => source(props.swarm, props.path, props.sha), preset)
   const narrow = useMedia('(max-width: 799px)')
   const value = read.at === 'ready' ? read.value : undefined
 
@@ -507,7 +513,12 @@ function Viewer(props: {
         </div>
       </div>
       {read.at === 'failed' ? (
-        <p className="repo-quiet">{read.why}</p>
+        <p className="repo-quiet">
+          {read.why}{' '}
+          <button type="button" className="repo-again" onClick={() => retry(attempt + 1)}>
+            Try again
+          </button>
+        </p>
       ) : read.at === 'loading' ? (
         <p className="repo-quiet" aria-busy="true">
           Opening {props.path}…
@@ -522,7 +533,9 @@ function Viewer(props: {
         </article>
       ) : (
         <div className="repo-file">
-          <File className="repo-source" file={file} options={narrow ? { ...theme, overflow: 'wrap' } : theme} />
+          <Suspense fallback={<pre className="repo-plain">{file.contents}</pre>}>
+            <File className="repo-source" file={file} options={narrow ? { ...theme, overflow: 'wrap' } : theme} />
+          </Suspense>
         </div>
       )}
     </>
@@ -547,23 +560,82 @@ function PatchLines(props: { patch: string }) {
   )
 }
 
+function Diff(props: { cache: Capped<string, Promise<DiffFile[]>>; preset: Tree['diff']; sha: string; swarm: string }) {
+  const [attempt, retry] = useState(0)
+  const url = local(props.swarm) + '/diff?ref=' + encodeURIComponent(props.sha)
+  const read = useRead(
+    url + ':' + attempt,
+    () => {
+      const known = props.cache.get(url)
+      if (known) return known
+      const pending = fetched<{ files: DiffFile[] }>(url).then((body) => body.files)
+      props.cache.set(url, pending)
+      pending.then(
+        (files) => {
+          if (files.reduce((bytes, file) => bytes + file.patch.length, 0) > Limits.Repo.snapshotText) props.cache.delete(url)
+        },
+        () => props.cache.delete(url),
+      )
+      return pending
+    },
+    props.preset ?? undefined,
+  )
+  if (read.at === 'loading') return <p className="repo-quiet">Loading diff…</p>
+  if (read.at === 'failed')
+    return (
+      <p className="repo-quiet">
+        {read.why}{' '}
+        <button type="button" className="repo-again" onClick={() => retry(attempt + 1)}>
+          Try again
+        </button>
+      </p>
+    )
+  if (!read.value.length) return <p className="repo-quiet">No file changes in this commit.</p>
+  return (
+    <>
+      {read.value.map((item) => (
+        <article className="repo-diff-file" key={item.path}>
+          <header className="repo-diff-file-head">
+            <span>{item.path}</span>
+            <span className="repo-diff-stats">
+              {item.state && <em>{item.state}</em>}
+              {item.additions > 0 && <b className="repo-stat-add">+{item.additions}</b>}
+              {item.deletions > 0 && <b className="repo-stat-del">-{item.deletions}</b>}
+            </span>
+          </header>
+          <PatchLines patch={item.patch} />
+        </article>
+      ))}
+    </>
+  )
+}
+
+function choose(change: { branch?: string; commit?: string | null; file?: string }) {
+  const url = new URL(location.href)
+  if (change.file) url.searchParams.delete('path')
+  for (const [name, value] of Object.entries(change)) {
+    if (value === null || (name === 'branch' && value === 'main')) url.searchParams.delete(name)
+    else url.searchParams.set(name, value)
+  }
+  navigate(Site.strip(url.pathname) + url.search, { keep: true })
+}
+
 export function Code(props: { repo: Repo | null; swarm: string }) {
   const swarm = props.swarm
   const repo = props.repo
   const now = useNow(Limits.Clock.minuteMs)
-  const queryPath = useQuery('file') ?? useQuery('path')
-  const [branch, setBranch] = useState('main')
-  const [branches, setBranches] = useState<Branch[]>(() => Api.coded(swarm)?.branches ?? [])
-  const [tab, setTab] = useState<'files' | 'commits'>('files')
-  const [selectedCommit, setSelectedCommit] = useState<string | null>(null)
-  const [diffFiles, setDiffFiles] = useState<DiffFile[] | null>(null)
-  const [diffLoading, setDiffLoading] = useState(false)
-  const [diffError, setDiffError] = useState('')
-  const [tree, setTree] = useState<{ error?: string; unavailable?: string; value?: Tree }>(() => {
+  const file = useQuery('file')
+  const path = useQuery('path')
+  const queryPath = file ?? path
+  const branch = useQuery('branch') || 'main'
+  const selectedCommit = useQuery('commit')
+  const tab = selectedCommit === null ? 'files' : 'commits'
+  const [branches, setBranches] = useState<Branch[]>(() => Api.coded(swarm)?.branches?.slice(0, Limits.WebCode.branchesMost) ?? [])
+  const [loaded, setTree] = useState<{ branch: string; error?: string; unavailable?: string; value?: Tree }>(() => {
     const known = Api.coded(swarm)
-    return known && known.name === repo?.name ? { value: known } : {}
+    return known && known.name === repo?.name ? { branch: 'main', value: known } : { branch }
   })
-  const [picked, setPicked] = useState<{ file: string; query: string | null } | undefined>(undefined)
+  const tree: typeof loaded = loaded.branch === branch ? loaded : { branch }
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [stirs, setStirs] = useState(0)
   Wire.useWire(swarm, 'room', (signal) => {
@@ -571,13 +643,8 @@ export function Code(props: { repo: Repo | null; swarm: string }) {
   })
 
   useEffect(() => {
-    setBranch('main')
-    setTab('files')
-    setSelectedCommit(null)
-    setDiffFiles(null)
-    setPicked(undefined)
     setDrawerOpen(false)
-  }, [swarm, repo?.name])
+  }, [swarm, repo?.name, branch, queryPath, tab])
 
   useEffect(() => {
     if (!repo || Api.fixture) return
@@ -601,10 +668,7 @@ export function Code(props: { repo: Repo | null; swarm: string }) {
         fetched<{ files: { path: string; type: string }[] }>(local(swarm) + '/files?ref=' + encodeURIComponent(branch)),
       ])
       const paths = files.files.filter((file) => file.type !== 'tree').map((file) => file.path)
-      const head = log.commits[0]?.sha
-      const path = pickDefaultFile({ files: paths, readme: null })
-      const read = head && path && prose.test(path) ? await source(swarm, path, head).catch(() => undefined) : undefined
-      return { commits: log.commits, files: paths, readme: path && read?.text !== undefined ? { path, text: read.text } : null }
+      return { commits: log.commits, files: paths, readme: null }
     }
     let timer: ReturnType<typeof setTimeout> | undefined
     const late = new Promise<never>((_, reject) => {
@@ -615,17 +679,23 @@ export function Code(props: { repo: Repo | null; swarm: string }) {
         ? Api.code(swarm, stirs > 0)
             .catch(() => null)
             .then((snapshot) => {
-              if (snapshot?.branches?.length) setBranches(snapshot.branches.slice(0, Limits.WebCode.branchesMost))
+              if (alive && snapshot?.name === repo.name && snapshot.branches?.length) setBranches(snapshot.branches.slice(0, Limits.WebCode.branchesMost))
               return snapshot && snapshot.name === repo.name ? snapshot : direct()
             })
         : direct()
     Promise.race([read, late])
       .finally(() => clearTimeout(timer))
       .then(
-        (value) => alive && setTree({ value }),
+        (value) => alive && setTree({ branch, value }),
         (error: unknown) =>
           alive &&
-          setTree((known) => (known.value && branch === 'main' ? known : error instanceof Unpaid ? { unavailable: error.message } : { error: message(error) })),
+          setTree((known) =>
+            known.value && known.branch === branch
+              ? known
+              : error instanceof Unpaid
+                ? { branch, unavailable: error.message }
+                : { branch, error: message(error) },
+          ),
       )
     return () => {
       alive = false
@@ -635,39 +705,15 @@ export function Code(props: { repo: Repo | null; swarm: string }) {
 
   const value = tree.value
   const head = value?.commits[0]
-  const activeCommit = selectedCommit ?? head?.sha ?? null
+  const activeCommit = !selectedCommit
+    ? head?.sha
+    : /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(selectedCommit) || value?.commits.some((commit) => commit.sha === selectedCommit)
+      ? selectedCommit
+      : undefined
   const defaultFile = useMemo(() => (value ? pickDefaultFile(value) : undefined), [value])
   const urlFile = queryPath && value?.files.includes(queryPath) ? queryPath : undefined
-  const open = picked && picked.query === queryPath && value?.files.includes(picked.file) ? picked.file : (urlFile ?? defaultFile)
-
-  useEffect(() => {
-    if (tab !== 'commits' || !activeCommit || !repo) return
-    if (value?.diff && activeCommit === head?.sha) {
-      setDiffFiles(value.diff)
-      setDiffLoading(false)
-      setDiffError('')
-      return
-    }
-    let alive = true
-    setDiffLoading(true)
-    setDiffError('')
-    void fetched<{ files?: DiffFile[] }>(local(swarm) + '/diff?ref=' + encodeURIComponent(activeCommit))
-      .then((body) => {
-        if (alive) setDiffFiles(body.files ?? [])
-      })
-      .catch((error: unknown) => {
-        if (alive) {
-          setDiffFiles(null)
-          setDiffError(message(error))
-        }
-      })
-      .finally(() => {
-        if (alive) setDiffLoading(false)
-      })
-    return () => {
-      alive = false
-    }
-  }, [activeCommit, head?.sha, repo, swarm, tab, value?.diff])
+  const open = urlFile ?? defaultFile
+  const diffs = useMemo(() => new Capped<string, Promise<DiffFile[]>>(Limits.WebCode.commitsMost), [swarm, repo?.name])
 
   if (!repo)
     return (
@@ -679,22 +725,17 @@ export function Code(props: { repo: Repo | null; swarm: string }) {
   const commands = cloneCommands(repo)
   const nv = commands.nanoversion
   const webRoot = commands.web
-  const branchList = branches.length ? branches : [{ name: 'main', sha: head?.sha ?? '' }]
+  const branchList = branches.some((item) => item.name === 'main') ? branches : [{ name: 'main', sha: '' }, ...branches]
   const commitCount = value?.commits.length ?? 0
   const fileCount = value?.files.length ?? 0
 
   const switchBranch = (next: string) => {
     if (next === branch) return
-    setBranch(next)
-    setPicked(undefined)
-    setDrawerOpen(false)
-    setSelectedCommit(null)
-    setDiffFiles(null)
-    setTree({})
+    choose({ branch: next, commit: tab === 'commits' ? '' : null })
   }
 
   const selectFile = (path: string) => {
-    setPicked({ file: path, query: queryPath })
+    if (path !== open || (queryPath && !urlFile)) choose({ file: path })
     setDrawerOpen(false)
   }
 
@@ -734,7 +775,7 @@ export function Code(props: { repo: Repo | null; swarm: string }) {
             <button
               aria-selected={tab === 'files'}
               className={tab === 'files' ? 'repo-tab is-active' : 'repo-tab'}
-              onClick={() => setTab('files')}
+              onClick={() => tab !== 'files' && choose({ commit: null })}
               role="tab"
               type="button"
             >
@@ -743,10 +784,7 @@ export function Code(props: { repo: Repo | null; swarm: string }) {
             <button
               aria-selected={tab === 'commits'}
               className={tab === 'commits' ? 'repo-tab is-active' : 'repo-tab'}
-              onClick={() => {
-                setTab('commits')
-                if (!selectedCommit && head) setSelectedCommit(head.sha)
-              }}
+              onClick={() => tab !== 'commits' && choose({ commit: head?.sha ?? '' })}
               role="tab"
               type="button"
             >
@@ -771,7 +809,7 @@ export function Code(props: { repo: Repo | null; swarm: string }) {
           <button
             className="repo-again"
             onClick={() => {
-              setTree({})
+              setTree({ branch })
               setStirs((count) => count + 1)
             }}
             type="button"
@@ -790,15 +828,7 @@ export function Code(props: { repo: Repo | null; swarm: string }) {
           <div className="repo-latest">
             <div className="repo-latest-main">
               <span aria-hidden="true" className="repo-latest-dot" />
-              <button
-                className="repo-latest-text repo-latest-btn"
-                onClick={() => {
-                  setSelectedCommit(head.sha)
-                  setTab('commits')
-                }}
-                title="View commit diff"
-                type="button"
-              >
+              <button className="repo-latest-text repo-latest-btn" onClick={() => choose({ commit: head.sha })} title="View commit diff" type="button">
                 {head.message.split('\n')[0]}
               </button>
             </div>
@@ -814,6 +844,11 @@ export function Code(props: { repo: Repo | null; swarm: string }) {
               {head.date && <span>{ago(Date.parse(head.date), now)}</span>}
             </div>
           </div>
+          {queryPath && !urlFile && open && (
+            <p className="repo-quiet" role="status">
+              The requested file isn't listed on this branch. Showing {open} instead.
+            </p>
+          )}
           {!fileCount ? (
             <p className="repo-quiet">No files in this branch yet.</p>
           ) : (
@@ -825,7 +860,7 @@ export function Code(props: { repo: Repo | null; swarm: string }) {
                 </div>
                 <Files files={value.files} id={'repo-' + swarm + '-' + branch} onOpen={selectFile} open={open} />
               </aside>
-              <div className="repo-view">
+              <div className="repo-view" key={open}>
                 {open ? (
                   <Viewer
                     branch={branch}
@@ -855,7 +890,8 @@ export function Code(props: { repo: Repo | null; swarm: string }) {
                 <button
                   className={active ? 'repo-commit is-active' : 'repo-commit'}
                   key={commit.sha}
-                  onClick={() => setSelectedCommit(commit.sha)}
+                  aria-current={active || undefined}
+                  onClick={() => !active && choose({ commit: commit.sha })}
                   type="button"
                 >
                   <span className="repo-commit-msg">{commit.message.split('\n')[0]}</span>
@@ -868,37 +904,21 @@ export function Code(props: { repo: Repo | null; swarm: string }) {
               )
             })}
           </div>
-          <div className="repo-diff">
+          <div className="repo-diff" key={activeCommit}>
             {activeCommit && (
               <div className="repo-diff-head">
                 <span>
                   Commit <code>{activeCommit.slice(0, Limits.Web.commitChars)}</code>
                 </span>
                 {nv && (
-                  <a className="repo-sha-link" href={webRoot + '/changeset/' + activeCommit} rel="noreferrer" target="_blank">
+                  <a className="repo-sha-link" href={webRoot + '/changeset/' + encodeURIComponent(activeCommit)} rel="noreferrer" target="_blank">
                     Full diff on nanoversion ↗
                   </a>
                 )}
               </div>
             )}
-            {diffLoading && <p className="repo-quiet">Loading diff…</p>}
-            {diffError && !diffLoading && <p className="repo-quiet">{diffError}</p>}
-            {!diffLoading && !diffError && diffFiles && !diffFiles.length && <p className="repo-quiet">No file changes in this commit.</p>}
-            {!diffLoading &&
-              !diffError &&
-              diffFiles?.map((item) => (
-                <article className="repo-diff-file" key={item.path}>
-                  <header className="repo-diff-file-head">
-                    <span>{item.path}</span>
-                    <span className="repo-diff-stats">
-                      {item.state && <em>{item.state}</em>}
-                      {item.additions > 0 && <b className="repo-stat-add">+{item.additions}</b>}
-                      {item.deletions > 0 && <b className="repo-stat-del">-{item.deletions}</b>}
-                    </span>
-                  </header>
-                  <PatchLines patch={item.patch} />
-                </article>
-              ))}
+            {!activeCommit && <p className="repo-quiet">Invalid commit. Choose a commit from the list.</p>}
+            {activeCommit && <Diff cache={diffs} preset={activeCommit === head.sha ? value.diff : undefined} sha={activeCommit} swarm={swarm} />}
           </div>
         </div>
       )}

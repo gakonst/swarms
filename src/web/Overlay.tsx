@@ -6,6 +6,63 @@ const gap = Limits.WebOverlay.gap
 
 const edge = Limits.WebOverlay.edge
 
+export function useLayer(active: boolean, onClose: () => void) {
+  const close = useRef(onClose)
+  close.current = onClose
+  useLayoutEffect(() => {
+    if (!active) return
+    const mark = Math.random().toString(Limits.WebOverlay.markRadix).slice(2)
+    const marked = () => (history.state as { overlay?: string } | null)?.overlay === mark
+    const popped = () => {
+      if (!marked()) close.current()
+    }
+    const state = history.state as { depth?: number } | null
+    history.pushState({ ...state, depth: (state?.depth ?? 0) + 1, overlay: mark }, '')
+    addEventListener('popstate', popped)
+    return () => {
+      removeEventListener('popstate', popped)
+      if (marked()) history.back()
+    }
+  }, [active])
+}
+
+export function useDialog(onClose: () => void, mounted = true) {
+  const card = useRef<HTMLDivElement>(null)
+  const close = useRef(onClose)
+  close.current = onClose
+  const [back] = useState(() => (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : undefined))
+  useLayoutEffect(() => {
+    const own = card.current
+    if (!mounted || !own) return
+    const controls = () =>
+      Array.from(own.querySelectorAll<HTMLElement>('a[href], button, input, textarea, select, [tabindex]')).filter(
+        (item) => item.tabIndex >= 0 && !item.matches(':disabled') && item.getClientRects().length,
+      )
+    if (!own.contains(document.activeElement)) controls()[0]?.focus({ preventScroll: true })
+    const key = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || (!own.contains(event.target as Node) && event.target !== document.body)) return
+      if (event.key === 'Escape') {
+        event.stopPropagation()
+        event.preventDefault()
+        close.current()
+      } else if (event.key === 'Tab') {
+        const items = controls()
+        if (!own.contains(document.activeElement) || document.activeElement === (event.shiftKey ? items[0] : items.at(-1))) {
+          event.preventDefault()
+          const next = event.shiftKey ? items.at(-1) : items[0]
+          next?.focus()
+        }
+      }
+    }
+    document.addEventListener('keydown', key)
+    return () => {
+      document.removeEventListener('keydown', key)
+      if (back?.isConnected) back.focus({ preventScroll: true })
+    }
+  }, [mounted])
+  return card
+}
+
 export function Overlay(props: {
   anchor?: HTMLElement | null | undefined
   children: ReactNode
@@ -14,29 +71,12 @@ export function Overlay(props: {
   onClose: () => void
   sheet?: boolean | undefined
 }) {
-  const card = useRef<HTMLDivElement>(null)
-  const close = useRef(props.onClose)
-  close.current = props.onClose
   const [mounted, setMounted] = useState(false)
+  const card = useDialog(props.onClose, mounted)
   const [at, setAt] = useState<{ left: number; top: number } | undefined>()
   const anchor = props.sheet ? undefined : props.anchor
-  useEffect(() => {
-    setMounted(true)
-    const escape = (event: KeyboardEvent) => event.key === 'Escape' && close.current()
-    const mark = Math.random().toString(Limits.WebOverlay.markRadix).slice(2)
-    const marked = () => (history.state as { overlay?: string } | null)?.overlay === mark
-    const popped = () => {
-      if (!marked()) close.current()
-    }
-    history.pushState({ ...(history.state as object | null), overlay: mark }, '')
-    addEventListener('keydown', escape)
-    addEventListener('popstate', popped)
-    return () => {
-      removeEventListener('keydown', escape)
-      removeEventListener('popstate', popped)
-      if (marked()) history.back()
-    }
-  }, [])
+  useLayer(true, props.onClose)
+  useEffect(() => setMounted(true), [])
   useLayoutEffect(() => {
     const own = card.current
     if (!anchor || !own) return

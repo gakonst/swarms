@@ -30,7 +30,8 @@ export { flip, held } from './outbox.ts'
 export function send(swarm: string, message: number, emoji: string, on: boolean, me = '') {
   if (on) remember(emoji)
   const land = Outbox.fly(swarm, message, emoji, me, on)
-  return Api.react(swarm, message, { emoji, on }).then(
+  const request = land.post(() => Api.react(swarm, message, { emoji, on }))
+  return request.then(
     (done) => {
       land()
       return Outbox.held(swarm, message, done.reactions)

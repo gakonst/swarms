@@ -1,5 +1,6 @@
 import { Hono } from 'hono'
 import * as Artifacts from './Artifacts.ts'
+import { within } from './Clock.ts'
 import * as Code from './Code.ts'
 import * as Edge from './Edge.ts'
 import * as Feedback from './Feedback.ts'
@@ -219,12 +220,12 @@ app.post('/api/swarms', async (c) =>
 app.get('/api/swarms/:id', async (c) => {
   const id = c.req.param('id')
   const salt = Edge.minute()
-  const first = Edge.asked(c.req.raw, 'sd') ? await Operations.stamp(c.env, id) : undefined
+  const first = Edge.asked(c.req.raw, 'sd') ? await within(Operations.stamp(c.env, id), Limits.Operations.viewPatienceMs) : undefined
   const early = first && Edge.tag('sd', c.req.raw, first.version, salt)
   if (early && Edge.matches(c.req.raw, early)) return Edge.unchanged(early)
   const shown = await Operations.stamped(c.env, { swarm: id }, c.req.query('feed') !== '0')
   if (!shown.ok) return Problem.json(shown)
-  return Edge.tagged(c.json(shown.value.detail), early || (shown.value.stamp.quiet ? Edge.tag('sd', c.req.raw, shown.value.stamp.version, salt) : undefined))
+  return Edge.tagged(c.json(shown.value.detail), shown.value.stamp.quiet ? Edge.tag('sd', c.req.raw, shown.value.stamp.version, salt) : undefined)
 })
 
 app.patch('/api/swarms/:id', async (c) =>
@@ -276,12 +277,12 @@ app.get('/api/swarms/:id/artifacts', async (c) => Problem.respond(await Operatio
 app.get('/api/swarms/:id/chat', async (c) => {
   const id = c.req.param('id')
   const salt = `${Edge.minute()}|${c.req.header('authorization') ?? ''}`
-  const first = Edge.asked(c.req.raw, 'sc') ? await Operations.stamp(c.env, id) : undefined
+  const first = Edge.asked(c.req.raw, 'sc') ? await within(Operations.stamp(c.env, id), Limits.Operations.viewPatienceMs) : undefined
   const early = first && Edge.tag('sc', c.req.raw, first.version, salt)
   if (early && Edge.matches(c.req.raw, early)) return Edge.unchanged(early)
   const heard = await Operations.listened(c.env, { ...c.req.query(), swarm: id }, await Sessions.who(c.env, c.req.raw))
   if (!heard.ok) return Problem.json(heard)
-  return Edge.tagged(c.json(heard.value.room), early || (heard.value.stamp.quiet ? Edge.tag('sc', c.req.raw, heard.value.stamp.version, salt) : undefined))
+  return Edge.tagged(c.json(heard.value.room), heard.value.stamp.quiet ? Edge.tag('sc', c.req.raw, heard.value.stamp.version, salt) : undefined)
 })
 
 app.post('/api/swarms/:id/chat', async (c) =>

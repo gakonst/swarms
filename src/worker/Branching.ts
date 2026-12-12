@@ -1,9 +1,22 @@
 import * as Memo from '../shared/Memo.ts'
+import { clip } from '../shared/Trail.ts'
 import * as Runtime from './Runtime.ts'
 import * as Store from './Store.ts'
 import type { Swarm } from './Swarm.ts'
 import * as Work from './Work.ts'
 import * as Limits from '../shared/Limits.ts'
+
+export function names(list: readonly Runtime.Subagent[]) {
+  const used = new Set<string>()
+  const names = new Map<number, string>()
+  for (const branch of [...list].sort((a, b) => a.agent_id - b.agent_id)) {
+    const role = clip(branch.role.trim() || `subagent ${branch.agent_id}`, Limits.SharedTrail.speaker)
+    const who = used.has(role) ? `${role} #${branch.agent_id}` : role
+    used.add(who)
+    names.set(branch.agent_id, who)
+  }
+  return names
+}
 
 export function unspent(branch: Pick<Runtime.Subagent, 'budget_usd' | 'spent_usd'>) {
   if (branch.budget_usd === undefined || !Number.isFinite(branch.budget_usd) || branch.budget_usd < 0) return null

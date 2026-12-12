@@ -18,6 +18,9 @@ export function SignIn(props: { config: Config | undefined; onClose: () => void;
   done.current = props.onDone ?? props.onClose
   const signed = !!wallet.session
   useEffect(() => {
+    if (!signed && config) Wallet.warm(config)
+  }, [config, signed])
+  useEffect(() => {
     if (signed && !was.current) done.current()
   }, [signed])
   return (

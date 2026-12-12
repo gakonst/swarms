@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import * as Api from './api.ts'
+import * as Site from '../shared/Site.ts'
+import * as Nickname from '../shared/Nickname.ts'
 import { usePath } from './router.tsx'
 import { type Persona, persona, personas } from './stage.ts'
 import './sandbox.css'
@@ -16,7 +18,7 @@ const scenarios: readonly { id: string; label: string; tag: string }[] = [
 ]
 
 function buildUrl(targetPath: string, nextPersona: Persona) {
-  const url = new URL(targetPath, location.origin)
+  const url = new URL(Site.at(targetPath), location.origin)
   url.searchParams.set('fixture', '')
   url.searchParams.set('as', nextPersona)
   return `${url.pathname}${url.search.replace(/([?&]fixture)=(?=&|$)/, '$1')}${url.hash}`
@@ -30,11 +32,10 @@ export function Sandbox() {
   if (!Api.fixture) return null
 
   const active = personas.find((item) => item.id === persona) ?? personas[0]!
-  const swarmMatch = /^\/s\/([^/?#]+)/.exec(path)
-  const activeSwarm = swarmMatch?.[1] ? decodeURIComponent(swarmMatch[1]) : undefined
+  const activeSwarm = Nickname.direct(path)?.id
 
   const switchPersona = (next: Persona) => {
-    location.assign(buildUrl(`${location.pathname}${location.hash}`, next))
+    location.assign(buildUrl(`${location.pathname}${location.search}${location.hash}`, next))
   }
 
   const pushUpdate = () => {
@@ -109,7 +110,7 @@ export function Sandbox() {
         </div>
       ) : null}
 
-      <button aria-expanded={open} className="sandbox-pill" onClick={() => setOpen((value) => !value)} type="button">
+      <button aria-label={`Workbench · ${active.short}`} aria-expanded={open} className="sandbox-pill" onClick={() => setOpen((value) => !value)} type="button">
         <span aria-hidden="true" className="sandbox-dot" />
         <span>Workbench · {active.short}</span>
       </button>

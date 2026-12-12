@@ -141,10 +141,12 @@ export async function pay(run: Run) {
     }
     const need = units(run.amount)
     const pick = () => run.picked ?? choose(run.amount, Wallet.snapshot().balances)
+    if (Wallet.snapshot().balances[pick()] === undefined) await Wallet.refresh(config)
     if ((Wallet.snapshot().balances[pick()] ?? 0n) < need) {
       const added = await run.add()
       if (added?.at === 'failed') throw new Error(added.error)
       if (added?.at !== 'added') throw new Error('You closed the funding window.')
+      if ((Wallet.snapshot().balances[pick()] ?? 0n) < need) await Wallet.refresh(config)
       if ((Wallet.snapshot().balances[pick()] ?? 0n) < need) throw new Error('Your balance is less than the amount.')
     }
     const target = await run.target()
@@ -307,7 +309,7 @@ export function Fuel(props: {
 
   return (
     <div className="fuel" data-at={seen.at} data-size={props.compact ? 'compact' : undefined}>
-      <AmountPick disabled={!seen.edits} least={Number(minimum)} onChange={setAmount} value={amount} />
+      <AmountPick disabled={!seen.edits} focus={props.focus} least={Number(minimum)} onChange={setAmount} value={amount} />
       <p className="fuel-buys">{buys}</p>
       {props.extra}
       {seen.note && (

@@ -367,10 +367,11 @@ export function useKept(slot: string, open: () => void) {
   const opener = useRef(open)
   opener.current = open
   useEffect(() => {
+    if (act.at === 'counted' && !act.started && !act.parent) return opener.current()
     if (!owed || shown.has(owed.hash)) return
     shown.add(owed.hash)
     opener.current()
-  }, [owed])
+  }, [act, owed])
 }
 
 export function useFlow(slot: string) {

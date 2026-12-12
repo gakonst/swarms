@@ -7,19 +7,18 @@ import * as Setup from '../shared/Setup.ts'
 import * as Status from '../shared/Status.ts'
 import type * as Tree from '../shared/Tree.ts'
 import { Alert, explain } from './Alert.tsx'
-import * as Api from './api.ts'
 import { ConnectRow } from './Connect.tsx'
 import { signed, spent, usd } from './format.ts'
 import { board } from './Home.tsx'
-import { useFunding, usePoll, useWallet } from './hooks.ts'
+import { useFunding, useWallet } from './hooks.ts'
 import * as Local from './local.ts'
 import { Inline } from './Markdown.tsx'
 import * as Now from './now.ts'
-import { Overlay } from './Overlay.tsx'
+import { Overlay, useLayer } from './Overlay.tsx'
 import { mine } from './Profile.tsx'
 import { Avatar } from './Room.tsx'
 import { Link, navigate, usePath } from './router.tsx'
-import { Opener, Palette, remember, useShortcut } from './Search.tsx'
+import { Opener, Palette, remember, show, useShortcut } from './Search.tsx'
 import { SignIn } from './SignIn.tsx'
 import * as Wallet from './wallet.ts'
 import * as Wire from './wire.ts'
@@ -44,7 +43,8 @@ export function swarmStatus(swarm: Summary, detail: Detail | undefined, head: Tr
   const isPlan = Setup.planned(swarm.setup)
 
   if (detail) {
-    const described = Now.describe(detail)
+    const source = head ? { ...detail, inFlight: head.inFlight } : detail
+    const described = Now.describe(source)
     const members = detail.lenderPool?.members ?? []
     const lenderCount = Math.max(detail.lenders?.length ?? 0, members.length)
     const allResting = members.length > 0 && members.every((member) => member.resting !== null && member.resting > now)
@@ -129,6 +129,12 @@ function useChannelKeys(items: readonly Summary[], current: string | undefined) 
   useEffect(() => {
     const listener = (event: KeyboardEvent) => {
       if (!event.altKey || event.metaKey || event.ctrlKey || event.defaultPrevented || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return
+      if (
+        event.isComposing ||
+        (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable]')) ||
+        document.querySelector('[aria-modal="true"]')
+      )
+        return
       const { current, items } = latest.current
       const next = items.find(
         (swarm) =>
@@ -189,7 +195,7 @@ function Yours(props: { config: Config | undefined; onClose: () => void }) {
       )}
       {props.config?.ownAi !== false && <ConnectRow />}
       <div className="yours-row">
-        <Link className="yours-link" to={mine(wallet.account, wallet.address)}>
+        <Link className="yours-link" replace to={mine(wallet.account, wallet.address)}>
           Your profile
         </Link>
         <button
@@ -213,10 +219,6 @@ export function Account(props: { config: Config | undefined }) {
   const [signing, setSigning] = useState(false)
   const token = wallet.session?.token
   const known = !!wallet.account
-  const out = !wallet.address
-  useEffect(() => {
-    if (props.config && out) Wallet.warm(props.config)
-  }, [props.config, out])
   useEffect(() => {
     if (token && !known) void Wallet.identify()
   }, [token, known])
@@ -255,14 +257,15 @@ export function Account(props: { config: Config | undefined }) {
   )
 }
 
-function DockSwarm(props: { active: boolean; eager: boolean; head: Tree.Headline | undefined; swarm: Summary }) {
+function DockSwarm(props: { active: boolean; drawer: boolean; head: Tree.Headline | undefined; swarm: Summary }) {
   const swarm = props.swarm
-  const [detail] = usePoll(() => Api.swarm(swarm.id, false), null, swarm.id, props.eager || !!Local.row(swarm.id))
-  const state = swarmStatus(swarm, detail.data, props.head)
+  const row = Local.useRow(swarm.id, () => undefined)
+  const detail = row?.state === 'fresh' ? (row.value as Detail) : undefined
+  const state = swarmStatus(swarm, detail && detail.updatedAt >= swarm.updatedAt ? detail : undefined, props.head)
   const tip = [swarm.title, state.badge, state.accounts].filter(Boolean).join(' · ')
   return (
     <li>
-      <Link className="dock-row dock-swarm" lit={props.active} title={tip} to={Nickname.path(swarm)}>
+      <Link className="dock-row dock-swarm" lit={props.active} replace={props.drawer} title={tip} to={Nickname.path(swarm)}>
         <i aria-hidden="true" className="dock-dot" data-tone={state.tone} />
         <Inline className="dock-name" text={swarm.title} />
         {state.short && (
@@ -278,6 +281,7 @@ function DockSwarm(props: { active: boolean; eager: boolean; head: Tree.Headline
 function Side(props: {
   config: Config | undefined
   current: string | undefined
+  drawer: boolean
   heads: Listing['heads'] | undefined
   items: readonly Summary[]
   loading: boolean
@@ -286,7 +290,7 @@ function Side(props: {
   return (
     <nav aria-label="Swarms" className="dock">
       <div className="dock-top">
-        <Link className="dock-brand" label="Swarms" to="/">
+        <Link className="dock-brand" label="Swarms" replace={props.drawer} to="/">
           <Mark />
           <span aria-hidden="true">Swarms</span>
         </Link>
@@ -306,27 +310,21 @@ function Side(props: {
       <div className="dock-body">
         {props.items.length > 0 && <div className="dock-section">Swarms</div>}
         <ol className="dock-list" data-loading={props.loading || undefined}>
-          {props.items.map((swarm, index) => (
-            <DockSwarm
-              active={props.current === swarm.id}
-              eager={index < Limits.WebHome.liveMost}
-              head={props.heads?.[swarm.id]}
-              key={swarm.id}
-              swarm={swarm}
-            />
+          {props.items.map((swarm) => (
+            <DockSwarm active={props.current === swarm.id} drawer={props.drawer} head={props.heads?.[swarm.id]} key={swarm.id} swarm={swarm} />
           ))}
         </ol>
       </div>
       <div className="dock-foot">
         <div className="dock-actions">
-          <Link className="dock-row dock-start" lit={props.path === '/new'} to="/new">
+          <Link className="dock-row dock-start" lit={props.path === '/new'} replace={props.drawer} to="/new">
             <span aria-hidden="true" className="dock-glyph">
               +
             </span>
             <span className="dock-name">Start a swarm</span>
           </Link>
           {props.config?.ownAi !== false && (
-            <Link className="dock-row dock-ai" lit={props.path === '/me/ai'} to="/me/ai">
+            <Link className="dock-row dock-ai" lit={props.path === '/me/ai'} replace={props.drawer} to="/me/ai">
               <span aria-hidden="true" className="dock-glyph">
                 ✦
               </span>
@@ -382,15 +380,25 @@ export function useSwipe(handlers: { edge?: (() => void) | undefined; left?: (()
 export function Shell(props: { channel: string | undefined; children: ReactNode; config: Config | undefined }) {
   const path = usePath()
   const [listing, setListing] = useState(false)
-  useEffect(() => setListing(false), [path])
+  const searching = useShortcut()
+  useLayer(listing || searching, () => {
+    setListing(false)
+    show(false)
+  })
   const swiped = useSwipe(listing ? { left: () => setListing(false) } : { edge: () => setListing(true) })
   useEffect(() => {
     if (!listing) return
+    const phone = matchMedia('(max-width: 899px)')
+    const hide = () => setListing(false)
     const listener = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setListing(false)
+      if (event.key === 'Escape' && !event.defaultPrevented) hide()
     }
+    phone.addEventListener('change', hide)
     addEventListener('keydown', listener)
-    return () => removeEventListener('keydown', listener)
+    return () => {
+      phone.removeEventListener('change', hide)
+      removeEventListener('keydown', listener)
+    }
   }, [listing])
   const list = Wire.useSwarms()
   const items = channels(list.data).filter((swarm) => !swarm.archivedAt)
@@ -398,7 +406,6 @@ export function Shell(props: { channel: string | undefined; children: ReactNode;
     if (props.channel) remember(props.channel)
   }, [props.channel])
   useChannelKeys(items, props.channel)
-  useShortcut()
   return (
     <div
       className="hub"
@@ -419,12 +426,12 @@ export function Shell(props: { channel: string | undefined; children: ReactNode;
         </svg>
       </button>
       <div className="drawer" id="channels">
-        <Side config={props.config} current={props.channel} heads={list.data?.heads} items={items} loading={!list.data} path={path} />
+        <Side config={props.config} current={props.channel} drawer={listing} heads={list.data?.heads} items={items} loading={!list.data} path={path} />
       </div>
       <div className="hub-main" inert={listing || undefined}>
         {props.children}
       </div>
-      <Palette />
+      {searching && <Palette />}
     </div>
   )
 }

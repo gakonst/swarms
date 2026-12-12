@@ -8,7 +8,7 @@ import * as Grove from './grove.ts'
 import { Branches } from './Branches.tsx'
 import { Composer } from './Channel.tsx'
 import { Compose } from './Compose.tsx'
-import { Code, useWarmCode } from './Repo.tsx'
+import { Code, warmCode } from './Repo.tsx'
 import { Divider } from './Divider.tsx'
 import { ago, usd } from './format.ts'
 import { Headline, Since } from './Headline.tsx'
@@ -76,7 +76,6 @@ const closed: Panel = { at: 'none' }
 export function TreePage(props: { config: Config | undefined; detail: Detail; id: string; nid: string | undefined; view: Tab }) {
   const id = props.id
   const view = props.view
-  useWarmCode()
   const selected = props.nid ?? 'root'
   const thread = props.nid !== undefined && props.nid !== 'root'
   const base = useBase(id)
@@ -395,7 +394,7 @@ export function TreePage(props: { config: Config | undefined; detail: Detail; id
         <button className="head-item" onClick={() => show('results')} role="menuitem" type="button">
           Results
         </button>
-        <button className="head-item" onClick={() => show('code')} role="menuitem" type="button">
+        <button className="head-item" onFocus={warmCode} onPointerEnter={warmCode} onClick={() => show('code')} role="menuitem" type="button">
           Code
         </button>
       </Head>

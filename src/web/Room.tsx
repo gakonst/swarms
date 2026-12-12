@@ -37,19 +37,26 @@ import { Capped } from './capped.ts'
 const kept = new Capped<string, { members: readonly Member[]; messages: readonly Said[] }>(Limits.WebCache.roomsMost)
 
 const draftKey = (id: string) => `swarms_draft:${id}`
+const targetKey = (id: string) => `swarms_target:${id}`
 
 export function draft(id: string) {
   try {
-    return localStorage.getItem(draftKey(id)) ?? ''
+    const text = localStorage.getItem(draftKey(id))
+    return text ? { ai: localStorage.getItem(targetKey(id)) === 'ai', text } : undefined
   } catch {
-    return ''
+    return undefined
   }
 }
 
-export function keepDraft(id: string, text: string) {
+export function keepDraft(id: string, text: string, ai: boolean) {
   try {
-    if (text.trim()) localStorage.setItem(draftKey(id), text)
-    else localStorage.removeItem(draftKey(id))
+    if (text.trim()) {
+      localStorage.setItem(targetKey(id), ai ? 'ai' : 'chat')
+      localStorage.setItem(draftKey(id), text)
+    } else {
+      localStorage.removeItem(draftKey(id))
+      localStorage.removeItem(targetKey(id))
+    }
   } catch {}
 }
 
@@ -412,13 +419,16 @@ export const Room = memo(function Room(props: {
   const [all, setAll] = useState(false)
   const [detailOpen, setDetailOpen] = useState(false)
   const [allThreads, setAllThreads] = useState(true)
+  useLayoutEffect(() => {
+    if (matchMedia('(max-width: 899px)').matches) setAllThreads(false)
+  }, [])
   const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(() => new Set())
   const [problem, setProblem] = useState<{ text: string }>()
-  const [fresh, setFresh] = useState(0)
+  const [unread, setUnread] = useState<{ count: number; first: string }>()
   const [scrolledUp, setScrolledUp] = useState(false)
-  const [railIndex, setRailIndex] = useState(-1)
+  const [visibleIndex, setVisibleIndex] = useState(-1)
+  const [selectedKey, setSelectedKey] = useState<string>()
   const [flashed, setFlashed] = useState<string | null>(null)
-  const [firstNewId, setFirstNewId] = useState<string | null>(null)
   const [picking, setPicking] = useState<{ anchor: HTMLElement; id: number }>()
   const list = useRef<HTMLDivElement>(null)
   const sender = useRef<HTMLButtonElement>(null)
@@ -427,7 +437,7 @@ export const Room = memo(function Room(props: {
   const metrics = useRef<Scroll.Metrics>({ client: 0, height: 0, top: 0 })
   const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const glideTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const primed = useRef(false)
+  const previousEnd = useRef<string | undefined>(undefined)
   const last = useRef(0)
   const typed = useRef(0)
   const fetched = useRef(0)
@@ -529,12 +539,10 @@ export const Room = memo(function Room(props: {
 
   const drafts = Outbox.useDrafts(`room:${id}`)
   const outbox = Outbox.shown(`room:${id}`, messages, drafts)
-  const landed = outbox.landed.join()
+  const landed = outbox.confirmed.join()
   useEffect(() => {
-    for (const client of outbox.landed) Outbox.forget(client)
+    for (const client of outbox.confirmed) Outbox.forget(client)
   }, [landed])
-  const tail = outbox.shown.at(-1)
-  const newest = tail ? Outbox.key(tail) : undefined
 
   const shownItems = props.board === undefined ? merged(props.swarm.board?.items ?? [], older) : []
   const aiPlace = board ? `thread:${id}:${board.root}` : ''
@@ -580,18 +588,6 @@ export const Room = memo(function Room(props: {
 
   useLayoutEffect(() => {
     const element = list.current
-    if (!element || (newest === undefined && newestAi === undefined)) return
-    if (intent.current === 'following') followBottom()
-    else if (primed.current) {
-      setFresh((count) => count + 1)
-      const arrived = newest !== undefined ? String(newest) : newestAi ? 'ai:' + newestAi : null
-      if (arrived) setFirstNewId((previous) => previous ?? arrived)
-    }
-    primed.current = true
-  }, [newest, newestAi])
-
-  useLayoutEffect(() => {
-    const element = list.current
     if (element && props.visible && intent.current === 'following') followBottom()
   }, [props.visible, props.agents?.length, props.swarm.board?.items.length])
 
@@ -621,10 +617,15 @@ export const Room = memo(function Room(props: {
     if (!restored.current) {
       restored.current = true
       const kept = draft(id)
-      if (kept) return setText(kept)
+      if (kept) {
+        setAi(kept.ai)
+        setText(kept.text)
+        setCaret(kept.text.length)
+        return
+      }
     }
-    keepDraft(id, text)
-  }, [id, text])
+    keepDraft(id, text, ai)
+  }, [id, text, ai])
 
   const [ready, setReady] = useState(false)
   const placed = useCallback((element: HTMLTextAreaElement | null) => {
@@ -665,7 +666,7 @@ export const Room = memo(function Room(props: {
         .slice(0, Limits.WebRoom.options)
     : []
   const steering = (props.steer !== false || asks) && (ai || Mention.steers(text))
-  const idea = ai ? text.replace(/\s+/g, ' ').trim() : Mention.idea(text)
+  const idea = Mention.idea(text)
   const typers = Object.entries(typing)
     .filter(([address, until]) => until > now && address !== me?.address)
     .map(([address]) => handleOf(address))
@@ -699,14 +700,19 @@ export const Room = memo(function Room(props: {
   const starter = props.swarm.creator?.toLowerCase()
   const role = (address: string) => (starter && address.toLowerCase() === starter ? 'starter' : null)
 
-  const post = (body: string, steer?: Said['steer']) => {
-    if (!mine) return false
+  const submitted = () => {
     setProblem(undefined)
-    setAll(true)
     intent.current = 'following'
-    setFresh(0)
+    setSelectedKey(undefined)
+    setUnread(undefined)
     setText('')
     setCaret(0)
+  }
+
+  const post = (body: string, steer?: Said['steer']) => {
+    if (!mine) return false
+    submitted()
+    setAll(true)
     Outbox.send(`room:${id}`, { after: last.current, author: mine.address, steer: steer ?? undefined, text: body })
     return true
   }
@@ -729,11 +735,7 @@ export const Room = memo(function Room(props: {
     }
     if (steering && board && props.board === undefined) {
       if (idea.length < Limits.Operations.steerLeastChars) return setProblem({ text: 'Say what the AI should do.' })
-      setProblem(undefined)
-      intent.current = 'following'
-      setFresh(0)
-      setText('')
-      setCaret(0)
+      submitted()
       Outbox.send(`thread:${id}:${board.root}`, { after: board.root, author: mine.address, parent: board.root, text: idea })
       return true
     }
@@ -749,6 +751,7 @@ export const Room = memo(function Room(props: {
   }
 
   const keys = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.nativeEvent.isComposing || event.shiftKey) return
     if (options.length) {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault()
@@ -761,11 +764,12 @@ export const Room = memo(function Room(props: {
         return
       }
       if (event.key === 'Escape') {
+        event.preventDefault()
         setClosed(true)
         return
       }
     }
-    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && !matchMedia('(pointer: coarse)').matches) {
+    if (event.key === 'Enter' && !matchMedia('(pointer: coarse)').matches) {
       event.preventDefault()
       press()
     }
@@ -822,6 +826,18 @@ export const Room = memo(function Room(props: {
   const halt = board?.halt
   const hidden = (item: Said) => !!board && (item.id === board.root || (halt?.why === 'stuck' && item.text.trim() === halt.question.trim()))
   const listed = rows(outbox.shown, now, board ? shownItems : undefined, hidden)
+  const newest = listed.at(-1)?.key
+  useLayoutEffect(() => {
+    const previous = previousEnd.current
+    previousEnd.current = newest
+    if (intent.current === 'following') return followBottom()
+    if (previous === undefined || previous === newest) return
+    const at = listed.findIndex((row) => row.key === previous)
+    if (at < 0) return
+    const arrived = listed.slice(at + 1).filter((row) => row.kind !== 'day')
+    const first = arrived[0]
+    if (first) setUnread((current) => ({ count: (current?.count ?? 0) + arrived.length, first: current?.first ?? first.key }))
+  }, [newest, newestAi])
   const peers = board?.peers ?? []
   const cutAt = listed.map((row) => row.kind !== 'day').lastIndexOf(true)
   const folded = props.board !== undefined && !all && props.thread === undefined && cutAt > 0
@@ -861,15 +877,26 @@ export const Room = memo(function Room(props: {
     const next = railItems[i + 1]!
     if (current.kind === 'prompt' && next.kind === 'ai') current.reply = next.text
   }
+  const selectedIndex = selectedKey === undefined ? -1 : railItems.findIndex((item) => item.id === selectedKey)
+  const railIndex = selectedIndex >= 0 ? selectedIndex : visibleIndex
+  const release = () => {
+    setSelectedKey(undefined)
+    if (intent.current === 'gliding') intent.current = 'reading'
+  }
   const jumpToKey = useCallback(
     (key: string) => {
       const element = list.current
       const node = document.getElementById(railElementId(key))
-      if (!element || !node) return
+      if (!element || !node) return false
+      setSelectedKey(key)
       intent.current = 'gliding'
-      const top = node.getBoundingClientRect().top - element.getBoundingClientRect().top + element.scrollTop - Limits.WebScroll.scrollTopPadPx
-      const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
-      element.scrollTo({ behavior: reduce ? 'auto' : 'smooth', top: Math.max(0, top) })
+      const row = node.getBoundingClientRect()
+      const frame = element.getBoundingClientRect()
+      if (row.top < frame.top || row.bottom > frame.bottom - Limits.WebScroll.railPeekPx) {
+        const top = row.top - frame.top + element.scrollTop - Limits.WebScroll.scrollTopPadPx
+        const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
+        element.scrollTo({ behavior: reduce ? 'auto' : 'smooth', top })
+      }
       setFlashed(key)
       if (flashTimer.current) clearTimeout(flashTimer.current)
       flashTimer.current = setTimeout(() => setFlashed((current) => (current === key ? null : current)), Limits.WebScroll.flashMs)
@@ -877,12 +904,12 @@ export const Room = memo(function Room(props: {
       glideTimer.current = setTimeout(() => {
         if (intent.current === 'gliding') intent.current = 'reading'
       }, Limits.WebScroll.flashMs)
+      return true
     },
     [railElementId],
   )
   const jumpToRail = useCallback(
-    (item: RailItem, index: number) => {
-      setRailIndex(index)
+    (item: RailItem) => {
       jumpToKey(item.id)
     },
     [jumpToKey],
@@ -890,7 +917,7 @@ export const Room = memo(function Room(props: {
   const jumpToIndex = useCallback(
     (index: number) => {
       const target = railItems[index]
-      if (target) jumpToRail(target, index)
+      if (target) jumpToRail(target)
     },
     [railItems, jumpToRail],
   )
@@ -901,22 +928,14 @@ export const Room = memo(function Room(props: {
     const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
     element.scrollTo({ behavior: reduce ? 'auto' : 'smooth', top: element.scrollHeight })
     setScrolledUp(false)
-    setFresh(0)
-    setFirstNewId(null)
-    if (railItems.length) setRailIndex(railItems.length - 1)
+    setUnread(undefined)
+    setSelectedKey(undefined)
+    if (railItems.length) setVisibleIndex(railItems.length - 1)
   }, [railItems.length])
   const jumpFirstNew = useCallback(() => {
-    if (firstNewId) {
-      const at = railItems.findIndex((item) => item.id === firstNewId || item.id.endsWith(':' + firstNewId))
-      if (at >= 0) {
-        jumpToIndex(at)
-        setFresh(0)
-        setFirstNewId(null)
-        return
-      }
-    }
-    jumpLatest()
-  }, [firstNewId, railItems, jumpToIndex, jumpLatest])
+    if (unread && jumpToKey(unread.first)) setUnread(undefined)
+    else jumpLatest()
+  }, [unread, jumpToKey, jumpLatest])
   const toggleGroup = (key: string) =>
     setOpenGroups((current) => {
       const next = new Set(current)
@@ -933,8 +952,9 @@ export const Room = memo(function Room(props: {
   const toggle = (item: Said, emoji: string, on: boolean) => {
     if (!mine) return
     const before = item.reactions ?? []
+    const request = send(id, item.id, emoji, on, mine.address)
     setReactions(item.id, flip(before, emoji, mine.address, on))
-    send(id, item.id, emoji, on, mine.address).then(
+    request.then(
       (reactions) => setReactions(item.id, reactions),
       (error: unknown) => {
         setReactions(item.id, before)
@@ -978,25 +998,12 @@ export const Room = memo(function Room(props: {
       ownAi: props.config?.ownAi,
     })
   useEffect(() => setDetailOpen(false), [statusNow.detail])
-  useEffect(() => {
-    if (props.focus === undefined || !loaded) return
-    setAll(true)
-    const target = props.focus
-    const frame = requestAnimationFrame(() => {
-      const element = list.current
-      const node = element?.querySelector<HTMLElement>(`[data-msg-id="${target}"]`)
-      if (!element || !node) return
-      intent.current = 'gliding'
-      const top = node.getBoundingClientRect().top - element.getBoundingClientRect().top + element.scrollTop - Limits.WebScroll.scrollTopPadPx
-      const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
-      element.scrollTo({ behavior: reduce ? 'auto' : 'smooth', top: Math.max(0, top) })
-      const key = `msg:${target}`
-      setFlashed(key)
-      if (flashTimer.current) clearTimeout(flashTimer.current)
-      flashTimer.current = setTimeout(() => setFlashed((current) => (current === key ? null : current)), Limits.WebScroll.flashMs)
-    })
-    return () => cancelAnimationFrame(frame)
-  }, [props.focus, loaded, messages.length])
+  const focused = props.focus === undefined ? undefined : listed.find((row) => (row.kind === 'said' || row.kind === 'ai') && row.item.id === props.focus)?.key
+  useLayoutEffect(() => {
+    if (!focused) return
+    if (folded) setAll(true)
+    else jumpToKey(focused)
+  }, [focused, folded, jumpToKey])
   const stuck = halt?.why === 'stuck' && !archived ? Drive.plain(Drive.reason(halt)).replace(/^Stuck, here's why:\s*/, '') : undefined
   const active = Activity.activeThreads(props.swarm, props.agents)
   const waitingReset = statusNow.phase === 'rate-limited'
@@ -1126,10 +1133,8 @@ export const Room = memo(function Room(props: {
               <li key={option.handle}>
                 <button
                   aria-selected={index === pick}
-                  onMouseDown={(event) => {
-                    event.preventDefault()
-                    complete(option.handle)
-                  }}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => complete(option.handle)}
                   role="option"
                   type="button"
                 >
@@ -1142,7 +1147,6 @@ export const Room = memo(function Room(props: {
         )}
         <textarea
           aria-label={ai ? (asks ? 'What should the swarm do?' : 'Tell the AI what to try next') : 'Chat with riders in this room'}
-          enterKeyHint="send"
           onChange={(event) => {
             setText(event.target.value)
             if (door.at === 'sent') go({ type: 'typed' })
@@ -1352,7 +1356,7 @@ export const Room = memo(function Room(props: {
         </div>
       )}
       <div className="chat-frame">
-        <PromptRail current={railIndex} elementId={railElementId} items={railItems} onCurrent={setRailIndex} onJump={jumpToRail} scroller={list} />
+        <PromptRail current={railIndex} elementId={railElementId} items={railItems} onCurrent={setVisibleIndex} onJump={jumpToRail} scroller={list} />
         <div
           aria-live="polite"
           className="chat-list"
@@ -1363,20 +1367,18 @@ export const Room = memo(function Room(props: {
             const next = Scroll.nextIntent(intent.current, metrics.current, nextMetrics, 'scroll')
             metrics.current = nextMetrics
             if (next) intent.current = next
-            const distance = Scroll.distanceToEnd(nextMetrics)
-            const away = distance > Limits.WebScroll.followPx
-            setScrolledUp(away)
-            if (!away) {
-              intent.current = 'following'
-              setFresh(0)
-              setFirstNewId(null)
+            setScrolledUp(intent.current !== 'following' && Scroll.distanceToEnd(nextMetrics) > 0)
+            if (intent.current === 'following') {
+              setUnread(undefined)
+              setSelectedKey(undefined)
             }
           }}
+          onPointerDown={release}
+          onKeyDown={release}
           onWheel={(event) => {
-            if (Scroll.wheelsUp(event.deltaX, event.deltaY, event.ctrlKey)) {
-              intent.current = 'reading'
-              setScrolledUp(true)
-            }
+            release()
+            const element = event.currentTarget
+            if (element.scrollHeight > element.clientHeight && Scroll.wheelsUp(event.deltaX, event.deltaY, event.ctrlKey)) intent.current = 'reading'
           }}
           ref={list}
         >
@@ -1432,7 +1434,7 @@ export const Room = memo(function Room(props: {
               )
             if (row.kind === 'backed')
               return (
-                <div className="chat-event" key={row.key}>
+                <div className="chat-event" id={railElementId(row.key)} key={row.key}>
                   <p>
                     <span aria-hidden="true">♥</span> <Words handles={handles} me={myNames} text={row.text} />
                   </p>
@@ -1440,7 +1442,7 @@ export const Room = memo(function Room(props: {
               )
             if (row.kind === 'idle')
               return (
-                <div className="chat-event chat-idle" key={row.key}>
+                <div className="chat-event chat-idle" id={railElementId(row.key)} key={row.key}>
                   <p>
                     <span aria-hidden="true">✦</span> {Chatter.clause(row.text)}
                     {row.count > 1 && <b>×{row.count}</b>}
@@ -1457,7 +1459,7 @@ export const Room = memo(function Room(props: {
                 <div
                   className="msg msg-ai"
                   data-first="true"
-                  data-flash={flashed === row.key || flashed === `msg:${row.item.id}` || undefined}
+                  data-flash={flashed === row.key || undefined}
                   data-last="true"
                   data-lit={props.thread === row.item.id || props.focus === row.item.id || undefined}
                   data-msg-id={row.item.id}
@@ -1541,10 +1543,10 @@ export const Room = memo(function Room(props: {
                 data-lit={props.thread === item.id || props.focus === item.id || undefined}
                 data-me={self}
                 data-mentioned={!!me && item.mentions.includes(me.address)}
-                data-flash={flashed === row.key || flashed === `msg:${item.id}` || undefined}
+                data-flash={flashed === row.key || undefined}
                 data-msg-id={item.id}
                 data-sending={item.sending}
-                id={row.first ? railElementId(row.key) : undefined}
+                id={railElementId(row.key)}
                 key={row.key}
                 tabIndex={-1}
               >
@@ -1574,7 +1576,7 @@ export const Room = memo(function Room(props: {
           {pendingAi.map((entry) => {
             const author = entry.author
             const handle = handleOf(author)
-            const sending = entry.state === 'failed' ? 'failed' : 'sending'
+            const sending = entry.state === 'queued' ? 'sending' : entry.state === 'sent' ? undefined : entry.state
             return (
               <div className="msg msg-todo-row" data-first="true" data-last="true" data-sending={sending} key={`ai:${entry.client}`}>
                 <Avatar address={author} handle={handle} />
@@ -1588,9 +1590,11 @@ export const Room = memo(function Room(props: {
                     <span className="msg-todo-title">
                       <Inline text={entry.text.trim()} />
                     </span>
-                    <small className="msg-todo-tag">
-                      <b>{entry.state === 'failed' ? 'Not sent' : entry.state === 'queued' ? 'Waiting for connection…' : 'Sending to AI…'}</b>
-                    </small>
+                    {entry.state !== 'failed' && (
+                      <small className="msg-todo-tag">
+                        <b>{entry.state === 'queued' ? 'Waiting for connection…' : entry.state === 'sent' ? 'Sent to AI' : 'Sending to AI…'}</b>
+                      </small>
+                    )}
                   </div>
                   {entry.state === 'failed' && <Unsent client={entry.client} error={entry.error} />}
                 </div>
@@ -1601,7 +1605,7 @@ export const Room = memo(function Room(props: {
         <NavigatorPill
           current={railIndex}
           currentWho={railItems[railIndex]?.who}
-          newCount={fresh}
+          newCount={unread?.count ?? 0}
           onFirstNew={jumpFirstNew}
           onJumpIndex={jumpToIndex}
           onLatest={jumpLatest}

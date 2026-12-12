@@ -1,6 +1,7 @@
 import { Component, lazy, type ReactNode, Suspense, useEffect } from 'react'
 import type { Config } from '../shared/Api.ts'
 import * as Nickname from '../shared/Nickname.ts'
+import * as Site from '../shared/Site.ts'
 import * as Limits from '../shared/Limits.ts'
 import { useConfig, usePoll } from './hooks.ts'
 import * as Api from './api.ts'
@@ -9,6 +10,7 @@ import { Base, Link, navigate, usePath, warmer } from './router.tsx'
 import { Lost } from './Lost.tsx'
 import * as Local from './local.ts'
 import * as Names from './names.ts'
+import * as Wallet from './wallet.ts'
 import { Shell } from './Shell.tsx'
 import type { Tab } from './Strip.tsx'
 import { Me, Profile } from './Profile.tsx'
@@ -33,7 +35,7 @@ const Sandbox = lazy(() => import('./Sandbox.tsx').then((module) => ({ default: 
 
 function warmDetail(swarm: string, tail = '') {
   Local.warm(swarm, () => Api.swarm(swarm, false))
-  Local.warm(`room:${swarm}`, () => Api.room(swarm))
+  if (!['/traces', '/code', '/results', '/about'].includes(tail)) Local.warm(`room:${swarm}`, () => Api.room(swarm))
   const nid = /^\/[ntc]\/([^/?#]+)/.exec(tail)?.[1]
   if (!nid || Local.value<{ form?: string }>(swarm)?.form !== 'tree') return
   const node = decodeURIComponent(nid)
@@ -48,15 +50,6 @@ function warmSwarm() {
   ])
 }
 
-function namedRoute(path: string) {
-  const direct = Nickname.parse(path)
-  if (direct) return direct
-  const stripped = path.replace(/\/traces\/?$/, '')
-  if (stripped === path) return undefined
-  const base = Nickname.parse(stripped)
-  return base && !base.tail ? { name: base.name, tail: '/traces' } : undefined
-}
-
 if (typeof window !== 'undefined') {
   warmer((path) => {
     const route = path.replace(/[?#].*$/, '').replace(/\/$/, '')
@@ -64,25 +57,21 @@ if (typeof window !== 'undefined') {
     if (route === '/about') void import('./About.tsx').then((module) => preload('about', module.About))
     if (route === '/docs') void import('./Docs.tsx').then((module) => preload('docs', module.Docs))
     if (route === '/faq') void import('./Faq.tsx').then((module) => preload('faq', module.Faq))
-    const [, id, tail] =
-      /^\/s\/([^/?#]+)(\/chat|\/code|\/results|\/riders|\/board|\/traces|\/about|\/[ntc]\/[^/?#]+|\/[ti]\/[0-9]+\/m\/[0-9]+|\/[mi]\/[0-9]+)?\/?(?:[?#]|$)/.exec(
-        path,
-      ) ?? []
-    const named = namedRoute(route)
-    if (named)
-      void warmSwarm()
-        .then(() => Names.warm(named.name))
-        .then(
-          (found) => found && warmDetail(found.swarm, named.tail),
-          () => {},
-        )
-    if (!id) return
-    void warmSwarm()
-    warmDetail(decodeURIComponent(id), tail)
+    const direct = Nickname.direct(route)
+    const named = Nickname.parse(route)
+    if (!direct && !named) return
+    void warmSwarm().catch(() => {})
+    if (direct) warmDetail(direct.id, direct.tail)
+    else if (named)
+      void Names.warm(named.name).then(
+        (found) => found && warmDetail(found.swarm, named.tail),
+        () => {},
+      )
   })
   const idle =
     (window as { requestIdleCallback?: (run: () => void) => void }).requestIdleCallback ?? ((run: () => void) => setTimeout(run, Limits.Client.idleMs))
-  idle(() => void Promise.all([warmSwarm(), import('./New.tsx').then((module) => preload('new', module.New))]))
+  if (['/', '/ideas'].includes(Site.strip(location.pathname)))
+    idle(() => void Promise.all([warmSwarm(), import('./New.tsx').then((module) => preload('new', module.New))]).catch(() => {}))
 }
 
 const About = page('about', () => import('./About.tsx').then((module) => module.About))
@@ -168,12 +157,11 @@ const bare = new Set(['/board', '/oauth/authorize', '/cli/login'])
 export function App() {
   const path = usePath()
   const config = useConfig()
-  const matched =
-    /^\/s\/([^/]+)((?:\/chat|\/code|\/results|\/riders|\/board|\/traces|\/about)|\/[ntc]\/([^/]+)|\/[ti]\/[0-9]+\/m\/[0-9]+|\/[mi]\/[0-9]+)?\/?$/.exec(path)
-  const named = matched ? undefined : namedRoute(path)
+  const matched = Nickname.direct(path)
+  const named = matched ? undefined : Nickname.parse(path)
   const found = Names.useNamed(named?.name)
-  const swarm = matched?.[1] ? decodeURIComponent(matched[1]) : typeof found === 'object' && found ? found.swarm : undefined
-  const tail = (matched ? matched[2] : named?.tail) ?? ''
+  const swarm = matched?.id ?? (typeof found === 'object' && found ? found.swarm : undefined)
+  const tail = matched?.tail ?? named?.tail ?? ''
   const node = /^\/[nt]\/([^/]+)$/.exec(tail)?.[1]
   const view: Tab =
     node || tail === '/board'
@@ -191,6 +179,10 @@ export function App() {
                 : 'chat'
   const free = !!named && found === null
   const idea = free ? problems.find((each) => each.id === named?.name) : undefined
+  const wantsWallet = !!idea || ['/new', '/me', '/me/ai', '/oauth/authorize', '/cli/login'].includes(path)
+  useEffect(() => {
+    if (wantsWallet && config) Wallet.warm(config)
+  }, [config, wantsWallet])
   const rider = /^\/u\/([^/]+)\/?$/.exec(path)?.[1]
 
   useEffect(() => {
@@ -227,7 +219,17 @@ export function App() {
   useEffect(() => {
     const listener = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null
-      if (event.metaKey || event.ctrlKey || event.altKey || target?.closest('input, textarea, select, [contenteditable]')) return
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.repeat ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey ||
+        target?.closest('input, textarea, select, [contenteditable]') ||
+        document.querySelector('[aria-modal=true]')
+      )
+        return
       if (event.key === 'n' || event.key === 'N') navigate('/new')
     }
     addEventListener('keydown', listener)

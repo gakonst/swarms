@@ -36,9 +36,11 @@ export function href(path: string) {
   if (!fixture) return Site.at(path)
   const base = here()
   const url = new URL(path, base.origin)
-  const scene = base.searchParams.get('scene')
   url.searchParams.set('fixture', '')
-  if (scene) url.searchParams.set('scene', scene)
+  for (const key of ['as', 'scene']) {
+    const value = base.searchParams.get(key)
+    if (value && !url.searchParams.has(key)) url.searchParams.set(key, value)
+  }
   return Site.at(`${url.pathname}${url.search.replace(/([?&]fixture)=(?=&|$)/, '$1')}${url.hash}`)
 }
 

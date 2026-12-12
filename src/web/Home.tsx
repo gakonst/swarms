@@ -20,7 +20,7 @@ import { Inline, Markdown } from './Markdown.tsx'
 import { code } from './pay.ts'
 import { open as openProblems, problems } from './research.ts'
 import { Avatar, tint } from './Room.tsx'
-import { href, Link } from './router.tsx'
+import { href, Link, navigate, useQuery } from './router.tsx'
 import { Account, channels, Mark, swarmStatus } from './Shell.tsx'
 import { SignIn } from './SignIn.tsx'
 import { Username } from './Username.tsx'
@@ -526,7 +526,7 @@ function Reply(props: {
         <Answered ask={props.ask} listing={props.listing} onStart={props.onStart} said={props.said} thought={props.thinking.thought} />
       ) : props.ask.kind === 'ideas' ? (
         <>
-          {props.ask.topic && <p className="home-text">{found.length ? 'Already working on this:' : 'No swarm is on this yet.'}</p>}
+          {props.ask.topic && <p className="home-text">{found.length ? 'Related swarms:' : 'No matching swarms found.'}</p>}
           {found.length > 0 && (
             <div className="home-cards">
               {found.map((swarm) => (
@@ -539,7 +539,7 @@ function Reply(props: {
         </>
       ) : (
         <>
-          <p className="home-text">{found.length ? 'Already working on this:' : 'No swarm is on this yet.'}</p>
+          <p className="home-text">{found.length ? 'Related swarms:' : 'No matching swarms found.'}</p>
           {found.length > 0 && (
             <div className="home-cards">
               {found.map((swarm) => (
@@ -606,7 +606,7 @@ export function Home(props: { config: Config | undefined }) {
   const [turns, setTurns] = useState<readonly Turn[]>([])
   const [text, setText] = useState('')
   const [opening, setOpening] = useState<Opening>({ at: 'closed' })
-  const [chatting, setChatting] = useState(false)
+  const opened = useQuery('chat') === null
   const count = useRef(0)
   const area = useRef<HTMLTextAreaElement>(null)
   const scroller = useRef<HTMLOListElement>(null)
@@ -618,9 +618,8 @@ export function Home(props: { config: Config | undefined }) {
     if (!element) return
     element.style.height = 'auto'
     element.style.height = String(Math.min(element.scrollHeight, Limits.Web.composeMostPx)) + 'px'
-  }, [text])
+  }, [text, opened])
 
-  const opened = !turns.length && !chatting
   useEffect(() => {
     if (!matchMedia('(pointer: coarse)').matches) area.current?.focus({ preventScroll: true })
   }, [opened])
@@ -642,7 +641,7 @@ export function Home(props: { config: Config | undefined }) {
   useLayoutEffect(() => {
     const element = scroller.current
     if (element && stick.current) element.scrollTop = element.scrollHeight
-  }, [bottom, text.trim().length > 0])
+  }, [bottom, text.trim().length > 0, opened])
 
   const myName = wallet.account?.name ? '@' + wallet.account.name : Mention.short(me || '0x0000000000000000000000000000000000000000')
   const nameOf = (address: string) => {
@@ -656,6 +655,7 @@ export function Home(props: { config: Config | undefined }) {
   const send = () => {
     const body = text.trim()
     if (!body) return
+    if (opened) navigate('/?chat')
     const ask = Ask.parse(body)
     const signedIn = !!wallet.session
     const at = Date.now()
@@ -711,7 +711,6 @@ export function Home(props: { config: Config | undefined }) {
   const signIn = () => setOpening({ at: 'sign-in' })
   const naming = !!wallet.account && !wallet.account.name && turns.some((turn) => turn.kind === 'mine' && turn.mine.state === 'failed' && turn.mine.naming)
   const typed = text.trim()
-  const fresh = opened
   const latest = heard.messages.at(-1)
   const heads = listing?.heads ?? {}
   const active = channels(listing)
@@ -740,7 +739,7 @@ export function Home(props: { config: Config | undefined }) {
     </div>
   )
 
-  if (fresh)
+  if (opened)
     return (
       <div className="home" data-fresh="true">
         <header className="home-top">
@@ -760,10 +759,15 @@ export function Home(props: { config: Config | undefined }) {
               {bar}
               {typed ? <Hints listing={listing} onSend={send} onStart={start} text={text} /> : <Ideas ideas={Ask.ideas(listing, '')} onStart={fill} />}
             </div>
+            {!typed && listing && !active.length && (
+              <Link className="home-live-all" to="/ideas">
+                Browse swarm ideas <span aria-hidden="true">→</span>
+              </Link>
+            )}
             {!typed && active.length > 0 && (
-              <section aria-label="Active swarms right now" className="home-live">
+              <section aria-label="Featured swarms" className="home-live">
                 <div className="home-live-head">
-                  <h2>Active swarms</h2>
+                  <h2>Featured swarms</h2>
                   <Link className="home-live-all" to="/ideas">
                     All swarms <span aria-hidden="true">→</span>
                   </Link>
@@ -782,10 +786,10 @@ export function Home(props: { config: Config | undefined }) {
                   {latest && (
                     <>
                       {listing && <span aria-hidden="true" className="home-foot-sep" />}
-                      <button className="home-foot-link" onClick={() => setChatting(true)} type="button">
+                      <Link className="home-foot-link" to="/?chat">
                         <span className="home-foot-chan">#general</span>
                         <span className="home-foot-msg">{quoted(latest.text)}</span>
-                      </button>
+                      </Link>
                     </>
                   )}
                 </div>

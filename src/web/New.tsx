@@ -17,6 +17,7 @@ import { usd } from './format.ts'
 import { message, remember, useFunding, useWallet } from './hooks.ts'
 import { launcher } from './launch.ts'
 import * as Names from './names.ts'
+import { useDialog, useLayer } from './Overlay.tsx'
 import * as Pay from './pay.ts'
 import { brief, open, problems } from './research.ts'
 import { back, navigate } from './router.tsx'
@@ -156,7 +157,7 @@ export function StartSheet(props: { ask?: string | undefined; config: Config | u
           target: () => build(to.form),
         })
       }
-      if (from.at === 'failed' && to.at === 'counting') void Pay.retry(to.swarm)
+      if (from.at === 'failed' && to.at === 'counting' && Pay.can(to.swarm, { type: 'retry' })) void Pay.retry(to.swarm)
       return
     }
     if (asked && to.at === 'signing')
@@ -192,7 +193,8 @@ export function StartSheet(props: { ask?: string | undefined; config: Config | u
     () =>
       Pay.listen((slot, act) => {
         const at = live.current
-        if (at.form.way !== 'money' || !Start.busy(at)) return
+        const recount = at.at === 'failed' && at.fix === 'recount' && at.swarm === slot
+        if (at.form.way !== 'money' || (!Start.busy(at) && !recount)) return
         if (slot !== 'start' && !('swarm' in at && slot === at.swarm)) return
         const event = Start.heard(act, act.at === 'failed' ? tell(act.error) : { title: '', why: 'other' })
         if (event) send(event)
@@ -209,11 +211,8 @@ export function StartSheet(props: { ask?: string | undefined; config: Config | u
   const busy = Start.busy(now)
   const locked = !Start.editable(now)
   const close = props.onClose
-  useEffect(() => {
-    const escape = (event: KeyboardEvent) => event.key === 'Escape' && !busy && close()
-    addEventListener('keydown', escape)
-    return () => removeEventListener('keydown', escape)
-  }, [busy, close])
+  const card = useDialog(() => !busy && close())
+  useLayer(props.ask !== undefined, close)
   const ideas = (list.data ? open(list.data.swarms) : problems).slice(0, Limits.WebNew.free)
   const ways = Start.ways.filter(([way]) => way !== 'plan' || props.config?.ownAi !== false)
   const view = Start.view(now)
@@ -243,7 +242,7 @@ export function StartSheet(props: { ask?: string | undefined; config: Config | u
   }
   return (
     <div className="overlay start-over" onClick={(event) => event.target === event.currentTarget && !busy && close()}>
-      <div aria-label="Start a swarm" aria-modal="true" className="overlay-card start" data-at={now.at} role="dialog">
+      <div aria-label="Start a swarm" aria-modal="true" className="overlay-card start" data-at={now.at} ref={card} role="dialog">
         <button aria-label="Close" className="sheet-close" disabled={busy} onClick={close} type="button">
           ×
         </button>
@@ -307,8 +306,8 @@ export function StartSheet(props: { ask?: string | undefined; config: Config | u
         </fieldset>
         {view.note && now.at !== 'connecting' && <Alert title={view.note.title} tone={view.note.tone} />}
         {view.button ? (
-          <button aria-busy={busy || undefined} className="btn btn-high start-go" disabled={!view.button.live} onClick={press} type="button">
-            {view.button.label}
+          <button aria-busy={busy || undefined} className="btn btn-high start-go" disabled={!view.button.live || !props.config} onClick={press} type="button">
+            {!props.config && view.button.live ? 'Loading…' : view.button.label}
           </button>
         ) : (
           <button className="start-back" onClick={() => send({ type: 'cancel' })} type="button">

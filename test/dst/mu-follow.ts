@@ -19,6 +19,7 @@ async function follow(seed: string): Promise<Outcome> {
         : next(specifier, context),
   })
 
+  const { world } = await load<typeof import('../run.ts')>('test/run.ts')
   const Follow = await load<typeof FollowModule>('src/worker/Follow.ts')
   const Lead = await load<typeof LeadModule>('src/worker/machines/Lead.ts')
 
@@ -57,6 +58,115 @@ async function follow(seed: string): Promise<Outcome> {
       },
     ],
 
+    [
+      'a reconnect drains sparse root events and the child log exactly once, without sharing a live cursor',
+      async (t) => {
+        const base = 4_398_046_511_104
+        const turn = 'agt_1:1'
+        const message = (seq: number, text: string) => ({
+          event: { event: { payload: { text }, type: 'assistant.message' }, source: 'agent' },
+          request_id: turn,
+          seq,
+        })
+        const child = {
+          event: {
+            root_session_id: 'runtime-uuid',
+            source: 'subagent',
+            update: { event: { payload: { text: 'child' }, type: 'assistant.message' }, id: 2, type: 'event' },
+          },
+          request_id: turn,
+          seq: base + 1,
+        }
+        const requests: number[] = []
+        const stream: number[] = []
+        const root = [{ ...message(32768, 'previous turn'), request_id: 'agt_1:0' }, message(65536, 'first')]
+        let retired = false
+        const w = world((_, url) => {
+          const after = Number(url.searchParams.get('after'))
+          if (url.searchParams.has('live')) {
+            stream.push(after)
+            return new Response('data: ' + JSON.stringify(message(6, 'first')) + '\n\n')
+          }
+          requests.push(after)
+          if (retired) Lead.retire(w.swarm.kv, 'agt_1')
+          const available = [...root, child, { ...child, seq: base + 2 }].filter((event) => event.seq > after)
+          const events = available.slice(0, 2)
+          return Response.json({ events, has_more: available.length > events.length, next_cursor: events.at(-1)?.seq ?? after })
+        })
+        t.after(w.restore)
+        const run = { from: 0, n: 1, since: Date.now(), started: Date.now(), state: 'working', turn } as const
+        w.swarm.kv.put('run', run)
+        w.swarm.kv.put('agent', { briefed: true, cursor: base, id: 'agt_1', url: '' })
+        w.swarm.kv.put('subagents', { agent: 'agt_1', list: [{ agent_id: 2, role: 'worker' }] })
+        const listen = () => Follow.listen(w.swarm, { id: 'test' } as never, w.swarm.agent()!, run)
+        const replay = () => Follow.replay(w.swarm, 'test', w.swarm.agent()!, run)
+        await listen()
+        await replay()
+        Lead.patch(w.swarm.kv, 'agt_1', { cursor: base + 2 })
+        root.push(message(131072, 'second'))
+        await listen()
+        await replay()
+        await replay()
+        a.deepEqual(stream, [0, 6])
+        a.deepEqual(requests, [0, 65536, 65536, base + 2, 131072])
+        root.push(message(262144, 'retired'))
+        retired = true
+        await replay()
+        a.deepEqual(
+          w.swarm.feed(0).map((entry) => [entry.who, entry.event, entry.text]),
+          [
+            [null, 65536, 'first'],
+            ['worker', base + 1, 'child'],
+            ['worker', base + 2, 'child'],
+            [null, 131072, 'second'],
+          ],
+        )
+      },
+    ],
+    [
+      'duplicate roles keep distinct lanes across session rotation and runtime UUIDs',
+      async (t) => {
+        const w = world(() => undefined)
+        t.after(w.restore)
+        const swarm = w.swarm
+        swarm.kv.put('agent', { briefed: true, cursor: 0, id: 'agt_1', url: '' })
+        swarm.kv.put('subagents', {
+          agent: 'agt_1',
+          list: [
+            { agent_id: 2, role: 'solver' },
+            { agent_id: 1, role: 'solver' },
+          ],
+        })
+        swarm.log('status', 'old', null, { who: 'solver' })
+        swarm.log('status', 'Started a fresh agent session: reset')
+        swarm.log('status', 'first', null, { who: 'solver' })
+        swarm.log('status', 'unnamed', null, { who: 'subagent 2' })
+        const update = { event: { payload: { text: 'second' }, type: 'assistant.message' }, id: 2, type: 'event' }
+        const event = { event: { root_session_id: 'runtime-uuid', source: 'subagent', update }, seq: 8 }
+        Follow.digest(swarm, event, 'turn')
+        update.event.type = 'assistant.delta'
+        const delta = Follow.deltas(swarm, event, 'agt_1')[0]
+        a.equal(delta?.type === 'delta' && delta.who, 'solver #2')
+        const { lanes } = swarm.lanes(['solver', 'solver #2'], 10)
+        a.deepEqual(
+          lanes['solver']?.map((entry) => entry.text),
+          ['first'],
+        )
+        a.deepEqual(
+          lanes['solver #2']?.map((entry) => entry.text),
+          ['unnamed', 'second'],
+        )
+        a.deepEqual(
+          swarm.feed(0, { who: 'solver #2' }).map((entry) => entry.text),
+          ['unnamed', 'second'],
+        )
+        swarm.kv.put('crew', { ended: {}, names: { 'agt_1:1': 'solver' } })
+        swarm.kv.put('agent', { briefed: true, cursor: 0, id: 'agt_2', url: '' })
+        const added = { agent: { id: 1, role: 'solver' }, type: 'added' }
+        Follow.digest(swarm, { event: { source: 'subagent', update: added }, seq: 1 }, 'turn')
+        a.equal(swarm.feed(0).at(-1)?.who, 'solver')
+      },
+    ],
     [
       'a malformed stream frame is skipped instead of failing the step',
       async (_t) => {
@@ -224,6 +334,20 @@ async function follow(seed: string): Promise<Outcome> {
 export const scenarios: Record<string, (seed: string) => Promise<Outcome>> = { follow }
 
 export const canaries: { flip: () => () => void; invariant: string; name: string; scenario: string; seeds: string[] }[] = [
+  {
+    flip: mutant('follow.child-cursor', 'src/worker/Follow.ts', 'if (event.seq <= child) continue', 'if (event.seq < child) continue'),
+    invariant: 'a reconnect drains sparse root events and the child log exactly once, without sharing a live cursor',
+    name: 'follow.child-cursor',
+    scenario: 'follow',
+    seeds: ['1'],
+  },
+  {
+    flip: mutant('follow.lanes', 'src/worker/Swarm.ts', '...match, since()', '...match, 0'),
+    invariant: 'duplicate roles keep distinct lanes across session rotation and runtime UUIDs',
+    name: 'follow.lanes',
+    scenario: 'follow',
+    seeds: ['1'],
+  },
   {
     flip: mutant(
       'follow.follow',

@@ -833,6 +833,7 @@ export const SharedTrace = {
 } as const
 
 export const SharedTrail = {
+  speaker: 60,
   thought: 1500,
   headline: 120,
   detail: 4000,

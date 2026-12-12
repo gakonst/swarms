@@ -127,6 +127,38 @@ async function home(seed: string): Promise<Outcome> {
       },
     ],
     [
+      'a tree still working on its last funds counts as working',
+      () => {
+        const tree: Summary = {
+          ...swarm(random, 0, ids),
+          answer: null,
+          archivedAt: null,
+          balance: '3.000000',
+          form: 'tree',
+          pool: '0.000000',
+          remaining: '0.000000',
+          spent: '3.000000',
+          status: 'paused',
+          title: 'Proof search',
+          why: 'money',
+        }
+        const head = {
+          deadEnds: 0,
+          frontier: 0,
+          inFlight: random.int(1, 3),
+          lastProvenAt: null,
+          perProven: null,
+          pledged: tree.balance,
+          proven: 0,
+          spent: tree.spent,
+        }
+        const list = { funders: {}, heads: { [tree.id]: head }, riders: 0, swarms: [tree] }
+        a.equal(Ask.state(tree, head), 'Working')
+        a.equal(Ask.totals(list), '1 swarm working · $3 raised')
+        a.equal(Ask.state(tree, { ...head, inFlight: 0 }), 'Out of money')
+      },
+    ],
+    [
       'a swarm reads one state and the totals add up',
       () => {
         for (let round = 0; round < 50; round++) {
@@ -175,6 +207,13 @@ export const canaries: { flip: () => () => void; invariant: string; name: string
     flip: mutant('home.free', 'src/shared/Ask.ts', 'const free = open(listing?.swarms ?? [])', 'const free = open([])'),
     invariant: 'ideas are free problems, the topic first',
     name: 'home.free',
+    scenario: 'home',
+    seeds: ['1', '2'],
+  },
+  {
+    flip: mutant('home.inFlight', 'src/shared/Ask.ts', 'inFlight: head?.inFlight', 'inFlight: 0'),
+    invariant: 'a tree still working on its last funds counts as working',
+    name: 'home.inFlight',
     scenario: 'home',
     seeds: ['1', '2'],
   },

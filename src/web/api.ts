@@ -159,7 +159,9 @@ export function code(id: string, fresh = false) {
     at: Date.now(),
     read: fixture ? Promise.resolve(null) : request<{ snapshot: Snapshot | null }>(`${v1(id)}/code`).then((body) => (entry.value = body.snapshot)),
   }
-  entry.read.catch(() => snapshots.delete(id))
+  entry.read.catch(() => {
+    if (snapshots.get(id) === entry) snapshots.delete(id)
+  })
   snapshots.set(id, entry)
   return entry.read
 }

@@ -6,6 +6,7 @@ const limits = { rounds: 400, itemsMost: 24 }
 
 const named = {
   wheelReading: 'scrolling up while following switches intent to reading unless clamped at bottom',
+  nearEnd: 'reading just above the end survives a composer resize and incoming messages',
   bottomFollow: 'scrolling down within followPx of bottom while reading resumes following',
   railCurrent: 'currentPrompt picks the last item whose top is at or above bottom minus railPeekPx',
   invariants: 'clampTop, distanceToEnd, wheelsUp, newLabel and excerpt uphold all boundary invariants',
@@ -45,6 +46,18 @@ async function intent(seed: string): Promise<Outcome> {
     }
     if (Scroll.nextIntent('following', atEnd, scrolledUp, 'resize') === 'reading') {
       fail(named.invariants, 'resize while following must not switch to reading')
+    }
+
+    const near = { ...atEnd, top: maxTop - random.int(1, Limits.WebScroll.followPx) }
+    const writing = { ...near, client: client - Limits.Web.composeMostPx }
+    const incoming = { ...writing, height: height + extra }
+    const reading = Scroll.nextIntent('following', atEnd, near, 'scroll')
+    if (
+      reading !== 'reading' ||
+      Scroll.nextIntent(reading, near, writing, 'resize') === 'following' ||
+      Scroll.nextIntent(reading, writing, incoming, 'scroll') === 'following'
+    ) {
+      fail(named.nearEnd, 'the reader was pulled back to the end')
     }
 
     const shrunkHeight = Math.max(client, height - random.int(10, Math.min(200, extra)))
@@ -123,6 +136,18 @@ export const canaries: Canary[] = [
     ),
     invariant: named.wheelReading,
     name: 'scroll.wheel.reading',
+    scenario: 'scroll_intent',
+    seeds,
+  },
+  {
+    flip: mutant(
+      'scroll.near.end',
+      'src/web/scroll.ts',
+      "if (cause === 'resize') return kind === 'following' ? 'following' : null",
+      "if (cause === 'resize') return 'following'",
+    ),
+    invariant: named.nearEnd,
+    name: 'scroll.near.end',
     scenario: 'scroll_intent',
     seeds,
   },

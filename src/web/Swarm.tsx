@@ -7,7 +7,7 @@ import { useWishes, Viewer } from './Artifacts.tsx'
 import { here, seeded } from './boot.ts'
 import { Box } from './Box.tsx'
 import * as Prose from '../shared/Prose.ts'
-import { Code, useWarmCode } from './Repo.tsx'
+import { Code, warmCode } from './Repo.tsx'
 import { asked, usePrime } from './Contribute.tsx'
 import { Plus } from './Plus.tsx'
 import { LendSheet } from './LendSheet.tsx'
@@ -19,7 +19,7 @@ import { Overlay } from './Overlay.tsx'
 import * as Now from './now.ts'
 import * as Setup from '../shared/Setup.ts'
 import * as Activity from './activity.ts'
-import { Results } from './Results.tsx'
+import { published, Results } from './Results.tsx'
 import { Riders } from './Riders.tsx'
 import { Room } from './Room.tsx'
 import * as Pay from './pay.ts'
@@ -49,7 +49,9 @@ export function Swarm(props: {
   const id = props.id
   const view = props.view === 'board' ? 'chat' : props.view
   const base = useBase(id)
-  useWarmCode()
+  const results = view === 'results'
+  const shelfOpen = results || view === 'chat'
+  const crewOpen = shelfOpen || view === 'traces'
   const wired = Wire.useWire(id, 'room', (signal) => {
     if (signal.type === 'pulse') setDetail((data) => Wire.pulsed(data, signal))
     if (signal.type === 'artifacts')
@@ -60,25 +62,26 @@ export function Swarm(props: {
       }))
     if (Wire.stirred(signal, 'detail')) reload()
     if (Wire.stirred(signal, 'artifacts')) {
-      reshelve()
-      reprogress()
+      if (shelfOpen) reshelve()
+      else Local.chill(`artifacts:${id}`)
+      if (results) reprogress()
+      else Local.chill(`progress:${id}`)
     }
-    if (Wire.stirred(signal, 'branches')) rebranch()
+    if (Wire.stirred(signal, 'branches')) {
+      if (crewOpen) rebranch()
+      else Local.chill(`branches:${id}`)
+    }
     if (Wire.stirred(signal, 'feed')) setStir((count) => count + 1)
   })
   const [detail, reload, setDetail] = usePoll(() => Api.swarm(id, false), wired === 'down' ? detailMs : null, id)
-  const [shelf, reshelve, setShelf] = usePoll(
-    () => Api.artifacts(id),
-    wired === 'down' ? shelfMs : null,
-    `artifacts:${id}`,
-    view === 'results' || view === 'chat',
-  )
+  const [shelf, reshelve, setShelf] = usePoll(() => Api.artifacts(id), wired === 'down' ? shelfMs : null, `artifacts:${id}`, shelfOpen)
   const [news, renews] = usePoll(() => Api.updates(id), null, `updates:${id}`, view === 'results' || props.threadId !== undefined)
-  const [progress, reprogress] = usePoll(() => Api.progress(id), null, `progress:${id}`, view === 'results')
+  const [progress, reprogress] = usePoll(() => Api.progress(id), null, `progress:${id}`, results)
   const [tree, rebranch] = usePoll(
     () => Api.branches(id),
     wired === 'down' && detail.data?.status === 'running' ? Limits.WebSwarm.downMs : null,
     `branches:${id}`,
+    crewOpen,
   )
   const wishes = useWishes(shelf.data?.artifacts)
   const opened = useQuery('r')
@@ -154,7 +157,7 @@ export function Swarm(props: {
   }, [detail.data?.title])
 
   useEffect(() => {
-    if (view === 'traces' || !tree.data?.branches) return
+    if (view !== 'chat' || !tree.data?.branches) return
     const timer = setTimeout(() => prefetchTraces(id, tree.data?.branches ?? []), Limits.WebSwarm.prefetchMs)
     return () => clearTimeout(timer)
   }, [id, view, tree.data?.branches])
@@ -221,29 +224,36 @@ export function Swarm(props: {
     else if (action === 'own-ai') navigate('/me/ai')
   }
   const share = () => {
-    const url = location.origin + location.pathname
+    const link = new URL(location.pathname, location.origin)
+    const params = new URLSearchParams(location.search)
+    for (const key of ['file', 'branch', 'commit', 'tab', 'r']) {
+      const value = params.get(key)
+      if (value) link.searchParams.set(key, value)
+    }
+    const url = link.href
     if (navigator.share) void navigator.share({ title: Prose.plain(swarm.title), url }).catch(() => {})
-    else void navigator.clipboard?.writeText(url)
+    else void navigator.clipboard?.writeText(url).catch(() => {})
   }
 
   return (
     <article className="swarm" data-view={view}>
       <Head
         nav={{
-          artifacts: artifacts.length,
+          artifacts: published(artifacts).length,
           base,
           code: !!swarm.code,
           onPrefetch: (next) => {
+            if (next === view) return
             if (next === 'traces') prefetchTraces(id, tree.data?.branches ?? [])
-            else if (next === 'code' && !Local.value(`code:${id}`))
-              void Api.code(id)
-                .then((snap) => snap && Local.put(`code:${id}`, snap))
-                .catch(() => {})
-            else if (next === 'results') {
-              reshelve()
-              renews()
-              reprogress()
-            }
+            else if (next === 'code') {
+              warmCode()
+              void Api.code(id).catch(() => {})
+            } else if (next === 'results') {
+              Local.warm(`artifacts:${id}`, () => Api.artifacts(id))
+              Local.warm(`updates:${id}`, () => Api.updates(id))
+              Local.warm(`progress:${id}`, () => Api.progress(id))
+            } else if (next === 'chat') Local.warm(`room:${id}`, () => Api.room(id))
+            else if (next === 'riders') Local.warm(`hands:${id}`, () => Api.hands(id))
           },
           onShow: show,
           riders: Activity.roster(swarm, members, []).totals.riders,

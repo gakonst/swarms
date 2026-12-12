@@ -6,12 +6,12 @@ import { fixture } from './api.ts'
 import * as Local from './local.ts'
 import { highlight, read } from './Markdown.tsx'
 import { preload } from './pages.ts'
-import * as Wallet from './wallet.ts'
 import '@pierre/words/styles.css'
 import './style.css'
 import './research.css'
 import './room.css'
 import './ideas.css'
+import './code.css'
 import './reins.css'
 import './tree.css'
 import './swarm.css'
@@ -37,7 +37,7 @@ const path = Site.strip(location.pathname)
 const named = Nickname.parse(path)
 const free = !!named && globalThis.__SWARMS_BOOT__?.data[`name:${named.name}`] === null
 const route =
-  /^\/s\/[^/]+(\/chat|\/code|\/results|\/board|\/about|\/[ntc]\/[^/]+)?\/?$/.test(path) || (named && !free)
+  Nickname.direct(path) || (named && !free)
     ? Promise.all([
         import('./Swarm.tsx').then((module) => preload('swarm', module.Swarm)),
         import('./TreePage.tsx').then((module) => preload('tree', module.TreePage)),
@@ -48,13 +48,13 @@ const route =
         ? import('./About.tsx').then((module) => preload('about', module.About))
         : path === '/docs'
           ? import('./Docs.tsx').then((module) => preload('docs', module.Docs))
-          : undefined
+          : path === '/faq'
+            ? import('./Faq.tsx').then((module) => preload('faq', module.Faq))
+            : undefined
 const coding = route && /\/code\/?$/.test(path) ? import('./Code.tsx').then((module) => preload('code', module.Code)) : undefined
 const root = document.getElementById('root')!
 if (root.querySelector('[data-markdown="code-block"]')) void highlight()
 void read().catch(() => {})
-const config = globalThis.__SWARMS_BOOT__?.config
-if (config && !Wallet.snapshot().address) Wallet.warm(config)
 
 if (root.firstChild && globalThis.__SWARMS_BOOT__)
   void Promise.all([route, coding])

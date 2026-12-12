@@ -1,4 +1,5 @@
 import type * as M1 from '../dispatch.ts'
+import type * as TraceModule from '../../src/shared/Trace.ts'
 import type * as AboutModule from '../../src/worker/About.ts'
 import type * as FlowModule from '../../src/worker/Flow.ts'
 import type * as NodesModule from '../../src/worker/Nodes.ts'
@@ -139,9 +140,51 @@ async function triage_share(seed: string): Promise<Outcome> {
   return { steps: steps(), violations }
 }
 
-export const scenarios: Record<string, (seed: string) => Promise<Outcome>> = { about_paid, triage_adopt, triage_share }
+async function trace_details(seed: string): Promise<Outcome> {
+  const random = rng('trace_details', seed)
+  const { holds, same, steps, violations } = recorder()
+  const Trace = await load<typeof TraceModule>('src/shared/Trace.ts')
+  applied()
+  const events = Array.from({ length: random.int(4, 40) }, (_, index) => ({
+    at: index,
+    detail: JSON.stringify({ code: 'example', exitCode: 1, stderr: 'failure ' + index, stdout: 'stdout ' + index }),
+    event: index,
+    kind: 'output' as const,
+    seq: index + 1,
+    text: 'fetch output',
+    who: index % 3 === 0 ? null : 'referee',
+  }))
+  const rows = Trace.rows(events)
+  same('folded traces keep every event', rows.length, 2, 'one group per speaker')
+  for (const row of rows) {
+    const group = events.filter((entry) => entry.who === row.who)
+    same('folded traces keep every event', row.entries, group, 'expanding a group')
+    same('folded traces keep every event', row.count, group.length, 'group count')
+  }
+  const output = Trace.shown(events[0]!)
+  holds('trace detail preserves output', output.includes('failure 0') && output.includes('stdout 0') && output.includes('exitCode'), 'lost result fields')
+  const detail = JSON.stringify(Array.from({ length: Limits.SharedTrace.detailChars / 4 }, () => 1))
+  holds('trace detail preserves output', Trace.shown({ detail, text: 'output' }).endsWith(']'), 'pretty printing clipped the end of a result')
+  return { steps: steps(), violations }
+}
+
+export const scenarios: Record<string, (seed: string) => Promise<Outcome>> = { about_paid, trace_details, triage_adopt, triage_share }
 
 export const canaries: { flip: () => () => void; invariant: string; name: string; scenario: string; seeds: string[] }[] = [
+  {
+    flip: mutant('trace.folded-details', 'src/shared/Trace.ts', 'same.entries.push(entry)', 'same.entries.splice(0, same.entries.length, entry)'),
+    invariant: 'folded traces keep every event',
+    name: 'trace.folded-details',
+    scenario: 'trace_details',
+    seeds: ['1'],
+  },
+  {
+    flip: mutant('trace.output', 'src/shared/Trace.ts', 'keys.length === 1 && typeof code', 'typeof code'),
+    invariant: 'trace detail preserves output',
+    name: 'trace.output',
+    scenario: 'trace_details',
+    seeds: ['1'],
+  },
   {
     flip: mutant('about.keyed', 'src/worker/machines/About.ts', "return 'about:' + tries", "return 'about'"),
     invariant: 'each answer billed',

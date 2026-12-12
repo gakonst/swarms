@@ -26,10 +26,8 @@ const listed = new Set(['/', '/ideas', '/new', '/about', '/docs', '/faq', '/boar
 
 const ridered = /^\/(u\/[^/]+|me|me\/ai|cli\/login)\/?$/
 
-const swarmed = /^\/s\/([^/]+)(\/chat|\/code|\/results|\/riders|\/board|\/about|\/traces|\/[ntc]\/[0-9a-z]+|\/[ti]\/[0-9]+\/m\/[0-9]+|\/[mi]\/[0-9]+)?\/?$/
-
 export function rendered(path: string) {
-  return listed.has(path) || swarmed.test(path) || ridered.test(path) || Nickname.parse(path) !== undefined
+  return listed.has(path) || !!Nickname.direct(path) || ridered.test(path) || Nickname.parse(path) !== undefined
 }
 
 export function moved(url: URL) {
@@ -66,10 +64,10 @@ export async function renamed(env: Cloudflare.Env, request: Request) {
     const rest = search.toString()
     return `/${name}${rest ? `?${rest}` : ''}`
   }
-  const [, raw, tail = ''] = swarmed.exec(path) ?? []
-  if (raw) {
-    const name = await within(Store.nicknamedRecently(env, decodeURIComponent(raw)), Limits.Page.quickMs)
-    return name ? `/${name}${tail}${url.search}` : undefined
+  const direct = Nickname.direct(path)
+  if (direct) {
+    const name = await within(Store.nicknamedRecently(env, direct.id), Limits.Page.quickMs)
+    return name ? `/${name}${direct.tail}${url.search}` : undefined
   }
   const named = Nickname.parse(path)
   if (!named) return undefined
@@ -207,9 +205,11 @@ async function gather(env: Cloudflare.Env, url: URL, calling: Calling): Promise<
   if (named && looked?.at === 'unclaimed')
     return named.tail ? { data, head: lost, status: Limits.Http.missing, whole: false } : unclaimed(env, site, named.name)
   const found = looked?.at === 'found' ? looked.called : undefined
-  const [, raw = '', tail] = named ? [path, '', named.tail] : (swarmed.exec(path) ?? [])
+  const direct = Nickname.direct(path)
+  const tail = named?.tail ?? direct?.tail
   const picked = /^\/[nt]\/([0-9a-z]+)$/.exec(tail ?? '')?.[1]
-  const id = found ? found.swarm : decodeURIComponent(raw)
+  const id = found?.swarm ?? direct?.id
+  if (!id) return { data, head: lost, status: Limits.Http.missing, whole: false }
   if (named && found) data[`name:${named.name}`] = { name: named.name, nickname: found.current, swarm: id }
   const listing = within(Operations.list(env, {}), Limits.Page.quickMs).then((list) => {
     if (list?.ok) data['swarms'] = Operations.listed(list.value)
@@ -221,6 +221,7 @@ async function gather(env: Cloudflare.Env, url: URL, calling: Calling): Promise<
   const onRiders = tail === '/riders'
   const needsRoom = !onTraces && !onResults && !onCode && !onAbout
   const needsBranches = !onCode && !onAbout && !onRiders
+  const needsUpdates = onResults || !!tail?.startsWith('/t/')
   const detailing = within(Operations.detail(env, { swarm: id }, false), Limits.Page.slowMs)
   const rooming = needsRoom ? within(Operations.room(env, { swarm: id }), Limits.Page.slowMs) : undefined
   const row = await within(Store.find(env, id), Limits.Page.quickMs)
@@ -261,7 +262,7 @@ async function gather(env: Cloudflare.Env, url: URL, calling: Calling): Promise<
   const [detail, room, updates, shelf, branched, progressed, snapshot, surface, traced] = await Promise.all([
     detailing,
     rooming,
-    onResults || tail?.startsWith('/t/') ? within(Operations.updates(env, { limit: Limits.Page.firstUpdates, swarm: id }), Limits.Page.slowMs) : undefined,
+    needsUpdates ? within(Operations.updates(env, { limit: Limits.Page.firstUpdates, swarm: id }), Limits.Page.slowMs) : undefined,
     shelved,
     branchRead,
     onResults ? within(Operations.progress(env, { swarm: id }), Limits.Page.slowMs) : undefined,
@@ -288,7 +289,13 @@ async function gather(env: Cloudflare.Env, url: URL, calling: Calling): Promise<
     data,
     head: Share.share(site, Share.swarm(detail.value)),
     status: Limits.Http.ok,
-    whole: onTraces ? !!branched?.ok && !!traced?.ok : onResults ? !!updates?.ok : onCode ? !!snapshot?.ok : onAbout ? true : !!room?.ok,
+    whole:
+      (!needsRoom || !!room?.ok) &&
+      (!needsBranches || !!branched?.ok) &&
+      (!needsUpdates || !!updates?.ok) &&
+      (!onTraces || !!traced?.ok) &&
+      (!onResults || (!!shelf?.ok && !!progressed?.ok && (!shelf.value.artifacts.some(Surface.is) || typeof surface === 'string'))) &&
+      (!onCode || !!snapshot?.ok),
   }
 }
 
@@ -349,7 +356,7 @@ async function grove(
     data,
     head: headed ?? Share.share(site, Share.swarm(detail.value)),
     status: node && !node.ok && node.status === Limits.Http.missing ? Limits.Http.missing : Limits.Http.ok,
-    whole: !!tree?.ok && !!node?.ok,
+    whole: !!tree?.ok && !!node?.ok && !!burn?.ok && !!proofs?.ok && !!room?.ok,
   }
 }
 
@@ -454,25 +461,23 @@ async function draw(request: Request, env: Cloudflare.Env) {
     }
     await writer.write(encoder.encode(`</div><script>window.__SWARMS_BOOT__=${json(boot)}</script>${after}`))
     await writer.close()
-    return whole
+    return whole && boot.config !== undefined
   })()
   const whole = work.catch(() => {
     void writer.abort().catch(() => {})
     return false
   })
-  const id = /^\/s\/([^/]+)/.exec(url.pathname)?.[1]
+  const id = Nickname.direct(url.pathname)?.id
   const looked = calling && (await calling)
-  const status = !rendered(url.pathname)
+  const known = rendered(url.pathname)
+  const exists = known && id ? await within(Store.exists(env, id), Limits.Page.quickMs) : true
+  const status = !known
     ? Limits.Http.missing
-    : id
-      ? (await Store.exists(env, decodeURIComponent(id)).catch(() => true))
-        ? Limits.Http.ok
-        : Limits.Http.missing
-      : looked?.at === 'late'
-        ? Limits.Http.unavailable
-        : named?.tail && looked?.at === 'unclaimed'
-          ? Limits.Http.missing
-          : Limits.Http.ok
+    : exists === undefined || looked?.at === 'late'
+      ? Limits.Http.unavailable
+      : !exists || (named?.tail && looked?.at === 'unclaimed')
+        ? Limits.Http.missing
+        : Limits.Http.ok
   return {
     response: new Response(readable, {
       headers: {

@@ -8,6 +8,7 @@ import { MoneyChip } from './Chip.tsx'
 import * as Api from './api.ts'
 import { type Shape, shareTree, useShapes } from './channels.ts'
 import * as Local from './local.ts'
+import { useDialog } from './Overlay.tsx'
 import { Link, navigate, prefetch, usePath } from './router.tsx'
 import { channels } from './Shell.tsx'
 import * as Wire from './wire.ts'
@@ -89,18 +90,23 @@ export function find(query: string, listing: Listing | undefined, shapes: readon
     const title = Prose.plain(swarm.title)
     const goal = goalOf(swarm)
     const named = Fuzzy.match(ask, title)
-    const said = named ? undefined : Fuzzy.match(ask, goal)
-    if (!named && !said) continue
-    const shown = said ? excerpt(goal, said.marks) : { marks: [], shift: 0, text: goal }
+    const path = Nickname.path(swarm)
+    const offset = ask.startsWith('/') ? 0 : path.lastIndexOf('/') + 1
+    const address = named?.exact ? undefined : Fuzzy.match(ask, path.slice(offset))
+    const said = named?.exact || address?.exact ? undefined : Fuzzy.match(ask, goal)
+    const hit = named?.exact ? named : address?.exact ? address : said?.exact ? said : (named ?? said)
+    if (!hit) continue
+    const shown =
+      hit === address ? { marks: hit.marks, shift: offset, text: path } : hit === said ? excerpt(goal, hit.marks) : { marks: [], shift: 0, text: goal }
     problems.push({
       at: 'problem',
-      exact: (named ?? said)!.exact,
+      exact: hit.exact,
       key: swarm.id,
-      marks: named?.marks ?? [],
-      score: (named ? named.score : said!.score * Limits.WebSearch.saidWeight) - (swarm.archivedAt ? Limits.WebSearch.archivedPenalty : 0),
+      marks: hit === named ? hit.marks : [],
+      score: (hit === said ? hit.score * Limits.WebSearch.saidWeight : hit.score) - (swarm.archivedAt ? Limits.WebSearch.archivedPenalty : 0),
       swarm,
       title,
-      to: Nickname.path(swarm),
+      to: path,
       under: shown.text,
       underMarks: shown.marks.map((at) => at + shown.shift),
     })
@@ -145,10 +151,9 @@ const gathered = new Set<string>([])
 function gather(swarms: readonly Summary[], known: readonly (readonly [string, Shape])[]) {
   const held = new Set(known.map(([id]) => id))
   for (const swarm of swarms.filter((each) => !each.archivedAt).slice(0, most.problems)) {
-    if (held.has(swarm.id) || gathered.has(swarm.id)) continue
+    if (swarm.form !== 'tree' || held.has(swarm.id) || gathered.has(swarm.id)) continue
     gathered.add(swarm.id)
     const id = swarm.id
-    if (swarm.form !== 'tree') continue
     const key = `tree:${id}`
     const kept = Local.fresh(key) ? Local.value<TreeView>(key) : undefined
     void (kept ? Promise.resolve(kept) : Local.load(key, () => Api.tree(id, { depth: 2 }))).then(
@@ -165,7 +170,11 @@ function useFound(query: string, recent = false) {
   useEffect(() => {
     if (asking && list.data) gather(channels(list.data), shapes)
   }, [asking, list.data])
-  return { found: useMemo(() => find(query, list.data, shapes, recent ? recentIds() : []), [query, list.data, shapes, recent]), listing: list.data }
+  return {
+    error: list.error,
+    found: useMemo(() => find(query, list.data, shapes, recent ? recentIds() : []), [query, list.data, shapes, recent]),
+    listing: list.data,
+  }
 }
 
 function Lit(props: { className: string; marks: readonly number[]; text: string }) {
@@ -177,24 +186,22 @@ function Lit(props: { className: string; marks: readonly number[]; text: string 
   )
 }
 
-function Row(props: { active: boolean; found: Found; id: string; onPick: () => void; onPoint: () => void }) {
+function Row(props: { active: boolean; found: Found; id: string; onPoint: () => void }) {
   const found = props.found
   return (
-    <li
-      aria-selected={props.active}
-      className="find-row"
-      data-active={props.active || undefined}
-      id={props.id}
-      onClickCapture={props.onPick}
-      onPointerMove={props.onPoint}
-      role="option"
-    >
-      <Link className="find-link" data={{ 'data-at': found.at }} to={found.to}>
+    <li aria-selected={props.active} className="find-row" data-active={props.active || undefined} id={props.id} onPointerMove={props.onPoint} role="option">
+      <Link className="find-link" data={{ 'data-at': found.at }} replace to={found.to}>
         <span className="find-text">
           <Lit className="find-title" marks={found.marks} text={found.title} />
-          {found.at === 'thread' && <Lit className="find-under" marks={found.underMarks} text={found.under} />}
+          {(found.at === 'thread' || found.underMarks.length > 0) && <Lit className="find-under" marks={found.underMarks} text={found.under} />}
         </span>
-        {found.at === 'problem' ? <MoneyChip swarm={found.swarm} /> : <span className="find-under">{cash(found.money)}</span>}
+        {found.swarm.archivedAt ? (
+          <span className="find-under">Archived</span>
+        ) : found.at === 'problem' ? (
+          <MoneyChip swarm={found.swarm} />
+        ) : (
+          <span className="find-under">{cash(found.money)}</span>
+        )}
       </Link>
     </li>
   )
@@ -204,7 +211,7 @@ function useCursor(found: readonly Found[], query: string) {
   const [active, setActive] = useState(0)
   useEffect(() => setActive(0), [query])
   const clamped = found.length ? Math.min(active, found.length - 1) : -1
-  const keys = (event: KeyboardEvent<HTMLInputElement>, onEscape?: () => void) => {
+  const keys = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing) return
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
@@ -215,10 +222,7 @@ function useCursor(found: readonly Found[], query: string) {
       const picked = found[clamped]
       if (!picked) return
       event.preventDefault()
-      navigate(picked.to)
-    } else if (event.key === 'Escape' && onEscape) {
-      event.preventDefault()
-      onEscape()
+      navigate(picked.to, { replace: true })
     }
   }
   useEffect(() => {
@@ -228,27 +232,18 @@ function useCursor(found: readonly Found[], query: string) {
   return { active: clamped, keys, setActive }
 }
 
-function Results(props: {
-  active: number
-  empty?: ReactNode
-  found: readonly Found[]
-  id: string
-  label: string
-  listing: Listing | undefined
-  onPick?: () => void
-  onPoint: (index: number) => void
-}) {
+function Results(props: { active: number; empty?: ReactNode; found: readonly Found[]; id: string; label: string; onPoint: (index: number) => void }) {
   const list = useRef<HTMLOListElement>(null)
   useEffect(() => {
     list.current?.querySelector('[data-active]')?.scrollIntoView({ block: 'nearest' })
   }, [props.active])
-  if (!props.found.length) return props.listing ? <>{props.empty}</> : null
+  if (!props.found.length) return <>{props.empty}</>
   const split = props.found.findIndex((each) => each.at !== 'problem')
   return (
     <ol aria-label={props.label} className="find-list" id={props.id} ref={list} role="listbox">
       {props.found.map((found, index) => (
         <Fragmented first={index === split} key={found.key}>
-          <Row active={index === props.active} found={found} id={`${props.id}-${index}`} onPick={() => props.onPick?.()} onPoint={() => props.onPoint(index)} />
+          <Row active={index === props.active} found={found} id={`${props.id}-${index}`} onPoint={() => props.onPoint(index)} />
         </Fragmented>
       ))}
     </ol>
@@ -308,6 +303,7 @@ export function useShortcut() {
   useEffect(() => {
     const listener = (event: globalThis.KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k') {
+        if (event.defaultPrevented || event.isComposing || (!opened && document.querySelector('[aria-modal="true"]'))) return
         event.preventDefault()
         show(!opened)
       }
@@ -315,44 +311,27 @@ export function useShortcut() {
     addEventListener('keydown', listener)
     return () => removeEventListener('keydown', listener)
   }, [])
-}
-
-export function Palette() {
-  const open = useSyncExternalStore(
+  return useSyncExternalStore(
     watchOpen,
     () => opened,
     () => false,
   )
-  const path = usePath()
-  const first = useRef(path)
-  useEffect(() => {
-    if (path !== first.current) show(false)
-    first.current = path
-  }, [path])
-  return open ? <Sheet /> : null
 }
 
-function Sheet() {
+export function Palette() {
   const [query, setQuery] = useState('')
   const path = usePath()
-  const { found: all, listing } = useFound(query, true)
+  const { error, found: all, listing } = useFound(query, true)
   const found = useMemo(() => {
     const elsewhere = all.filter((each) => each.to !== path)
     return query.trim() || !elsewhere.length ? all : elsewhere
   }, [all, path, query])
   const cursor = useCursor(found, query)
   const id = useId()
-  const input = useRef<HTMLInputElement>(null)
-  useEffect(() => {
-    const back = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
-    input.current?.focus()
-    return () => {
-      if (back?.isConnected) back.focus({ preventScroll: true })
-    }
-  }, [])
+  const card = useDialog(() => show(false))
   return (
     <div className="find-scrim" onPointerDown={(event) => event.target === event.currentTarget && show(false)}>
-      <div aria-label="Search swarms" aria-modal="true" className="find" role="dialog">
+      <div aria-label="Search swarms" aria-modal="true" className="find" ref={card} role="dialog">
         <label className="find-field field">
           <svg aria-hidden="true" viewBox="0 0 16 16">
             <circle cx="7" cy="7" r="4.5" />
@@ -361,15 +340,14 @@ function Sheet() {
           <input
             aria-activedescendant={cursor.active >= 0 ? `${id}-${cursor.active}` : undefined}
             aria-autocomplete="list"
-            aria-controls={id}
-            aria-expanded="true"
+            aria-controls={found.length ? id : undefined}
+            aria-expanded={found.length > 0}
             aria-label="Search swarms"
             autoComplete="off"
             enterKeyHint="go"
             onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={(event) => cursor.keys(event, () => show(false))}
+            onKeyDown={cursor.keys}
             placeholder="Search swarms"
-            ref={input}
             role="combobox"
             spellCheck={false}
             type="search"
@@ -382,12 +360,18 @@ function Sheet() {
         </label>
         <Results
           active={cursor.active}
-          empty={<NoMatch query={query} />}
+          empty={
+            listing ? (
+              <NoMatch query={query} />
+            ) : (
+              <p className="find-none" role="status">
+                {error ? "Can't reach Swarms." : 'Loading swarms…'}
+              </p>
+            )
+          }
           found={found}
           id={id}
           label={query.trim() ? 'Matches' : 'Swarms'}
-          listing={listing}
-          onPick={() => show(false)}
           onPoint={cursor.setActive}
         />
       </div>
@@ -400,7 +384,7 @@ function NoMatch(props: { query: string }) {
   return (
     <div className="find-none">
       <p>{asked ? 'Nothing matches.' : 'No swarms yet.'}</p>
-      <Link className="btn btn-medium" to={asked ? `/new?q=${encodeURIComponent(asked)}` : '/new'}>
+      <Link className="btn btn-medium" replace to={asked ? `/new?q=${encodeURIComponent(asked)}` : '/new'}>
         Start a swarm
       </Link>
     </div>

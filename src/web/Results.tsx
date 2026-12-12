@@ -71,6 +71,10 @@ function UpdateRow(props: { count: number; text: string }) {
   )
 }
 
+export function published(artifacts: readonly Artifact[]) {
+  return artifacts.filter((artifact) => artifact.slug !== 'wishlist' && artifact.slug !== 'surface')
+}
+
 export function Results(props: {
   artifacts: readonly Artifact[] | undefined
   branches: readonly Branch[] | undefined
@@ -84,10 +88,11 @@ export function Results(props: {
   wishes: readonly Wishlist.Wish[]
 }) {
   const swarm = props.swarm
+  const archived = !!swarm.archivedAt || swarm.status === 'archived'
   const now = useNow(Limits.Clock.minuteMs)
   const [more, setMore] = useState(false)
   const handle = (address: string) => props.members.find((member) => member.address === address)?.handle ?? short(address)
-  const made = (props.artifacts ?? []).filter((artifact) => artifact.slug !== 'wishlist' && artifact.slug !== 'surface')
+  const made = published(props.artifacts ?? [])
   const pictured = made.filter((artifact) => artifact.form === 'page' || artifact.form === 'image')
   const written = made.filter((artifact) => artifact.form !== 'page' && artifact.form !== 'image')
   const asked = [...swarm.notes].sort((a, b) => Number(b.weight) - Number(a.weight)).slice(0, Limits.WebResults.asked)
@@ -211,18 +216,20 @@ export function Results(props: {
         )}
         {!made.length && (
           <div className="result-empty">
-            <b>No artifacts yet</b>
-            <span>Pages, tables, and notes show up here as the swarm publishes them.</span>
+            <b>{archived ? 'No artifacts' : 'No artifacts yet'}</b>
+            <span>
+              {archived ? 'This swarm did not publish any pages, tables, or notes.' : 'Pages, tables, and notes show up here as the swarm publishes them.'}
+            </span>
           </div>
         )}
       </section>
 
-      {(props.branches?.length ?? 0) > 0 && (
+      {(props.progress || (props.branches?.length ?? 0) > 0) && (
         <section aria-labelledby="explored-title" className="result-section">
           <div className="result-section-head">
             <h2 id="explored-title">How it got here</h2>
           </div>
-          <Explored branches={props.branches} progress={props.progress} running={swarm.status === 'running'} />
+          <Explored archived={archived} branches={props.branches} progress={props.progress} running={swarm.status === 'running'} />
         </section>
       )}
 
@@ -241,7 +248,7 @@ export function Results(props: {
                 <span className="asked-weight">
                   {usd(note.weight)} · {note.backers} backer{note.backers === 1 ? '' : 's'}
                 </span>
-                {props.onSteer && (
+                {!archived && props.onSteer && (
                   <button onClick={() => props.onSteer?.(note.note)} type="button">
                     + Steer this
                   </button>
@@ -280,8 +287,8 @@ export function Results(props: {
           </ol>
         ) : (
           <div className="result-empty">
-            <b>No updates yet</b>
-            <span>Progress notes and backing activity will appear here as the swarm runs.</span>
+            <b>{archived ? 'No updates' : 'No updates yet'}</b>
+            {!archived && <span>Progress notes and backing activity will appear here as the swarm runs.</span>}
           </div>
         )}
         {items.length > Limits.WebResults.shown && (
@@ -291,7 +298,7 @@ export function Results(props: {
         )}
       </section>
 
-      {props.wishes.length > 0 && (
+      {!archived && props.wishes.length > 0 && (
         <section className="result-section">
           <div className="result-section-head">
             <h2>It needs</h2>

@@ -131,7 +131,7 @@ function Chart(props: { progress: Progress.Progress }) {
   )
 }
 
-function Node(props: { row: Row; progress: Progress.Progress }) {
+function Node(props: { archived: boolean; row: Row; progress: Progress.Progress }) {
   const row = props.row
   const progress = props.progress
   const [open, setOpen] = useState(false)
@@ -169,10 +169,12 @@ function Node(props: { row: Row; progress: Progress.Progress }) {
             ? progress.source === 'git'
               ? 'Tried, not merged'
               : "Tried, didn't beat main"
-            : 'Exploring now'
+            : props.archived
+              ? 'Stopped'
+              : 'Exploring now'
   const more = branch && (row.kind === 'merge' ? branch.found : row.kind === 'tried' ? branch.explores : '')
   return (
-    <li className="flow-row" data-kind={row.kind}>
+    <li className="flow-row" data-kind={props.archived && row.kind === 'live' ? 'tried' : row.kind}>
       <i aria-hidden="true" className="flow-dot" />
       <button aria-expanded={more ? open : undefined} className="flow-card" disabled={!more} onClick={() => setOpen(!open)} type="button">
         <span className="flow-top">
@@ -192,7 +194,7 @@ function Node(props: { row: Row; progress: Progress.Progress }) {
   )
 }
 
-function Tree(props: { progress: Progress.Progress; running: boolean }) {
+function Tree(props: { archived: boolean; progress: Progress.Progress; running: boolean }) {
   const progress = props.progress
   const kept = progress.main.filter((step) => step.kept)
   const valued = kept.filter((step) => step.value !== null)
@@ -223,7 +225,7 @@ function Tree(props: { progress: Progress.Progress; running: boolean }) {
           {[
             `${merged} merged into main`,
             tried ? `${tried} tried and not merged` : '',
-            live ? `${live} exploring now` : '',
+            live ? `${live} ${props.archived ? 'stopped' : 'exploring now'}` : '',
             goal !== null ? `goal ${amount(goal, progress.metric)}` : '',
           ]
             .filter(Boolean)
@@ -238,7 +240,7 @@ function Tree(props: { progress: Progress.Progress; running: boolean }) {
       </div>
       <ol className="flow-list">
         {listed.map((row) => (
-          <Node key={row.key} progress={progress} row={row} />
+          <Node archived={props.archived} key={row.key} progress={progress} row={row} />
         ))}
       </ol>
     </div>
@@ -249,8 +251,8 @@ type Look = 'exploring' | 'done' | 'dead' | 'stopped'
 
 const looks: Record<Look, string> = { dead: "Didn't finish", done: 'Done', exploring: 'Exploring now', stopped: 'Stopped' }
 
-function look(branch: Branch): Look {
-  if (branch.state === 'pending' || branch.state === 'running') return 'exploring'
+function look(branch: Branch, archived: boolean): Look {
+  if (branch.state === 'pending' || branch.state === 'running') return archived ? 'stopped' : 'exploring'
   if (branch.result && branch.state !== 'failed') return 'done'
   if (branch.state === 'failed' || branch.error) return 'dead'
   return 'stopped'
@@ -261,9 +263,9 @@ function named(role: string) {
   return sentence(bare.replace(/[-_]+/g, ' ')) || 'A direction'
 }
 
-function Flat(props: { branches: readonly Branch[]; running: boolean }) {
+function Flat(props: { archived: boolean; branches: readonly Branch[]; running: boolean }) {
   const branches = [...props.branches].sort((a, b) => b.id - a.id)
-  const live = branches.filter((branch) => look(branch) === 'exploring').length
+  const live = branches.filter((branch) => look(branch, props.archived) === 'exploring').length
   if (!branches.length)
     return (
       <p className="result-quiet">{props.running ? 'The AI is working on it directly. Directions it splits off show up here.' : 'No directions tried yet.'}</p>
@@ -275,7 +277,7 @@ function Flat(props: { branches: readonly Branch[]; running: boolean }) {
       </p>
       <ol className="flow-list">
         {branches.map((branch) => {
-          const state = look(branch)
+          const state = look(branch, props.archived)
           const said =
             state === 'done'
               ? (Crew.member(branch).told ?? '')
@@ -302,8 +304,13 @@ function Flat(props: { branches: readonly Branch[]; running: boolean }) {
   )
 }
 
-export function Explored(props: { branches: readonly Branch[] | undefined; progress: Progress.Progress | null | undefined; running: boolean }) {
-  if (props.progress) return <Tree progress={props.progress} running={props.running} />
+export function Explored(props: {
+  archived: boolean
+  branches: readonly Branch[] | undefined
+  progress: Progress.Progress | null | undefined
+  running: boolean
+}) {
+  if (props.progress) return <Tree archived={props.archived} progress={props.progress} running={props.running} />
   if (props.progress === undefined || !props.branches) return <div aria-busy="true" className="explored-wait" />
-  return <Flat branches={props.branches} running={props.running} />
+  return <Flat archived={props.archived} branches={props.branches} running={props.running} />
 }

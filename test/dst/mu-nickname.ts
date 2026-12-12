@@ -115,7 +115,12 @@ async function nickname(seed: string): Promise<Outcome> {
         a.deepEqual(Nickname.parse('/pequalsnp/i/43'), { name: 'pequalsnp', tail: '/i/43' })
         a.deepEqual(Nickname.parse('/pequalsnp/i/43/m/55'), { name: 'pequalsnp', tail: '/i/43/m/55' })
         a.deepEqual(Nickname.parse('/pequalsnp/chat'), { name: 'pequalsnp', tail: '/chat' })
-        a.deepEqual(Nickname.parse('/pequalsnp/traces'), { name: 'pequalsnp', tail: '/traces' })
+        for (const tail of ['/traces', '/riders', '/code', '/about', '/t/187/m/192', '/i/43/m/55', '/m/187']) {
+          a.deepEqual(Nickname.parse('/pequalsnp' + tail), { name: 'pequalsnp', tail })
+          a.deepEqual(Nickname.direct('/s/abc123abc123' + tail + '/'), { id: 'abc123abc123', tail })
+        }
+        a.deepEqual(Nickname.direct('/s/p%2Dvs-np'), { id: 'p-vs-np', tail: '' })
+        for (const path of ['/s/', '/s/%', '/s/x%2fy', '/s/x//traces', '/pequalsnp/traces']) a.equal(Nickname.direct(path), undefined, path)
         for (const path of ['/new', '/s/abc', '/v1/swarms', '/pequalsnp/other', '/favicon.ico', '/', '/0123456789ab'])
           a.equal(Nickname.parse(path), undefined, path)
         a.equal(Nickname.path({ id: 'abc123abc123', nickname: 'pequalsnp' }), '/pequalsnp')
@@ -265,6 +270,13 @@ async function nickname(seed: string): Promise<Outcome> {
 export const scenarios: Record<string, (seed: string) => Promise<Outcome>> = { nickname }
 
 export const canaries: { flip: () => () => void; invariant: string; name: string; scenario: string; seeds: string[] }[] = [
+  {
+    flip: mutant('nickname.direct', 'src/shared/Nickname.ts', 'const id = decodeURIComponent(raw)', 'const id = raw'),
+    invariant: 'a topic slugs to a nickname with its hyphens, and pages parse back to their nickname',
+    name: 'nickname.direct',
+    scenario: 'nickname',
+    seeds: ['1'],
+  },
   {
     flip: mutant('nickname.hex', 'src/shared/Nickname.ts', 'if (reserved.has(name) || hex.test(name))', 'if (reserved.has(name))'),
     invariant: 'a nickname is 3 to 40 lowercase letters, digits and inner hyphens, and never a route or a hex id',

@@ -223,7 +223,7 @@ export async function wallet(env: Cloudflare.Env): Promise<`0x${string}` | undef
 }
 
 export async function swarmWallet(env: Cloudflare.Env, swarm: string): Promise<`0x${string}` | undefined> {
-  if (mocked(env)) return undefined
+  if (mocked(env) && !env.VAULT) return undefined
   if (!(env as unknown as { SWARMS_WALLET_SEED?: string }).SWARMS_WALLET_SEED?.trim() && !env.VAULT) return undefined
   if (!env.SWARMS_URL || !env.VAULT) return await Wallet.address(env, swarm)
   return await Edge.cached(

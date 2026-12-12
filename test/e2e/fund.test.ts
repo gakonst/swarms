@@ -9,7 +9,7 @@ import { type Rider, rider } from './rider.ts'
 
 const shots = process.env['E2E_SHOTS'] ?? path.join(os.tmpdir(), 'swarms-e2e-shots')
 const grove = '/s/p-vs-np'
-const lemma = grove + '/n/1583a1546a'
+const lemma = grove + '/t/1583a1546a'
 const agent = '/s/bench-coders'
 
 let dev: Dev.Dev
@@ -28,17 +28,16 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 type Name = RegExp | string
 
-type Role = 'alert' | 'button' | 'checkbox' | 'dialog' | 'heading' | 'link' | 'menuitem' | 'region' | 'status' | 'textbox'
+type Role = 'alert' | 'button' | 'dialog' | 'heading' | 'link' | 'menuitem' | 'region' | 'status' | 'textbox'
 
 type Spec = { name?: Name; role: Role }
 
-const cheered = '[role=dialog][aria-label="You\'re riding"]'
+const cheered = '.backed[role=status], .start[data-at=started] [role=status]'
 
 const finder = `(specs) => {
   const roles = {
     alert: '[role=alert]',
     button: 'button:not([role]),[role=button],input[type=button],input[type=submit]',
-    checkbox: 'input[type=checkbox],[role=checkbox]',
     dialog: '[role=dialog]',
     heading: 'h1,h2,h3,h4,[role=heading]',
     link: 'a[href]',
@@ -122,12 +121,15 @@ async function browse(viewport: keyof typeof Chrome.viewports) {
   const has = (...specs: Spec[]) => `(${all(...specs)}).length > 0`
   const open = async (route: string, watched = true) => {
     await chrome.send('Page.navigate', { url: dev.url + route })
-    await sleep(300)
-    await until('document.readyState === "complete"', 20_000)
-    await sleep(1200)
-    if (watched) await evaluate(watch)
+    assert.ok(await until('document.readyState === "complete"', 20_000), 'the page loaded')
+    if (!watched) return
+    await evaluate(watch)
+    const ready = route.startsWith('/s/') ? channel : route.startsWith('/me/ai') ? ({ role: 'heading', name: 'Your AI' } as const) : starting
+    assert.ok(await until(has(ready)), 'ready: ' + route + ' ' + (await evaluate('document.body.innerText.slice(-300)')))
+    if (route.includes('/t/')) assert.ok(await until(has(thread, { role: 'heading' })), 'the item is loaded')
   }
   const point = async (specs: Spec[]) => {
+    assert.ok(await until(has(...specs)), 'nothing to tap at ' + wire(specs))
     const at = await evaluate<{ x: number; y: number } | null>(
       `(() => { const found = (${all(...specs)})[0]; if (!found) return null; found.scrollIntoView({ block: 'nearest' }); const box = found.getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 } })()`,
     )
@@ -153,7 +155,8 @@ async function browse(viewport: keyof typeof Chrome.viewports) {
     await sleep(250)
   }
   const type = async (text: string, ...specs: Spec[]) => {
-    await evaluate(`(${all(...specs)})[0]?.focus()`)
+    assert.ok(await until(has(...specs)), 'missing field ' + wire(specs))
+    await evaluate(`(${all(...specs)})[0].select()`)
     await chrome.send('Input.insertText', { text })
     await sleep(150)
   }
@@ -166,48 +169,151 @@ async function browse(viewport: keyof typeof Chrome.viewports) {
     fs.writeFileSync(path.join(shots, `fund-${name}-${viewport}.png`), Buffer.from(shot.data, 'base64'))
     assert.ok((await evaluate<number>('document.documentElement.scrollWidth - innerWidth')) <= 0, name + ' overflows sideways on ' + viewport)
   }
-  const raised = async () => Number((await read(channel))?.match(/\$([\d.,]+)\s*raised/)?.[1]?.replace(/,/g, ''))
+  const raised = () =>
+    evaluate<number>(`import('/src/web/fixtures.ts').then(async f => Number((await f.swarm(location.pathname.split('/s/')[1].split('/')[0])).balance))`)
+  const sent = () => evaluate<string[]>(`import('/src/web/fixtures.ts').then(f => Array.from(f.sent.values(), x => String(x.amount)))`)
+  const back = async () => {
+    await tap(channel, go('More'))
+    await tap(channel, { name: 'Back it', role: 'menuitem' })
+    assert.ok(await until(has(riding)), 'opens backing sheet')
+  }
+  const drawer = async (show: boolean) => {
+    if (size.mobile) await tap(go(show ? 'Open swarm list' : 'Close swarm list'))
+  }
+  const signed = async () => {
+    await drawer(true)
+    assert.ok(await until(has(account)), 'the rider is signed in')
+    await drawer(false)
+  }
+  const funded = async (amount: string) => {
+    assert.ok(await until(has(riding, cheer)), 'backing succeeds: ' + (await told(riding)))
+    assert.equal(await evaluate('window.__cheers'), 1)
+    assert.deepEqual(await sent(), [amount + '000000'])
+    assert.equal(await label(riding, cheer, { role: 'heading' }), 'You backed it with $' + amount + '.')
+  }
+  const receipt = async () => {
+    const link: Spec = { name: /^See the payment/, role: 'link' }
+    assert.ok(await until(has(riding, link)), 'a refusal links the transaction')
+    assert.equal(await evaluate(`import('/src/web/fixtures.ts').then(f => (${all(riding, link)})[0].href.endsWith('/tx/' + [...f.sent.keys()][0]))`), true)
+  }
+  const landed = async (title: string) => {
+    assert.ok(await until(has(thread, { role: 'heading', name: title }), 20_000), 'the item opens: ' + title)
+    assert.equal(await evaluate(has(adding)), false)
+    assert.match((await read(thread)) ?? '', /\$1\.00 backed/)
+    assert.deepEqual(await sent(), ['1000000'])
+  }
+  const started = async (title: string) => {
+    assert.ok(await until(has(channel, { role: 'heading', name: title }), 20_000), 'the new swarm opens: ' + (await told()))
+    assert.equal(await evaluate('window.__cheers'), 1)
+    assert.deepEqual(await sent(), ['5000000'])
+    assert.ok((await evaluate<string[]>('window.__trace')).some((said) => said.includes('Started with $5.')))
+    const made = await evaluate(
+      `import('/src/web/fixtures.ts').then(async f => (await f.swarms()).swarms.filter(s => s.title === ${JSON.stringify(title)}).map(s => [s.contributors, s.balance, '/swarms/' + s.nickname]))`,
+    )
+    assert.deepEqual(made, [[1, '5.000000', await evaluate('location.pathname')]], 'one new swarm with one backer, funded once, at its nickname')
+  }
   const told = (...within: Spec[]) =>
     evaluate<string>(
       `[...(${all(...within)})].flatMap((each) => [...each.querySelectorAll('[role=alert],[role=status]')]).map((each) => each.textContent.replace(/\\s+/g, ' ').trim()).join(' | ')`,
     )
-  return { all, chrome, dialogs, leaving, errors, evaluate, has, label, open, raised, read, shoot, tap, told, twice, type, until, close: () => chrome.close() }
+  const traced = async (text: string) =>
+    assert.ok(
+      (await evaluate<string[]>('window.__trace')).some((said) => said.includes(text)),
+      text,
+    )
+  const topup = async (left: string) => {
+    await traced('Add funds in Tempo ID')
+    assert.equal(await evaluate(`import('/src/web/fixtures.ts').then(f => String(f.balances.mach))`), left + '000000')
+  }
+  const closeAccount = async () => {
+    await press({ x: 8, y: 8 })
+    assert.ok(await until(`!(${has(yours)})`, 3000), 'a tap elsewhere closes the menu')
+    await drawer(false)
+  }
+  return {
+    all,
+    closeAccount,
+    traced,
+    topup,
+    back,
+    chrome,
+    dialogs,
+    drawer,
+    leaving,
+    errors,
+    evaluate,
+    funded,
+    has,
+    label,
+    landed,
+    open,
+    raised,
+    read,
+    receipt,
+    sent,
+    shoot,
+    signed,
+    started,
+    tap,
+    told,
+    twice,
+    type,
+    until,
+    close: () => chrome.close(),
+  }
 }
 
-const channel: Spec = { name: 'The channel', role: 'region' }
+const channel: Spec = { name: 'The swarm', role: 'region' }
 const thread: Spec = { name: 'Thread', role: 'region' }
-const riding: Spec = { name: /^Ride/, role: 'dialog' }
+const riding: Spec = { name: /^Back/, role: 'dialog' }
 const adding: Spec = { name: 'Add a sub-item', role: 'dialog' }
-const rideIt: Spec = { name: /^Ride it$/, role: 'button' }
+const rideIt: Spec = { name: 'Back it', role: 'button' }
 const go = (name: Name): Spec => ({ name, role: 'button' })
-const cheer: Spec = { name: "You're riding", role: 'dialog' }
+const cheer: Spec = { name: /^You backed it with /, role: 'status' }
+const starting: Spec = { name: 'Start a swarm', role: 'dialog' }
+const account = go(/@ada/)
+const yours: Spec = { name: 'Your account', role: 'dialog' }
+const amount: Spec = { name: 'Amount in dollars', role: 'textbox' }
+const start = go('Start with $5')
+const add = go('Add it with $1')
+const problem: Spec = { name: 'What do you want solved?', role: 'textbox' }
+const question = 'Find the cheapest way to desalinate water for a village'
+const pay = go('Back with $5')
 const signIn: Spec = { name: 'Sign in', role: 'button' }
 
 for (const viewport of ['desktop', 'phone'] as const) {
-  test(`signed out, ride the whole swarm from the strip on a ${viewport}: one charge, one success sheet, and the money shows at once`, async () => {
+  test(`signed out, back the whole swarm from its menu on a ${viewport}: one charge, one confirmation, and the money shows at once`, async () => {
     const page = await browse(viewport)
     try {
-      await page.open(grove + '?fixture')
+      await page.open(grove + '?fixture&amount=5')
+      await page.drawer(true)
       assert.ok(await page.evaluate(page.has(signIn)), 'signed out')
+      await page.drawer(false)
       const before = await page.raised()
-      await page.tap(channel, rideIt)
-      assert.ok(await page.until(page.has(riding, go(/^Ride it · \$5$/))), 'the ride sheet opens on Ride it · $5')
+      await page.back()
+      assert.ok(await page.until(page.has(riding, pay)), 'the backing sheet opens with $5')
       assert.equal(
         await page.evaluate('document.activeElement?.getAttribute("aria-label") === "Amount in dollars"'),
         viewport === 'desktop',
         'the amount takes focus on a desktop, and no keyboard pops up on a phone',
       )
+      await page.type('0.5', riding, amount)
+      await page.evaluate(`(${page.all(riding, amount)})[0].blur()`)
+      assert.ok(await page.evaluate(page.has(riding, { role: 'alert', name: '$1 minimum' })), 'an invalid amount is not replaced with a payable amount on blur')
+      assert.equal(await page.evaluate(`(${page.all(riding, go('Back'))})[0].disabled`), true)
+      await page.type('5', riding, amount)
       await page.shoot('strip-open')
-      await page.twice(riding, go(/^Ride it · \$5$/))
-      assert.ok(await page.until(page.has(cheer)), 'the success sheet shows')
-      await sleep(1500)
-      assert.equal(await page.evaluate('window.__cheers'), 1)
-      assert.equal(await page.evaluate(page.has(riding)), false, 'the ride sheet closed under the success sheet')
-      assert.ok((await page.evaluate<string[]>('window.__trace')).some((said) => said.includes('Confirm in Tempo ID')))
+      await page.twice(riding, pay)
+      await page.funded('5')
+      assert.equal(await page.evaluate(page.has(riding, amount)), false, 'the confirmation replaced the payment form')
+      const trace = await page.evaluate<string[]>('window.__trace')
+      assert.ok(trace.some((said) => said.includes('Signing in with Tempo ID')))
+      assert.ok(trace.some((said) => said.includes('Confirm $5 in Tempo ID')))
+      assert.ok(!trace.some((said) => said.includes('Add funds in Tempo ID')), 'no top-up when the signed-in wallet already has enough')
       assert.equal(await page.raised(), before + 5, 'a double tap charges once')
-      assert.match((await page.read(cheer)) ?? '', /You're riding · \$5/)
-      assert.ok(await page.evaluate(page.has(go(/@ada/))), 'the ride signed the rider in')
       await page.shoot('strip-cheer')
+      await page.tap(riding, go('Done'))
+      await page.signed()
       assert.deepEqual(page.errors, [])
     } finally {
       await page.close()
@@ -216,26 +322,29 @@ for (const viewport of ['desktop', 'phone'] as const) {
 }
 
 for (const viewport of ['desktop', 'phone'] as const) {
-  test(`an agent swarm rides in the shared overlay on a ${viewport}, then one success sheet whose total matches the header and the side`, async () => {
+  test(`an agent swarm backing on a ${viewport} uses one overlay and agrees with the Riders funding totals`, async () => {
     const page = await browse(viewport)
     try {
-      await page.open(agent + '?fixture&scene=in,open')
+      await page.open(agent + '/riders?fixture&amount=5&scene=in,open')
       const before = await page.raised()
-      await page.tap(channel, rideIt)
-      assert.ok(await page.until(page.has(riding, go(/^Ride it · /))), 'the ride opens in the shared overlay')
+      await page.back()
+      assert.ok(await page.until(page.has(riding, pay)), 'the ride opens in the shared overlay')
       assert.equal(await page.evaluate(`(${page.all({ role: 'dialog' })}).length`), 1)
       if (viewport === 'desktop')
-        assert.ok((await page.evaluate<number>(`(${page.all(riding)})[0].getBoundingClientRect().width`)) <= 400, 'a popover, not a full-width sheet')
+        assert.ok((await page.evaluate<number>(`(${page.all(riding)})[0].getBoundingClientRect().width`)) === 420, 'the desktop sheet stays compact')
       await page.shoot('agent-open')
-      await page.tap(riding, go(/^Ride it · /))
-      assert.ok(await page.until(page.has(cheer)), 'the success sheet shows')
-      await sleep(1500)
-      assert.equal(await page.evaluate('window.__cheers'), 1)
-      assert.equal(await page.evaluate(`(${page.all({ role: 'dialog' })}).length`), 1, 'the success sheet replaced the ride sheet')
-      const total = '$' + (before + 5).toFixed(2)
+      await page.tap(riding, pay)
+      await page.funded('5')
+      assert.equal(await page.evaluate(`(${page.all({ role: 'dialog' })}).length`), 1, 'the confirmation replaces the form')
       assert.equal(await page.raised(), before + 5)
-      assert.ok(((await page.read(cheer)) ?? '').includes(total), 'the success sheet says ' + total)
-      assert.ok(await page.evaluate(`document.body.innerText.split(${JSON.stringify(total)}).length > 2`), 'the side says ' + total + ' too')
+      assert.ok(
+        await page.until(`(() => {
+        const summary = document.querySelector('.riders-summary')?.innerText
+        const left = document.querySelector('.backed .money-chip')?.innerText
+        return left?.endsWith(' left') && summary?.includes(left) && summary.includes(${JSON.stringify('$' + (before + 5).toFixed(2))})
+      })()`),
+        'the receipt agrees with the updated Riders total and remaining balance',
+      )
       await page.shoot('agent-cheer')
       assert.deepEqual(page.errors, [])
     } finally {
@@ -247,51 +356,49 @@ for (const viewport of ['desktop', 'phone'] as const) {
 test('a ride on a board item survives a double tap, a cancel, an empty wallet, a ride sent but not counted at first, and a refusal', async () => {
   for (const viewport of ['desktop', 'phone'] as const) {
     const page = await browse(viewport)
-    const pay = go(/^Ride it · /)
+
     const told = () => page.told(riding)
     try {
-      await page.open(lemma + '?fixture&scene=in,deny')
+      await page.open(lemma + '?fixture&amount=5&scene=in,deny')
       await page.tap(thread, rideIt)
       assert.ok(await page.until(page.has(riding, pay)), 'the thread rides its item')
       await page.twice(riding, pay)
       assert.ok(await page.until(`(${page.all(riding, { name: /^Cancelled/, role: 'status' })}).length > 0`), 'a cancel says so')
       assert.match(await told(), /Cancelled\..*Nothing was charged/)
       assert.ok(await page.evaluate(`!(${page.all(riding, pay)})[0].disabled`), 'a cancel can be tried again')
-
-      await page.open(lemma + '?fixture&scene=in,broke')
+      assert.deepEqual(await page.sent(), [])
+      await page.open(lemma + '?fixture&amount=5&scene=in,broke')
       await page.tap(thread, rideIt)
       const before = await page.raised()
-      await page.tap(riding, pay)
-      assert.ok(await page.until(`(${page.all(riding, { name: /Not enough in your wallet/, role: 'alert' })}).length > 0`))
+      await page.type('30', riding, amount)
+      assert.match((await page.read(riding)) ?? '', /You have \$0\.00\. Adds funds first/)
+      await page.tap(riding, go('Back with $30'))
+      assert.ok(await page.until(page.has(riding, { name: /Not enough in your balance/, role: 'alert' })))
+      await page.topup('25')
+      assert.deepEqual(await page.sent(), [])
+      assert.match((await page.read(riding)) ?? '', /You have \$25\.00/)
       await page.shoot('item-broke')
-      await page.tap(riding, go(/^Add funds/))
-      assert.ok((await page.evaluate(page.has(riding, go('Adding funds…')))) || /Funds added/.test(await told()), 'adding funds says it is working')
-      assert.ok(await page.until(`(${page.all(riding, { name: /Funds added/, role: 'status' })}).length > 0`), 'adding funds says it worked')
-      assert.match(await told(), /Your wallet has \$25\.00/)
-      await page.tap(riding, pay)
-      assert.ok(await page.until(page.has(cheer)))
+      await page.type('5', riding, amount)
+      await page.tap(riding, go('Add funds, then back with $5'))
+      await page.funded('5')
       assert.equal(await page.raised(), before + 5)
 
-      await page.open(lemma + '?fixture&scene=in,uncounted')
+      await page.open(lemma + '?fixture&amount=5&scene=in,uncounted')
       await page.tap(thread, rideIt)
       const owed = await page.raised()
       await page.tap(riding, pay)
-      assert.ok(
-        await page.until(`(${page.all(riding, { name: /^Sent, but not counted yet/, role: 'status' })}).length > 0`),
-        'an uncounted ride says it was sent',
-      )
-      assert.match(await told(), /Trying again by itself\. Nothing is paid twice\./)
+      assert.ok(await page.until(page.has(riding, { name: /^Sent\. Not counted yet/, role: 'status' })), 'an uncounted ride says it was sent')
+      assert.ok(await page.evaluate(page.has(riding, go('Count it again'))))
+      assert.ok(await page.evaluate(`(${page.all(riding, amount)})[0].disabled`))
       await page.shoot('item-owed')
-      assert.ok(await page.until(page.has(cheer), 20_000), 'the owed ride is counted by itself')
-      await sleep(1000)
-      assert.equal(await page.evaluate('window.__cheers'), 1)
+      await page.funded('5')
       assert.equal(await page.raised(), owed + 5)
 
-      await page.open(lemma + '?fixture&scene=in,reject')
+      await page.open(lemma + '?fixture&amount=5&scene=in,reject')
       await page.tap(thread, rideIt)
       await page.tap(riding, pay)
-      assert.ok(await page.until(`(${page.all(riding, { name: /cannot be counted/, role: 'alert' })}).length > 0`))
-      assert.ok(await page.evaluate(page.has(riding, { name: /^0x/, role: 'link' })), 'a refusal links the transaction')
+      assert.ok(await page.until(page.has(riding, { name: /Sent, but Swarms didn't count it/, role: 'alert' })))
+      await page.receipt()
       await page.shoot('item-refused')
       assert.equal(await page.evaluate('window.__cheers'), 0)
       assert.deepEqual(page.errors, [])
@@ -301,16 +408,16 @@ test('a ride on a board item survives a double tap, a cancel, an empty wallet, a
   }
 })
 
-test('an ended item offers no ride, and the strip still rides the whole swarm', async () => {
+test('an ended item offers no backing, and the menu still backs the whole swarm', async () => {
   const page = await browse('desktop')
   try {
-    await page.open(grove + '/n/397998eb13?fixture&scene=in')
+    await page.open(grove + '/t/397998eb13?fixture&amount=5&scene=in')
     assert.ok(await page.evaluate(page.has(thread)), 'the thread opens')
     assert.equal(await page.evaluate(page.has(thread, rideIt)), false, 'an ended item offers no ride')
-    await page.open(grove + '?fixture&scene=in')
-    await page.tap(channel, rideIt)
-    assert.ok(await page.until(page.has({ name: 'Ride the whole swarm', role: 'dialog' })))
-    assert.equal(await page.label({ name: 'Ride the whole swarm', role: 'dialog' }, { role: 'heading' }), 'Ride the whole swarm')
+    await page.open(grove + '?fixture&amount=5&scene=in')
+    await page.back()
+    assert.ok(await page.until(page.has({ name: 'Back the whole swarm', role: 'dialog' })))
+    assert.equal(await page.label({ name: 'Back the whole swarm', role: 'dialog' }, { role: 'heading' }), 'Back it')
   } finally {
     await page.close()
   }
@@ -319,25 +426,23 @@ test('an ended item offers no ride, and the strip still rides the whole swarm', 
 test('Back closes the ride sheet without leaving the page, and a ride sent before Back still lands once', async () => {
   const page = await browse('phone')
   try {
-    await page.open(grove + '/board?fixture&scene=in')
+    await page.open(grove + '/board?fixture&amount=5&scene=in')
     const where = await page.evaluate<string>('location.href')
-    await page.tap(channel, rideIt)
+    await page.back()
     assert.ok(await page.until(page.has(riding)))
     await page.evaluate('history.back()')
     assert.ok(await page.until(`!(${page.has(riding)})`, 3000), 'Back closes the sheet')
     assert.equal(await page.evaluate('location.href'), where)
-    await page.tap(channel, rideIt)
+    await page.back()
     await page.tap(riding, go('Close'))
     assert.ok(await page.until(`!(${page.has(riding)})`, 3000))
     await sleep(500)
     assert.equal(await page.evaluate('location.href'), where, 'closing the sheet leaves no history behind')
     const before = await page.raised()
-    await page.tap(channel, rideIt)
-    await page.tap(riding, go(/^Ride it · /))
+    await page.back()
+    await page.tap(riding, pay)
     await page.evaluate('history.back()')
-    assert.ok(await page.until(page.has(cheer)), 'the ride lands after Back')
-    await sleep(1000)
-    assert.equal(await page.evaluate('window.__cheers'), 1)
+    await page.funded('5')
     assert.equal(await page.raised(), before + 5)
     assert.equal(await page.evaluate('location.href'), where)
     assert.deepEqual(page.errors, [])
@@ -349,16 +454,16 @@ test('Back closes the ride sheet without leaving the page, and a ride sent befor
 test('leaving the page while Tempo ID is open asks first, and not once nothing is in flight', async () => {
   const page = await browse('desktop')
   try {
-    await page.open(lemma + '?fixture&scene=in,hang')
+    await page.open(lemma + '?fixture&amount=5&scene=in,hang')
     await page.tap(thread, rideIt)
-    await page.tap(riding, go(/^Ride it · /))
-    assert.ok(await page.until(page.has(riding, go('Confirm in Tempo ID…'))), 'the ride waits on Tempo ID')
+    await page.tap(riding, pay)
+    assert.ok(await page.until(page.has(riding, go('Confirm $5 in Tempo ID…'))), 'the ride waits on Tempo ID')
     await page.chrome.send('Page.reload', {})
     await sleep(1500)
     assert.deepEqual(page.dialogs, ['beforeunload'], 'a reload mid-payment asks first')
-    assert.ok(await page.evaluate(page.has(riding, go('Confirm in Tempo ID…'))), 'staying keeps the ride waiting')
+    assert.ok(await page.evaluate(page.has(riding, go('Confirm $5 in Tempo ID…'))), 'staying keeps the ride waiting')
     page.leaving.ok = true
-    await page.open(lemma + '?fixture&scene=in')
+    await page.open(lemma + '?fixture&amount=5&scene=in')
     await page.tap(thread, rideIt)
     await page.chrome.send('Page.reload', {})
     await sleep(1500)
@@ -373,21 +478,22 @@ for (const viewport of ['desktop', 'phone'] as const) {
   test(`Add funds from the account menu on a ${viewport} says it is adding, then what the wallet holds`, async () => {
     const page = await browse(viewport)
     try {
-      await page.open(grove + '?fixture&scene=in,broke')
-      const account = go(/^@ada/)
+      await page.open(grove + '?fixture&amount=5&scene=in,broke')
+      await page.drawer(true)
       await page.tap(account)
-      assert.ok(await page.until(page.has({ name: 'Add funds', role: 'menuitem' })), 'the account menu opens')
-      const menu = () => page.evaluate<string>(`(${page.all({ name: 'Add funds', role: 'menuitem' })})[0]?.closest('[role=menu]')?.textContent ?? ''`)
-      assert.match(await menu(), /\$0\.00 in your wallet/)
-      await page.tap({ name: 'Add funds', role: 'menuitem' })
-      assert.ok(await page.until(`(${page.all({ name: 'Funds added.', role: 'status' })}).length > 0`), 'the menu says the funds were added')
-      assert.match(await menu(), /\$25\.00 in your wallet/)
+      assert.ok(await page.until(page.has(yours, go('Add funds'))))
+      assert.match((await page.read(yours)) ?? '', /\$0\.00/)
+      await page.tap(yours, go('Add funds'))
+      await page.traced('Adding funds…')
+      assert.ok(
+        await page.until(`(${page.all(yours)})[0]?.textContent.includes('$25.00') && ${page.has(yours, go('Add funds'))}`),
+        'the menu shows the new balance',
+      )
       await page.shoot('menu-funded')
-      await page.tap(channel, { role: 'heading' })
-      assert.ok(await page.until(`!(${page.has({ name: 'Add funds', role: 'menuitem' })})`, 3000), 'a tap elsewhere closes the menu')
-      await page.tap(channel, rideIt)
-      await page.tap(riding, go(/^Ride it · /))
-      assert.ok(await page.until(page.has(cheer)), 'the added funds ride')
+      await page.closeAccount()
+      await page.back()
+      await page.tap(riding, pay)
+      await page.funded('5')
       assert.deepEqual(page.errors, [])
     } finally {
       await page.close()
@@ -399,36 +505,32 @@ test('a sub-item and a new swarm say what they still need, then start in one go,
   for (const viewport of ['desktop', 'phone'] as const) {
     const page = await browse(viewport)
     try {
-      await page.open(lemma + '?fixture&scene=in')
+      await page.open(lemma + '?fixture&amount=5&scene=in')
       await page.tap(thread, go(/^Add a sub-item/))
       assert.ok(await page.until(page.has(adding, go('Give it a title first'))), 'a sub-item needs a title first')
       await page.type('A lemma from the fund test', adding, { name: 'Title', role: 'textbox' })
-      assert.ok(await page.evaluate(page.has(adding, go('Add it · $1'))))
-      await page.twice(adding, go('Add it · $1'))
-      assert.ok(await page.until(page.has(cheer)))
-      assert.match((await page.read(cheer)) ?? '', /A lemma from the fund test/)
-      await sleep(1000)
-      assert.equal(await page.evaluate('window.__cheers'), 1, 'a double tap adds one item')
+      assert.ok(await page.evaluate(page.has(adding, add)))
+      await page.twice(adding, add)
+      await page.landed('A lemma from the fund test')
 
       await page.open(lemma + '?fixture')
       await page.tap(thread, go(/^Add a sub-item/))
       await page.type('A signed-out lemma', adding, { name: 'Title', role: 'textbox' })
-      assert.ok(await page.until(page.has(adding, go('Sign in and add it · $1'))), 'signed out, it says it signs in')
-      await page.tap(adding, go('Sign in and add it · $1'))
-      assert.ok(await page.until(page.has(cheer), 20_000))
-      assert.ok(await page.evaluate(page.has(go(/@ada/))), 'adding signed the rider in')
+      assert.match((await page.read(adding)) ?? '', /Pays with Tempo ID/)
+      await page.tap(adding, add)
+      await page.landed('A signed-out lemma')
+      await page.traced('Signing in with Tempo ID')
+      await page.signed()
 
       await page.open('/new?fixture')
-      assert.ok(await page.evaluate(page.has(go("Say what you're after first"))))
-      await page.type('Find the cheapest way to desalinate water for a village', { name: 'Your problem', role: 'textbox' })
-      assert.ok(await page.evaluate(page.has(go('Sign in and start it · $5'))))
+      assert.ok(await page.evaluate(page.has(starting, go('Say what you want solved'))))
+      await page.type(question, problem)
+      await page.type('5', amount)
+      assert.match((await page.read(starting)) ?? '', /Pays with Tempo ID/)
       await page.shoot('new')
-      await page.twice(go('Sign in and start it · $5'))
-      assert.ok(await page.until(page.has(cheer), 20_000))
-      assert.match(await page.evaluate<string>('location.pathname'), /\/s\/[0-9a-f]+$/)
-      assert.match((await page.read(cheer)) ?? '', /1 rider · \$5\.00 raised/)
-      await sleep(1000)
-      assert.equal(await page.evaluate('window.__cheers'), 1, 'a double tap starts one swarm')
+      await page.twice(start)
+      await page.started(question)
+      await page.traced('Signing in with Tempo ID')
       assert.deepEqual(page.errors, [])
     } finally {
       await page.close()
@@ -440,19 +542,17 @@ test('a sub-item and a new swarm survive a cancel, an empty wallet, a ride sent 
   for (const viewport of ['desktop', 'phone'] as const) {
     const page = await browse(viewport)
     const title: Spec = { name: 'Title', role: 'textbox' }
-    const add = go('Add it · $1')
-    const start = go('Start it · $5')
-    const problem: Spec = { name: 'Your problem', role: 'textbox' }
     const shows = (role: 'alert' | 'status', name: RegExp, ...within: Spec[]) => page.until(`(${page.all(...within, { name, role })}).length > 0`, 20_000)
     const draft = async (scene: string, name: string) => {
-      await page.open(lemma + '?fixture&scene=in,' + scene)
+      await page.open(lemma + '?fixture&amount=5&scene=in,' + scene)
       await page.tap(thread, go(/^Add a sub-item/))
       await page.type(name, adding, title)
       assert.ok(await page.until(page.has(adding, add)), 'the sub-item is ready to add')
     }
     const ask = async (scene: string) => {
-      await page.open('/new?fixture&scene=in,' + scene)
-      await page.type('Find the cheapest way to desalinate water for a village', problem)
+      await page.open('/new?fixture&amount=5&scene=in,' + scene)
+      await page.type(question, problem)
+      await page.type('5', amount)
       assert.ok(await page.until(page.has(start)), 'signed in, it starts without signing in again')
     }
     try {
@@ -462,18 +562,13 @@ test('a sub-item and a new swarm survive a cancel, an empty wallet, a ride sent 
       assert.match(await page.told(adding), /Cancelled\..*Nothing was charged/)
       assert.ok(await page.evaluate(`!(${page.all(adding, add)})[0].disabled`), 'a cancelled sub-item can be tried again')
       assert.equal(await page.evaluate('window.__cheers'), 0)
-
+      assert.deepEqual(await page.sent(), [])
       await draft('broke', 'A lemma paid after adding funds')
-      await page.tap(adding, add)
-      assert.ok(await shows('alert', /Not enough in your wallet/, adding), 'an empty wallet refuses before Tempo ID opens')
+      assert.match((await page.read(adding)) ?? '', /Adds funds first/)
       await page.shoot('sub-broke')
-      await page.tap(adding, go(/^Add funds/))
-      assert.ok(await shows('status', /Funds added/, adding), 'adding funds says it worked')
       await page.tap(adding, add)
-      assert.ok(await page.until(page.has(cheer), 20_000), 'the added funds pay for the sub-item')
-      assert.match((await page.read(cheer)) ?? '', /A lemma paid after adding funds/)
-      await sleep(1000)
-      assert.equal(await page.evaluate('window.__cheers'), 1)
+      await page.landed('A lemma paid after adding funds')
+      await page.topup('24')
 
       await draft('uncounted', 'A lemma counted late')
       await page.tap(adding, add)
@@ -484,9 +579,7 @@ test('a sub-item and a new swarm survive a cancel, an empty wallet, a ride sent 
         'the thread keeps the uncounted sub-item and says it is trying again: ' + (await page.told()),
       )
       await page.shoot('sub-owed')
-      assert.ok(await page.until(page.has(cheer), 20_000), 'the uncounted sub-item is counted by itself, with its sheet closed')
-      await sleep(1000)
-      assert.equal(await page.evaluate('window.__cheers'), 1)
+      await page.landed('A lemma counted late')
 
       await draft('reject', 'A refused lemma')
       await page.tap(adding, add)
@@ -500,39 +593,33 @@ test('a sub-item and a new swarm survive a cancel, an empty wallet, a ride sent 
 
       await ask('deny')
       await page.twice(start)
-      assert.ok(await shows('status', /^Cancelled/), 'a cancelled new swarm says so')
+      assert.ok(await shows('alert', /^Cancelled/), 'a cancelled new swarm says so')
       assert.match(await page.told(), /Cancelled\..*Nothing was charged/)
       assert.equal(await page.evaluate('location.pathname'), '/swarms/new', 'a cancel stays on the form')
-      assert.ok(await page.evaluate(`!(${page.all(start)})[0].disabled`), 'a cancelled new swarm can be tried again')
+      assert.ok(await page.evaluate(`!(${page.all(go('Try again'))})[0].disabled`), 'a cancelled new swarm can be tried again')
+      assert.deepEqual(await page.sent(), [])
 
       await ask('broke')
-      await page.tap(start)
-      assert.ok(await shows('alert', /Not enough in your wallet/), 'an empty wallet refuses the start')
+      assert.match((await page.read(starting)) ?? '', /Adds funds first/)
       await page.shoot('new-broke')
-      await page.tap(go(/^Add funds/))
-      assert.ok(await shows('status', /Funds added/), 'adding funds says it worked')
       await page.tap(start)
-      assert.ok(await page.until(page.has(cheer), 20_000), 'the added funds start the swarm')
-      assert.match(await page.evaluate<string>('location.pathname'), /\/s\/[0-9a-f]+$/)
-      assert.match((await page.read(cheer)) ?? '', /1 rider · \$5\.00 raised/, 'a start after a refusal makes one swarm with one ride')
-      await sleep(1000)
-      assert.equal(await page.evaluate('window.__cheers'), 1)
+      await page.started(question)
+      await page.topup('20')
 
       await ask('uncounted')
       await page.tap(start)
-      assert.ok(await page.until(page.has(cheer), 20_000), 'the uncounted start lands on its swarm and is counted by itself: ' + (await page.told()))
-      assert.match((await page.read(cheer)) ?? '', /1 rider · \$5\.00 raised/, 'an uncounted start is counted once')
-      assert.match(await page.evaluate<string>('location.pathname'), /\/s\/[0-9a-f]+$/)
-      await sleep(1000)
-      assert.equal(await page.evaluate('window.__cheers'), 1)
+      assert.ok(await shows('status', /Paid\. Not counted yet/))
+      assert.ok(await page.evaluate(page.has(go('Count it again'))))
+      await page.started(question)
 
       await ask('reject')
       await page.tap(start)
       assert.ok(
-        await shows('alert', /cannot be counted/),
+        await shows('alert', /Paid, but Swarms didn't count it/),
         'a refused start says so: ' + viewport + ' ' + (await page.evaluate<string>('location.pathname')) + ' ' + (await page.told()),
       )
-      assert.ok(await page.evaluate(page.has({ name: /^0x/, role: 'link' })), 'a refusal links the transaction')
+      await page.tap(go('Open your swarm'))
+      await page.receipt()
       await page.shoot('new-refused')
       assert.equal(await page.evaluate('window.__cheers'), 0)
       assert.deepEqual(page.errors, [])
@@ -546,21 +633,16 @@ test('a declined Add funds from the account menu says so and changes nothing', a
   for (const viewport of ['desktop', 'phone'] as const) {
     const page = await browse(viewport)
     try {
-      await page.open(grove + '?fixture&scene=in,broke,deny')
-      await page.tap(go(/^@ada/))
-      const item: Spec = { name: 'Add funds', role: 'menuitem' }
-      assert.ok(await page.until(page.has(item)), 'the account menu opens')
-      await page.tap(item)
-      assert.ok(await page.until(`(${page.all({ name: 'Cancelled.', role: 'status' })}).length > 0`), 'a declined top-up says it was cancelled')
-      assert.match(
-        await page.evaluate<string>(`(${page.all(item)})[0]?.closest('[role=menu]')?.textContent ?? ''`),
-        /\$0\.00 in your wallet/,
-        'and the wallet holds what it held',
-      )
-      assert.ok(await page.evaluate(`!(${page.all(item)})[0].disabled`), 'Add funds can be tried again')
+      await page.open(grove + '?fixture&amount=5&scene=in,broke,deny')
+      await page.drawer(true)
+      await page.tap(account)
+      const item = go('Add funds')
+      await page.tap(yours, item)
+      assert.ok(await page.until(page.has(yours, { name: /^Cancelled/, role: 'alert' })), 'a declined top-up says it was cancelled')
+      assert.match((await page.read(yours)) ?? '', /\$0\.00/, 'the wallet holds what it held')
+      assert.ok(await page.evaluate(`!(${page.all(yours, item)})[0].disabled`), 'Add funds can be tried again')
       await page.shoot('fund-declined')
-      await page.tap(channel, { role: 'heading' })
-      assert.ok(await page.until(`!(${page.has(item)})`, 3000), 'a tap elsewhere closes the menu')
+      await page.closeAccount()
       assert.equal(await page.evaluate('window.__cheers'), 0)
       assert.deepEqual(page.errors, [])
     } finally {
@@ -569,34 +651,32 @@ test('a declined Add funds from the account menu says so and changes nothing', a
   }
 })
 
-test('an agent swarm ride says when it was cancelled, short or refused, and charges nothing', async () => {
+test('an agent swarm reports a cancellation, tops up a short balance and links a refused transfer', async () => {
   for (const viewport of ['desktop', 'phone'] as const) {
     const page = await browse(viewport)
-    const pay = go(/^Ride it · /)
+
     try {
-      await page.open(agent + '?fixture&scene=in,open,deny')
+      await page.open(agent + '?fixture&amount=5&scene=in,open,deny')
       const before = await page.raised()
-      await page.tap(channel, rideIt)
+      await page.back()
       await page.twice(riding, pay)
       assert.ok(await page.until(`(${page.all(riding, { name: /^Cancelled/, role: 'status' })}).length > 0`), 'a cancel says so')
       assert.ok(await page.evaluate(`!(${page.all(riding, pay)})[0].disabled`))
       assert.equal(await page.raised(), before, 'a cancel adds nothing')
 
-      await page.open(agent + '?fixture&scene=in,open,broke')
-      await page.tap(channel, rideIt)
+      await page.open(agent + '?fixture&amount=5&scene=in,open,broke')
+      await page.back()
+      assert.match((await page.read(riding)) ?? '', /Adds funds first/)
       await page.tap(riding, pay)
-      assert.ok(await page.until(`(${page.all(riding, { name: /Not enough in your wallet/, role: 'alert' })}).length > 0`))
-      await page.tap(riding, go(/^Add funds/))
-      assert.ok(await page.until(`(${page.all(riding, { name: /Funds added/, role: 'status' })}).length > 0`))
-      await page.tap(riding, pay)
-      assert.ok(await page.until(page.has(cheer)), 'the added funds ride the agent swarm')
+      await page.funded('5')
+      await page.topup('20')
 
-      await page.open(agent + '?fixture&scene=in,open,reject')
+      await page.open(agent + '?fixture&amount=5&scene=in,open,reject')
       const held = await page.raised()
-      await page.tap(channel, rideIt)
+      await page.back()
       await page.tap(riding, pay)
-      assert.ok(await page.until(`(${page.all(riding, { name: /cannot be counted/, role: 'alert' })}).length > 0`))
-      assert.ok(await page.evaluate(page.has(riding, { name: /^0x/, role: 'link' })), 'a refusal links the transaction')
+      assert.ok(await page.until(page.has(riding, { name: /Sent, but Swarms didn't count it/, role: 'alert' })))
+      await page.receipt()
       assert.equal(await page.raised(), held, 'a refusal adds nothing')
       await page.shoot('agent-refused')
       assert.equal(await page.evaluate('window.__cheers'), 0)
@@ -607,20 +687,19 @@ test('an agent swarm ride says when it was cancelled, short or refused, and char
   }
 })
 
-test('a free nickname page starts its swarm in one go and stays at its address', async () => {
+test('a research brief nickname page starts its swarm in one go and stays at its address', async () => {
   for (const viewport of ['desktop', 'phone'] as const) {
     const page = await browse(viewport)
     try {
-      await page.open('/clean-water-for-villages?fixture&scene=in')
-      assert.match(await page.evaluate<string>('document.body.innerText'), /clean-water-for-villages/)
-      const start = go(/^Start it · \$5$/)
+      await page.open('/pq-signatures?fixture&scene=in')
+      const title = 'Better post-quantum signatures'
+      assert.equal(await page.evaluate(`(${page.all(problem)})[0].value`), title)
+      await page.type('5', amount)
       assert.ok(await page.until(page.has(start)), 'the name is the question, so it can start at once')
       await page.shoot('nickname')
       await page.tap(start)
-      assert.ok(await page.until(page.has(cheer), 20_000))
-      assert.equal(await page.evaluate('location.pathname'), '/swarms/clean-water-for-villages')
-      await sleep(1000)
-      assert.equal(await page.evaluate('window.__cheers'), 1)
+      await page.started(title)
+      assert.equal(await page.evaluate('location.pathname'), '/swarms/pq-signatures')
       assert.deepEqual(page.errors, [])
     } finally {
       await page.close()
@@ -657,7 +736,7 @@ test('on the mock gateway, an owed ride waits out a network drop and resumes aft
     await desk.open('/docs', false)
     await remember(desk, owe('3'))
     await desk.open(`/s/${id}`)
-    assert.ok(await desk.until('/Sent, but not counted yet/.test(document.body.textContent)'), 'a dropped network leaves the ride owed and says so')
+    assert.ok(await desk.until('/Sent. Not counted yet/.test(document.body.textContent)'), 'a dropped network leaves the ride owed and says so')
     assert.equal(await pledged(), '0.000000')
     await desk.shoot('owed-offline')
     await desk.chrome.send('Network.setBlockedURLs', { urls: [] })
@@ -691,7 +770,7 @@ test('on the mock gateway, an owed ride waits out a network drop and resumes aft
   }
 })
 
-test('on the mock gateway, a rider attaches a key under Use your own AI and runs a swarm they ride on it', async () => {
+test('on the mock gateway, a rider attaches credentials and lends their account to a swarm, then takes it back', async () => {
   const made = await ana.call<{ id: string }>('POST', '/v1/swarms', {
     goal: 'Check that a rider runs a swarm on their own AI, on mocks.',
     template: 'cheap',
@@ -704,47 +783,45 @@ test('on the mock gateway, a rider attaches a key under Use your own AI and runs
     await page.open('/docs', false)
     await remember(page)
     await page.open('/me/ai')
-    assert.ok(await page.until(page.has({ name: 'Anthropic API key', role: 'textbox' })), 'the page lists the keys to attach')
-    await page.type('bad-key', { name: 'Anthropic API key', role: 'textbox' })
-    await page.tap(go('Add'))
-    assert.ok(await page.until(page.has({ name: /refused/, role: 'alert' })), 'a refused key says so')
-    await page.evaluate(`(${page.all({ name: 'Anthropic API key', role: 'textbox' })})[0].select()`)
-    await page.type('sk-ant-mock-1234', { name: 'Anthropic API key', role: 'textbox' })
-    await page.tap(go('Add'))
-    assert.ok(await page.until('/••••1234/.test(document.body.innerText)'), 'the key shows by its last four')
-    assert.equal(await page.evaluate('document.body.innerHTML.includes("sk-ant-mock")'), false, 'the key itself is never shown again')
+    const attach = async (provider: string, key: string) => {
+      const result = await ana.call<{ keys: { provider: string; hint: string }[] }>('PUT', '/v1/me/ai/keys/' + provider, { key })
+      assert.equal(result.status, 200)
+      assert.equal(result.body.keys.find((entry) => entry.provider === provider)?.hint, key.slice(-4))
+      assert.equal(JSON.stringify(result.body).includes(key), false, 'the credential is never returned')
+    }
+    const bad = await ana.call<{ detail: string }>('PUT', '/v1/me/ai/keys/anthropic', { key: 'bad-key' })
+    assert.equal(bad.status, 400)
+    assert.match(bad.body.detail, /refused/)
     await page.shoot('own-ai')
-
-    await page.open(`/s/${id}`)
-    await page.tap(channel, rideIt)
-    const own = { name: /^Run on my own AI/, role: 'checkbox' } as const
-    assert.ok(await page.until(page.has(riding, own)), 'the ride box offers the rider their own AI')
-    await page.tap(riding, own)
-    assert.ok(
-      await page.until(page.has(riding, { name: /runs on Codex: connect an OpenAI key/, role: 'alert' })),
-      'a Codex swarm asks for an OpenAI key, not the Anthropic one',
-    )
-    assert.ok(await page.evaluate(page.has(riding, { name: /Use your own AI/, role: 'link' })), 'and links to where it is attached')
-    assert.equal(await page.evaluate(`(${page.all(riding, own)})[0]?.checked`), false)
+    const roster: Spec = { role: 'region', name: 'Riders and connected resources' }
+    const lend = go('Lend your account')
+    const sheet: Spec = { role: 'dialog', name: 'Lend your account' }
+    const lenders = async () => ((await dev.call<{ lenders?: string[] }>('GET', `/v1/swarms/${id}`)).body.lenders ?? []).map((address) => address.toLowerCase())
+    await page.open(`/s/${id}/riders`)
+    await page.tap(roster, lend)
+    assert.ok(await page.until(page.has(sheet, { role: 'heading', name: 'Connect an AI account first' })), 'lending without access asks for a plan')
+    assert.ok(await page.evaluate(page.has(sheet, go('Connect ChatGPT'))))
+    assert.ok(await page.evaluate(page.has(sheet, go('Use Claude instead'))))
+    assert.deepEqual(await lenders(), [])
     await page.shoot('own-ai-codex')
+    await page.tap(sheet, go('Close'))
+    await attach('anthropic', 'sk-ant-mock-1234')
+    await attach('openai', 'sk-proj-mock-5678')
     await page.open('/me/ai')
-    assert.ok(await page.until(page.has({ name: 'OpenAI API key', role: 'textbox' })))
-    await page.type('sk-proj-mock-5678', { name: 'OpenAI API key', role: 'textbox' })
-    await page.tap({ name: 'OpenAI API key', role: 'textbox' })
-    await page.evaluate(`(${page.all({ name: 'OpenAI API key', role: 'textbox' })})[0].form.requestSubmit()`)
-    assert.ok(await page.until('/••••5678/.test(document.body.innerText)'), 'the OpenAI key shows by its last four')
-    await page.open(`/s/${id}`)
-    await page.tap(channel, rideIt)
-    assert.ok(await page.until(page.has(riding, own)))
-    await page.tap(riding, own)
-    assert.ok(await page.until(`(${page.all(riding, own)})[0]?.checked === true`), 'a rider runs it on their AI: ' + (await page.told(riding)))
-    assert.ok(await page.until(`/own AI/.test((${page.all(channel)})[0]?.textContent ?? '')`), 'the strip says whose AI it runs on')
+    assert.equal(await page.evaluate('/sk-ant-mock|sk-proj-mock/.test(document.body.innerHTML)'), false)
+    await page.open(`/s/${id}/riders`)
+    await page.tap(roster, lend)
+    assert.ok(
+      await page.until(page.has(sheet, { role: 'heading', name: 'Your account now runs this swarm.' })),
+      'a rider runs it on their AI: ' + (await page.told(sheet)),
+    )
+    assert.ok(await page.until(page.has(roster, go('Take your account back'))))
+    assert.deepEqual(await lenders(), [ana.address])
     await page.shoot('own-ai-on')
-    const shown = await dev.call<{ ai: { address: string } | null }>('GET', `/v1/swarms/${id}`)
-    assert.equal(shown.body.ai?.address.toLowerCase(), ana.address)
-    await page.tap(riding, own)
-    assert.ok(await page.until(`(${page.all(riding, own)})[0]?.checked === false`), 'the rider hands it back')
-    assert.equal((await dev.call<{ ai: unknown }>('GET', `/v1/swarms/${id}`)).body.ai ?? null, null)
+    await page.tap(sheet, go('Take it back'))
+    assert.ok(await page.until(page.has({ role: 'dialog' }, { role: 'heading', name: 'Your account is yours again.' })), 'the rider hands it back')
+    assert.ok(await page.until(page.has(roster, lend)))
+    assert.deepEqual(await lenders(), [])
     const tree = await ana.call<{ id: string }>('POST', '/v1/swarms', {
       form: 'tree',
       goal: 'A tree swarm, whose items run on its own money.',

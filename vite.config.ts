@@ -72,6 +72,8 @@ function unhighlighted(): Plugin {
 
 export default defineConfig(({ command }) => {
   const gateway = command === 'serve' ? process.env['SWARMS_GATEWAY'] : undefined
+  const mockKey = gateway && process.env['SWARMS_STATE'] ? process.env['SWARMS_MOCK_KEY'] : undefined
+  if (mockKey && !/^http:\/\/127\.0\.0\.1:\d+$/.test(gateway!)) throw new Error('The mock gateway must run on loopback.')
   const passed = [
     'GITHUB_API',
     'PLAN_SECRET',
@@ -87,7 +89,11 @@ export default defineConfig(({ command }) => {
     config.services = config.services?.filter((service) => service.binding !== 'GATEWAY')
     if (passed.length) config.vars = { ...config.vars, ...Object.fromEntries(passed) }
     if (!gateway) return
-    config.vars = { ...config.vars, GATEWAY_URL: gateway }
+    if (process.env['SWARMS_STATE']) config.containers = []
+    if (mockKey) {
+      config.services = [...(config.services ?? []), { binding: 'RUNTIME_FETCH', service: 'swarms-mock' }]
+      config.vars = { ...config.vars, SWARMS_URL: process.env['SWARMS_URL']!, TEMPO_RPC: gateway + '/mock/rpc' }
+    }
     config.compatibility_flags = (config.compatibility_flags ?? []).filter((flag) => flag !== 'global_fetch_strictly_public')
   }
 
@@ -109,7 +115,22 @@ export default defineConfig(({ command }) => {
       preloads(),
       unhighlighted(),
       cloudflare({
-        auxiliaryWorkers: [{ configPath: './wrangler.jsonc', ...(command === 'serve' ? { config: local } : {}) }],
+        auxiliaryWorkers: [
+          { configPath: './wrangler.jsonc', ...(command === 'serve' ? { config: local } : {}) },
+          ...(mockKey && gateway
+            ? [
+                {
+                  config: {
+                    compatibility_date: '2026-10-01',
+                    main: './test/mock/runtime.ts',
+                    name: 'swarms-mock',
+                    vars: { KEY: mockKey, ORIGIN: gateway },
+                  },
+                  devOnly: true,
+                },
+              ]
+            : []),
+        ],
         configPath: './wrangler.site.jsonc',
         ...(process.env['SWARMS_STATE'] ? { persistState: { path: process.env['SWARMS_STATE'] } } : {}),
         ...(command === 'serve'

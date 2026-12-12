@@ -10,7 +10,7 @@ async function pageServer(seed: string): Promise<Outcome> {
   const { fail, steps, violations } = recorder()
   let checked = 0
   const a: Checker = checker(fail, () => void checked++)
-  const held = globalThis as unknown as { __pageServerConfig?: () => Promise<unknown> }
+  const held = globalThis as unknown as { __pageServerConfig?: () => Promise<unknown>; __pageWhole?: Promise<boolean> }
   let configured: () => Promise<unknown> = async () => ({ ready: true })
   held.__pageServerConfig = () => configured()
 
@@ -19,11 +19,12 @@ async function pageServer(seed: string): Promise<Outcome> {
     '#ssr':
       'export async function render() { return new ReadableStream({ start(controller) { controller.enqueue(new TextEncoder().encode("server content")); controller.close() } }) }',
     './Artifacts.ts': '',
-    './Edge.ts': '',
+    './Edge.ts':
+      'export async function page(request, variant, draw) { const result = await draw(request); globalThis.__pageWhole = result.whole; return result.response }',
     './Og.ts': '',
     './Operations.ts': 'export const config = () => globalThis.__pageServerConfig()',
     './Share.ts':
-      'export const share = () => ({ title: "Swarms", description: "Research" }); export const listing = () => ({}); export const plain = () => ({}); export const tags = () => ""',
+      'export const bot = () => false; export const share = () => ({ title: "Swarms", description: "Research" }); export const listing = () => ({}); export const plain = () => ({}); export const tags = () => ""',
     './Store.ts': '',
   }
 
@@ -105,6 +106,23 @@ async function pageServer(seed: string): Promise<Outcome> {
       },
     ],
     [
+      'a page missing its configuration can stream but cannot replace a complete cached page',
+      async () => {
+        for (const available of random.pick([
+          [true, false],
+          [false, true],
+        ])) {
+          configured = async () => {
+            if (!available) throw new Error('offline')
+            return { ready: true }
+          }
+          const page = await Page.page(request(), env)
+          a.match(await page.text(), /server content/)
+          a.equal(await held.__pageWhole, available)
+        }
+      },
+    ],
+    [
       'a ready configuration remains in the server-rendered bootstrap',
       async () => {
         configured = async () => ({ ready: true })
@@ -142,6 +160,13 @@ async function pageServer(seed: string): Promise<Outcome> {
 export const scenarios: Record<string, (seed: string) => Promise<Outcome>> = { 'page-server': pageServer }
 
 export const canaries: { flip: () => () => void; invariant: string; name: string; scenario: string; seeds: string[] }[] = [
+  {
+    flip: mutant('page-server.whole', 'src/worker/Page.ts', 'return whole && boot.config !== undefined', 'return whole'),
+    invariant: 'a page missing its configuration can stream but cannot replace a complete cached page',
+    name: 'page-server.whole',
+    scenario: 'page-server',
+    seeds: ['1', '2', '3'],
+  },
   {
     flip: mutant(
       'page-server.budget',

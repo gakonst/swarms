@@ -53,6 +53,7 @@ function set(draft: Draft) {
 
 export function same(draft: Draft, message: Said) {
   if (draft.state === 'sent') return draft.message.id === message.id
+  if (draft.state === 'failed') return false
   if (!message.author || message.author.toLowerCase() !== draft.author.toLowerCase()) return false
   if (draft.topic !== undefined ? message.node !== draft.topic : (message.parent ?? undefined) !== draft.parent) return false
   if (message.id <= draft.after) return false
@@ -60,20 +61,29 @@ export function same(draft: Draft, message: Said) {
   return message.text === text || message.text === redact(text)
 }
 
-export function shown(place: string, messages: readonly Said[], list: readonly Draft[]): { landed: string[]; shown: Shown[] } {
-  const claimed = new Set<number>()
+export function shown(place: string, messages: readonly Said[], list: readonly Draft[]): { confirmed: string[]; landed: string[]; shown: Shown[] } {
+  for (const draft of list) if (draft.state === 'sent') keys.set(`${place}:${draft.message.id}`, draft.client)
+  const provisional = new Map<number, string>()
   const landed: string[] = []
+  const confirmed: string[] = []
   const extra: Shown[] = []
   list.forEach((draft, index) => {
-    const found = messages.find((message) => !claimed.has(message.id) && same(draft, message))
+    const found = messages.find((message) => {
+      if (provisional.has(message.id) || !same(draft, message)) return false
+      const owner = keys.get(`${place}:${message.id}`)
+      return owner === undefined || owner === draft.client
+    })
     if (found) {
-      claimed.add(found.id)
-      keys.set(`${place}:${found.id}`, draft.client)
       landed.push(draft.client)
+      if (!keys.has(`${place}:${found.id}`) && list.some((other) => other !== draft && same(other, found))) {
+        provisional.set(found.id, draft.client)
+        return
+      }
+      keys.set(`${place}:${found.id}`, draft.client)
+      confirmed.push(draft.client)
       return
     }
     if (draft.state === 'sent') {
-      keys.set(`${place}:${draft.message.id}`, draft.client)
       extra.push({ ...draft.message, client: draft.client })
       return
     }
@@ -93,13 +103,13 @@ export function shown(place: string, messages: readonly Said[], list: readonly D
     })
   })
   const kept: Shown[] = messages.map((message) => {
-    const client = keys.get(`${place}:${message.id}`)
+    const client = provisional.get(message.id) ?? keys.get(`${place}:${message.id}`)
     return client ? { ...message, client } : message
   })
   const real = extra.filter((each) => !each.sending).sort((a, b) => a.id - b.id)
   const waiting = extra.filter((each) => each.sending)
   const merged = real.length ? [...kept, ...real].sort((a, b) => a.id - b.id) : kept
-  return { landed, shown: waiting.length ? [...merged, ...waiting] : merged }
+  return { confirmed, landed, shown: waiting.length ? [...merged, ...waiting] : merged }
 }
 
 export function key(message: Shown) {
@@ -212,9 +222,9 @@ export function flip(list: readonly Reaction[] | undefined, emoji: string, me: s
   return out.filter((each) => each.who.length)
 }
 
-const flights = new Map<string, { emoji: string; me: string; on: boolean; turn: number }>([])
+type Flight = { emoji: string; me: string; on: boolean; pending?: Promise<unknown> }
 
-let turns = 0
+const flights = new Map<string, Flight>([])
 
 export function held(swarm: string, message: number, list: readonly Reaction[] | undefined): Reaction[] {
   let out = [...(list ?? [])]
@@ -224,11 +234,18 @@ export function held(swarm: string, message: number, list: readonly Reaction[] |
 
 export function fly(swarm: string, message: number, emoji: string, me: string, on: boolean) {
   const name = `${swarm}:${message}:${emoji}`
-  const turn = ++turns
-  flights.set(name, { emoji, me, on, turn })
-  return () => {
-    if (flights.get(name)?.turn === turn) flights.delete(name)
+  const previous = flights.get(name)?.pending
+  const flight: Flight = { emoji, me, on }
+  flights.set(name, flight)
+  const land = () => {
+    if (flights.get(name) === flight) flights.delete(name)
   }
+  land.post = <T>(write: () => Promise<T>) => {
+    const pending = previous ? previous.then(write, write) : write()
+    flight.pending = pending
+    return pending
+  }
+  return land
 }
 
 export function reset() {

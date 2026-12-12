@@ -6,12 +6,12 @@ import * as Limits from '../shared/Limits.ts'
 
 const memory = new Held<unknown>(limits.edge)
 
-const refreshing = new Held<true>(limits.refreshes)
+const refreshing = new Held<symbol>(limits.refreshes)
 
 export type Cached<E> = { entry: E; kind: 'fresh' | 'stale' } | { kind: 'expired' }
 
 export function classify<E extends { at: number }>(entry: E | undefined, now: number, freshMs: number, staleMs: number): Cached<E> {
-  if (!entry || now - entry.at >= staleMs) return { kind: 'expired' }
+  if (!entry || !Number.isFinite(entry.at) || now - entry.at >= staleMs) return { kind: 'expired' }
   return { entry, kind: now - entry.at < freshMs ? 'fresh' : 'stale' }
 }
 
@@ -19,22 +19,35 @@ export async function cached<T>(
   env: Cloudflare.Env,
   key: string,
   seconds: number,
-  read: () => Promise<T>,
+  read: (previous?: T) => Promise<T>,
   stale: number = seconds * Limits.Edge.staleFactor,
   patience = 0,
 ): Promise<T> {
+  const freshMs = seconds * 1000
+  const staleMs = stale * 1000
   const now = Date.now()
-  const local = memory.entry(key, now)
-  const near = classify(local, now, seconds * 1000, stale * 1000)
-  if (near.kind === 'fresh') return near.entry.value as T
-  const request = new Request(new URL(`/__cache/${key}`, env.SWARMS_URL))
-  const colo = await shared(request)
-  const kept = classify(local && (!colo || local.at >= colo.at) ? local : colo, now, seconds * 1000, stale * 1000)
-  if (kept.kind === 'expired') return (await refresh(key, request, stale, read)) as T
-  memory.set(key, kept.entry.value, kept.entry.at)
-  if (kept.kind === 'fresh' || refreshing.has(key, now)) return kept.entry.value as T
-  refreshing.set(key, true, now)
-  const task = refresh(key, request, stale, read).finally(() => refreshing.delete(key))
+  const near = classify(memory.entry(key, now), now, freshMs, staleMs)
+  if (near.kind === 'fresh' || (near.kind === 'stale' && refreshing.has(key, now))) return near.entry.value as T
+  if (near.kind === 'expired' || seconds > 0) {
+    const colo = await within(shared(new Request(new URL(`/__cache/${key}`, env.SWARMS_URL))), Limits.Operations.shownPatience)
+    const local = memory.entry(key)
+    if (colo && (!local || colo.at > local.at) && classify(colo, Date.now(), freshMs, staleMs).kind !== 'expired') memory.set(key, colo.value, colo.at)
+  }
+  const before = memory.entry(key)
+  const kept = classify(before, Date.now(), freshMs, staleMs)
+  const refresh = async (previous?: T) => {
+    const value = await read(previous)
+    const current = memory.entry(key)
+    if (!current || current === before) put(env, key, value, stale)
+    else if (kept.kind === 'stale') return current.value as T
+    return value
+  }
+  if (kept.kind === 'expired') return refresh()
+  if (kept.kind === 'fresh' || refreshing.has(key)) return kept.entry.value as T
+  const token = refreshing.set(key, Symbol())
+  const task = refresh(kept.entry.value as T).finally(() => {
+    if (refreshing.get(key) === token) refreshing.delete(key)
+  })
   const raced =
     patience > 0
       ? await within(
@@ -42,31 +55,11 @@ export async function cached<T>(
           patience,
         )
       : undefined
-  if (raced) return raced.value as T
+  if (raced) return raced.value
+  const fallback = memory.entry(key) ?? kept.entry
+  if (Date.now() - fallback.at >= staleMs) return task
   waitUntil(task.catch(() => undefined))
-  return kept.entry.value as T
-}
-
-export async function held<T>(env: Cloudflare.Env, key: string): Promise<T | undefined> {
-  const now = Date.now()
-  const local = memory.entry(key, now)
-  if (local) return local.value as T
-  const hit = await Timing.span(
-    'cache',
-    caches.default.match(new Request(new URL(`/__cache/${key}`, env.SWARMS_URL))).catch(() => undefined),
-  )
-  const value = hit ? ((await hit.json().catch(() => undefined)) as T | undefined) : undefined
-  if (value !== undefined) memory.set(key, value, now)
-  return value
-}
-
-export function hold<T>(env: Cloudflare.Env, key: string, value: T, seconds: number) {
-  memory.set(key, value, Date.now())
-  waitUntil(
-    caches.default
-      .put(new Request(new URL(`/__cache/${key}`, env.SWARMS_URL)), Response.json(value, { headers: { 'cache-control': `public, max-age=${seconds}` } }))
-      .catch(() => undefined),
-  )
+  return fallback.value as T
 }
 
 export function put<T>(env: Cloudflare.Env, key: string, value: T, stale: number) {
@@ -121,18 +114,6 @@ async function shared(request: Request) {
   return { at: Number(hit.headers.get('x-cached-at') ?? 0), value: await hit.json() }
 }
 
-function refresh<T>(key: string, request: Request, stale: number, read: () => Promise<T>) {
-  return read().then((value) => {
-    const at = Date.now()
-    memory.set(key, value, at)
-    waitUntil(
-      caches.default
-        .put(request, Response.json(value, { headers: { 'cache-control': `public, max-age=${stale}`, 'x-cached-at': String(at) } }))
-        .catch(() => undefined),
-    )
-    return value
-  })
-}
 const drawn = new Held<Drawn>(limits.pages)
 
 const drawing = new Held<true>(limits.draws)
@@ -146,7 +127,7 @@ type Drawn = { at: number; body: ArrayBuffer; headers: [string, string][] }
 export type Draw = (request: Request) => Promise<{ response: Response; whole: Promise<boolean> }>
 
 export function anonymous(request: Request) {
-  if (request.headers.has('authorization')) return false
+  if (request.headers.has('authorization') || request.headers.has('x-d1-bookmark')) return false
   if (/(?:^|;\s*)(swarms_face|swarms_d1)=/.test(request.headers.get('cookie') ?? '')) return false
   const url = new URL(request.url)
   return !url.searchParams.has('fixture') && !url.searchParams.has('scene')
@@ -159,9 +140,11 @@ export async function page(request: Request, variant: string, draw: Draw): Promi
   search.set('__variant', variant)
   search.sort()
   const key = new Request(new URL(`/__page${url.pathname}?${search}`, url.origin))
+  const hit = drawn.get(key.url) ?? (await within(recall(key), Limits.Operations.shownPatience))
   const now = Date.now()
-  const kept = classify(drawn.get(key.url, now) ?? (await recall(key)), now, pageFresh, pageStale)
+  const kept = classify(drawn.get(key.url, now) ?? hit, now, pageFresh, pageStale)
   if (kept.kind !== 'expired') {
+    if (!drawn.has(key.url, now)) drawn.set(key.url, kept.entry, kept.entry.at)
     if (kept.kind === 'stale' && !drawing.has(key.url, now)) {
       const again = new Request(request.url, { headers: request.headers })
       const task = draw(again)
@@ -210,7 +193,5 @@ async function recall(key: Request): Promise<Drawn | undefined> {
   const headers = [...hit.headers].filter(
     ([name]) => !['age', 'cache-control', 'cf-cache-status', 'content-encoding', 'content-length', 'expires', 'x-drawn-at'].includes(name),
   )
-  const kept = { at, body: await hit.arrayBuffer(), headers: [...headers, ['cache-control', 'private, no-cache'] as [string, string]] }
-  if (Date.now() - at < pageStale) drawn.set(key.url, kept, at)
-  return kept
+  return { at, body: await hit.arrayBuffer(), headers: [...headers, ['cache-control', 'private, no-cache']] }
 }

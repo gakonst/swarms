@@ -47,6 +47,7 @@ export async function start(options: { gateway?: Mock.Options; leaseMs?: number;
     GITHUB_API: github.url,
     PLAN_SECRET: process.env['PLAN_SECRET'] ?? 'e2e-plan-secret-' + 'x'.repeat(32),
     SWARMS_GATEWAY: gateway.url,
+    SWARMS_MOCK_KEY: gateway.key,
     SWARMS_WALLET_SEED: gateway.key,
     SWARMS_GITHUB_TOKEN: github.token,
     SWARMS_GITHUB_WEBHOOK_SECRET: github.secret,

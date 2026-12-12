@@ -106,7 +106,7 @@ import * as Words from './Words.ts'
 import * as Fleet from '../shared/Fleet.ts'
 import { Held, limits } from './Held.ts'
 import * as Brief from '../shared/ResearchBrief.ts'
-import { clip } from '../shared/Trail.ts'
+import * as Branching from './Branching.ts'
 import { ids } from '../shared/ResearchBrief.ts'
 import * as Limits from '../shared/Limits.ts'
 
@@ -828,36 +828,28 @@ export const unconditionalMs = limits.unconditional.ms
 async function viewed(env: Cloudflare.Env, id: string, shape: Shape): Promise<View> {
   const key = `view/${id}/${new URLSearchParams(Object.entries(shape).map(([name, value]) => [name, String(value)]))}`
   const minute = Edge.minute()
-  const held = await Edge.held<{ minute: string; view: View }>(env, key)
-  const known = held?.minute === minute && held.view.stamp.quiet ? held.view : undefined
-  const fallback = held?.view
-  const liveRead = (
-    unconditional.has(id)
-      ? Promise.resolve(stub(env, id).view(shape))
-      : older(
-          () => stub(env, id).viewed(shape, known?.stamp.version ?? null),
-          () => {
-            unconditional.set(id, true)
-            return stub(env, id).view(shape)
-          },
-          'A conditional swarm view failed, so the whole view was read',
-        )
-  ).then((view) => {
-    const resolved = (view as View | null) ?? known!
-    Edge.hold(env, key, { minute, view: resolved }, Limits.Operations.viewStaleSeconds)
-    return resolved
-  })
-  if (!fallback) return await liveRead
-  const raced = await within(
-    liveRead.then(
-      (value) => ({ ok: true as const, value }),
-      () => ({ ok: false as const }),
-    ),
+  const found = await Edge.cached<{ minute: string; view: View }>(
+    env,
+    key,
+    0,
+    async (held) => {
+      const known = held?.minute === minute && held.view.stamp.quiet ? held.view : undefined
+      const view = await (unconditional.has(id)
+        ? stub(env, id).view(shape)
+        : older(
+            () => stub(env, id).viewed(shape, known?.stamp.version ?? null),
+            () => {
+              unconditional.set(id, true)
+              return stub(env, id).view(shape)
+            },
+            'A conditional swarm view failed, so the whole view was read',
+          ))
+      return { minute, view: view ?? known! }
+    },
+    Limits.Operations.viewStaleSeconds,
     Limits.Operations.viewPatienceMs,
   )
-  if (raced?.ok) return raced.value
-  waitUntil(liveRead.catch(() => undefined))
-  return fallback
+  return found.view
 }
 
 async function load(env: Cloudflare.Env, id: string, shape: Shape = {}) {
@@ -1419,23 +1411,14 @@ export async function listened(env: Cloudflare.Env, input: Input<'room'>, addres
   const cacheable = query.after === 0 && query.before === undefined && !address
   const readChat = async () => {
     if (!cacheable) return stub(env, query.swarm).chat(asked)
-    const key = `room/${query.swarm}/${query.limit}/${query.items ? 1 : 0}`
-    const fallback = await Edge.held<Awaited<ReturnType<ReturnType<typeof stub>['chat']>>>(env, key)
-    const liveRead = Promise.resolve(stub(env, query.swarm).chat(asked)).then((found) => {
-      Edge.hold(env, key, found, Limits.Operations.roomStaleSeconds)
-      return found
-    })
-    if (!fallback) return liveRead
-    const raced = await within(
-      liveRead.then(
-        (value) => ({ ok: true as const, value }),
-        () => ({ ok: false as const }),
-      ),
+    return Edge.cached(
+      env,
+      `room/${query.swarm}/${query.limit}/${query.items ?? 0}`,
+      0,
+      async () => stub(env, query.swarm).chat(asked),
+      Limits.Operations.roomStaleSeconds,
       Limits.Operations.shownPatience,
     )
-    if (raced?.ok) return raced.value
-    waitUntil(liveRead.catch(() => undefined))
-    return fallback
   }
   const chatting = seen ? readChat() : undefined
   if (!seen && !(await Store.exists(env, query.swarm))) {
@@ -1455,28 +1438,10 @@ export async function general(env: Cloudflare.Env, input: Input<'general'>): Pro
   if (!parsed.ok) return parsed
   const query = parsed.value
   const cacheable = query.after === 0 && query.before === undefined
-  const key = cacheable ? `general/${query.limit}` : undefined
-  const fallback = key ? await Edge.held<Hall>(env, key) : undefined
-  const liveRead = Promise.resolve(Lobby.hall(env).hall(query)).then((found) => {
-    if (key) Edge.hold(env, key, found, Limits.Operations.roomStaleSeconds)
-    return found
-  })
-  let hall: Hall
-  if (!fallback) hall = await liveRead
-  else {
-    const raced = await within(
-      liveRead.then(
-        (value) => ({ ok: true as const, value }),
-        () => ({ ok: false as const }),
-      ),
-      Limits.Operations.shownPatience,
-    )
-    if (raced?.ok) hall = raced.value
-    else {
-      waitUntil(liveRead.catch(() => undefined))
-      hall = fallback
-    }
-  }
+  const read = async () => Lobby.hall(env).hall(query)
+  const hall = cacheable
+    ? await Edge.cached(env, `general/${query.limit}`, 0, read, Limits.Operations.roomStaleSeconds, Limits.Operations.shownPatience)
+    : await read()
   return Problem.ok(hall)
 }
 
@@ -1884,11 +1849,7 @@ async function directed(
   const read = await ledgers
   const members = read.members
   const money = read.money(agent ?? '')
-  const names = new Map<number, string>()
-  for (const subagent of [...found.value.list].sort((a, b) => a.agent_id - b.agent_id)) {
-    const role = clip(subagent.role.trim() || `subagent ${subagent.agent_id}`, 60)
-    names.set(subagent.agent_id, [...names.values()].includes(role) ? `${role} #${subagent.agent_id}` : role)
-  }
+  const names = Branching.names(found.value.list)
   return Problem.ok({ agent, list: found.value.list.map((subagent) => branched(subagent, money, members, names.get(subagent.agent_id))), members, money })
 }
 

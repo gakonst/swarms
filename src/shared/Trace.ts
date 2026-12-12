@@ -2,7 +2,7 @@ import * as Answer from './Answer.ts'
 import type { Entry, Kind } from './Api.ts'
 import * as Limits from './Limits.ts'
 
-export type Row = { at: number; count: number; detail: string | null; kind: Kind; seq: number; text: string; who: string | null }
+export type Row = { at: number; count: number; detail: string | null; entries: Entry[]; kind: Kind; seq: number; text: string; who: string | null }
 
 export type Display = { badge: string | null; text: string }
 
@@ -201,37 +201,51 @@ export function display(row: Pick<Row, 'detail' | 'kind' | 'text'>): Display {
 
 export function rows(entries: readonly Entry[]) {
   const listed: Row[] = []
-  let run = 0
+  const run = new Map<string, Row>()
   let kind: Kind | undefined
   for (const entry of entries) {
     if (operator(entry)) continue
     const text = said(entry)
     if (text === null) continue
-    if (entry.kind !== kind || !folded.has(entry.kind)) run = listed.length
+    if (entry.kind !== kind) run.clear()
     kind = entry.kind
-    const same = listed.slice(run).find((row) => row.who === entry.who && row.text === text)
+    const key = folded.has(kind) ? JSON.stringify([entry.who, text]) : undefined
+    const same = key === undefined ? undefined : run.get(key)
     if (same) {
       same.at = entry.at
-      same.count += 1
+      same.entries.push(entry)
+      same.count = same.entries.length
       same.detail = entry.detail
       continue
     }
-    listed.push({ at: entry.at, count: 1, detail: entry.detail, kind: entry.kind, seq: entry.seq, text, who: entry.who })
+    const row = { at: entry.at, count: 1, detail: entry.detail, entries: [entry], kind, seq: entry.seq, text, who: entry.who }
+    if (key !== undefined) run.set(key, row)
+    listed.push(row)
   }
   return listed
 }
 
 export function shown(row: Pick<Row, 'detail' | 'text'>) {
   if (!row.detail) return row.text
-  const code = extractCode(row.detail)
-  if (code !== null && code.trim() !== '') return code.slice(0, Limits.SharedTrace.detailChars)
   try {
     const parsed = JSON.parse(row.detail) as unknown
-    const fields = typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null
-    const streams = fields ? [fields['stdout'], fields['stderr']].filter((part): part is string => typeof part === 'string' && part.trim() !== '') : []
-    if (streams.length) return streams.join('\n').slice(0, Limits.SharedTrace.detailChars)
-    return (typeof parsed === 'string' ? parsed : JSON.stringify(parsed, null, 2)).slice(0, Limits.SharedTrace.detailChars)
+    if (typeof parsed === 'string') return parsed || row.detail
+    if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+      const fields = parsed as Record<string, unknown>
+      const keys = Object.keys(fields)
+      const code = fields['code']
+      if (keys.length === 1 && typeof code === 'string' && code.trim()) return code
+      const stdout = fields['stdout']
+      if (
+        typeof stdout === 'string' &&
+        stdout.trim() &&
+        keys.every((key) => key === 'stdout' || (key === 'stderr' && fields[key] === '') || (key === 'exitCode' && fields[key] === 0))
+      )
+        return stdout
+    }
+    const pretty = JSON.stringify(parsed, null, 2)
+    return pretty.length > Limits.SharedTrace.detailChars ? row.detail : pretty
   } catch {
-    return row.detail.slice(0, Limits.SharedTrace.detailChars)
+    return row.detail
   }
 }

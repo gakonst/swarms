@@ -15,7 +15,7 @@ import { Inline, Markdown } from './Markdown.tsx'
 import { Acts, Chips, flip, held, Picker, send } from './Reactions.tsx'
 import { Avatar, type Items, Item, marked, tint, Unsent } from './Room.tsx'
 import * as Topic from '../shared/Topic.ts'
-import { AgentSteps, LiveSteps, Steps } from './Traces.tsx'
+import { AgentSteps, Steps } from './Traces.tsx'
 import * as Work from './work.ts'
 import * as Wire from './wire.ts'
 import * as Limits from '../shared/Limits.ts'
@@ -282,9 +282,9 @@ export function ChatThread(props: {
   const thread = state.at === 'ready' ? state.thread : undefined
   const drafts = Outbox.useDrafts(place)
   const outbox = Outbox.shown(place, thread?.replies ?? [], drafts)
-  const landed = outbox.landed.join()
+  const landed = outbox.confirmed.join()
   useEffect(() => {
-    for (const client of outbox.landed) Outbox.forget(client)
+    for (const client of outbox.confirmed) Outbox.forget(client)
   }, [landed])
   const count = outbox.shown.length
   last.current = thread?.replies.at(-1)?.id ?? 0
@@ -318,9 +318,10 @@ export function ChatThread(props: {
   const toggle = (message: Said, emoji: string, on: boolean) => {
     if (!me) return
     const before = message.reactions ?? []
+    const request = send(swarm, message.id, emoji, on, me)
     reacted(message.id, flip(before, emoji, me, on))
     setProblem(undefined)
-    send(swarm, message.id, emoji, on, me).then(
+    request.then(
       (reactions) => reacted(message.id, reactions),
       (error: unknown) => {
         reacted(message.id, before)
@@ -432,25 +433,15 @@ export function ChatThread(props: {
         }}
         ref={scroller}
       >
-        {!thread && props.head && (
-          <ol aria-label="Messages" className="talk chat-thread-list">
-            {typeof props.head === 'function' ? props.head({ handleOf }) : props.head}
-            {outbox.shown.map((item) => line(item, false))}
-          </ol>
-        )}
         {state.at === 'loading' && !props.head && <p className="chat-empty">Loading…</p>}
-        {!thread && !props.head && outbox.shown.length > 0 && (
-          <ol aria-label="Messages" className="talk chat-thread-list">
-            {outbox.shown.map((item) => line(item, false))}
-          </ol>
-        )}
-        {state.at === 'failed' && !props.head && <p className="chat-empty">Couldn't load the thread. {state.error}</p>}
-        {thread && (
+        {state.at === 'failed' && <p className="chat-empty">Couldn't load the replies. {state.error}</p>}
+        {(thread || props.head || outbox.shown.length > 0) && (
           <ol aria-label="Messages" className="talk chat-thread-list">
             {typeof props.head === 'function'
               ? props.head({ handleOf })
               : (props.head ??
                 (() => {
+                  if (!thread) return null
                   const parent = thread.parent
                   if (parent.author === null && props.updates?.length) {
                     const matched = props.updates.find((one) => Math.abs(one.at - parent.at) < Limits.WebNow.updateMatchMs)
@@ -460,7 +451,7 @@ export function ChatThread(props: {
                   }
                   return line(parent, true)
                 })())}
-            {(count > 0 || !props.hideEmptyRule) && (
+            {thread && (count > 0 || !props.hideEmptyRule) && (
               <li aria-hidden="true" className="chat-thread-rule">
                 <span>{count ? `${count} ${count === 1 ? 'reply' : 'replies'}` : 'No replies yet'}</span>
               </li>
@@ -510,11 +501,13 @@ function AgentHead(props: { branch: Branch; helpers: readonly Crew.Member[]; mem
   const { goal, preamble } = splitPrompt(branch.task)
   return (
     <>
-      {goal && (
+      {(goal || preamble) && (
         <li className="agent-task" data-lead="true">
-          <div className="agent-task-goal">
-            <Markdown compact text={goal} />
-          </div>
+          {goal && (
+            <div className="agent-task-goal">
+              <Markdown compact text={goal} />
+            </div>
+          )}
           {preamble && (
             <details className="agent-context">
               <summary>Prompt context</summary>
@@ -588,7 +581,7 @@ export function AgentThread(props: {
   const member = branch ? Crew.member(branch) : undefined
   const helpers = props.branches.filter((each) => each.parent === props.id).map(Crew.member)
   const title = member?.title ?? 'Agent'
-  const spec = member ? Setup.agentSpec(member.model ?? props.setup?.model ?? Setup.fable, member.thinking) : null
+  const spec = member ? Setup.agentSpec(member.model, member.thinking) : null
   const badge: ThreadBadge | undefined = member ? { label: agentWords[member.state], state: member.state } : undefined
   const meta = member ? [spec ?? '', `${spent(String(member.spent))} spent`].filter(Boolean) : undefined
   if (branch && member && props.root !== undefined)
@@ -700,12 +693,17 @@ export function ItemThread(props: {
                 {item.why && ` · ${item.why}`}
               </p>
               <section aria-label="Work on this item" className="item-work" data-at={work.at}>
-                <p className="item-work-said">{Work.said(work)}</p>
-                {work.at === 'turn' ? (
-                  <Steps id={props.swarm} item={item.id} live={work.live} />
-                ) : item.state === 'flying' ? (
-                  <LiveSteps id={props.swarm} live />
-                ) : null}
+                {work.at === 'turn' || item.state === 'flying' ? (
+                  <>
+                    <p className="item-work-said">
+                      {item.state === 'flying' ? 'Swarm activity since this item was posted' : 'Swarm activity while this item was open'}
+                      {work.at === 'turn' && work.with.length > 0 && ` · Shared turn with ${work.with.map((id) => '#' + id).join(', ')}`}
+                    </p>
+                    <Steps id={props.swarm} item={item.id} live={item.state === 'flying'} />
+                  </>
+                ) : (
+                  <p className="item-work-said">{Work.said(work)}</p>
+                )}
               </section>
             </div>
           </li>

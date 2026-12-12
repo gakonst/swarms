@@ -1271,6 +1271,7 @@ export async function whoami(root: string, token: string): Promise<{ address?: s
 export async function run(
   options: {
     made?: string | undefined
+    onMade?: (id: string) => Promise<void>
     operator?: string | undefined
     root?: string | undefined
     samples?: number
@@ -1294,6 +1295,7 @@ export async function run(
   const made = options.made ?? created?.id
   const world: World = { ...found, ...(made ? { made } : {}), ...(me?.address ? { me: me.address } : {}) }
   try {
+    if (created?.id) await options.onMade?.(created.id)
     const list = retarget([...probes(world), ...(signed ? signedIn(world) : [])], world.swarm, made)
     for (const probe of list) rows.push(await call(root, probe, token, spec, samples, world.socket, made))
     rows.push(...(await mcp(root, world)))

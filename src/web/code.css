@@ -69,11 +69,13 @@
 
 .repo-branch-wrap {
   position: relative;
+  max-width: 100%;
   flex: none;
 }
 
 .repo-branch-badge,
 .repo-branch-trigger {
+  max-width: 100%;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -85,6 +87,12 @@
   font: 11.5px/1 var(--mono);
   color: var(--soft);
   white-space: nowrap;
+}
+
+.repo-branch-badge > span:nth-child(2),
+.repo-branch-trigger > span:nth-child(2) {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .repo-branch-trigger {
@@ -156,6 +164,7 @@
 }
 
 .repo-branch-option {
+  overflow-wrap: anywhere;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -685,6 +694,14 @@
   padding: 4px 0 16px;
 }
 
+.repo-plain {
+  margin: 0;
+  padding: 8px 14px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 13px/1.62 var(--mono);
+}
+
 .repo-source {
   display: block;
   --diffs-font-family: var(--mono);
@@ -750,6 +767,7 @@
 }
 
 .repo .repo-quiet {
+  overflow-wrap: anywhere;
   padding: 28px 24px;
   font: 400 14.5px/1.5 var(--serif);
   color: var(--muted);
@@ -787,6 +805,7 @@
 }
 
 .repo .repo-commit {
+  flex: none;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -862,6 +881,7 @@
 }
 
 .repo .repo-diff-file-head {
+  overflow-wrap: anywhere;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -874,6 +894,7 @@
 }
 
 .repo .repo-diff-stats {
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -941,6 +962,15 @@
 
   .repo-toolbar {
     gap: 8px 12px;
+  }
+
+  .repo-toolbar-left {
+    position: relative;
+    width: 100%;
+  }
+
+  .repo-branch-wrap {
+    position: static;
   }
 
   .repo-toolbar-right {
@@ -1021,6 +1051,11 @@
     grid-template-columns: 1fr;
     height: auto;
     min-height: 0;
+  }
+
+  .repo .repo-patch {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
 
   .repo .repo-commits {

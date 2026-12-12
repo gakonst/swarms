@@ -188,13 +188,13 @@ function label(value: unknown) {
 export function subagent(buffers: Buffers, crew: Crew, scope: string, update: unknown): { steps: Step[]; who: string } | undefined {
   if (typeof update !== 'object' || update === null) return undefined
   const row = update as Subagent
-  const id = label(row.type === 'added' ? row.agent?.['id'] : row.id)
+  const id = label(row.type === 'added' ? (row.agent?.['id'] ?? row.agent?.['agent_id']) : row.id)
   if (id === undefined) return undefined
   const key = `${scope}:${id}`
   if (row.type === 'added') {
     const known = crew.names[key]
     if (known !== undefined) return { steps: [], who: known }
-    const role = clip(String(row.agent?.['role'] ?? '').trim() || `subagent ${id}`, 60)
+    const role = clip(String(row.agent?.['role'] ?? '').trim() || `subagent ${id}`, clipAt.speaker)
     const taken = Object.entries(crew.names).some(([other, name]) => other !== key && name === role)
     const who = taken ? `${role} #${id}` : role
     crew.names[key] = who

@@ -15,7 +15,13 @@ function sanitize(raw: string) {
   return dot < 0 ? cleaned : cleaned.slice(0, dot + 1) + cleaned.slice(dot + 1).replaceAll('.', '')
 }
 
-export function AmountPick(props: { disabled?: boolean | undefined; least?: number | undefined; onChange(v: string): void; value: string }) {
+export function AmountPick(props: {
+  disabled?: boolean | undefined
+  focus?: number | undefined
+  least?: number | undefined
+  onChange(v: string): void
+  value: string
+}) {
   const floor = props.least && props.least > defaultLeast ? props.least : defaultLeast
   const trimmed = props.value.trim()
   const value = Number(trimmed)
@@ -45,9 +51,9 @@ export function AmountPick(props: { disabled?: boolean | undefined; least?: numb
           <input
             aria-invalid={low || bad || undefined}
             aria-label="Amount in dollars"
+            autoFocus={!!props.focus && typeof matchMedia === 'function' && !matchMedia('(pointer: coarse)').matches}
             disabled={props.disabled}
             inputMode="decimal"
-            onBlur={() => (low || bad) && props.onChange(String(floor))}
             onChange={(event) => props.onChange(sanitize(event.target.value))}
             value={props.value}
           />

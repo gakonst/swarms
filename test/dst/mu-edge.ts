@@ -2,7 +2,11 @@ import { registerHooks } from 'node:module'
 import type * as M1 from '../../src/worker/Page.ts'
 import type * as M2 from '../../src/worker/Watch.ts'
 import type * as M3 from '../../src/worker/Edge.ts'
-import { applied, mutant, reload } from './mh-kit.ts'
+import type * as Run from '../run.ts'
+import type * as Site from '../../src/worker/site.ts'
+import type * as Operations from '../../src/worker/Operations.ts'
+import * as Limits from '../../src/shared/Limits.ts'
+import { applied, load, mutant, reload } from './mh-kit.ts'
 import { checker, recorder, rng, type Checker, type Outcome } from './mi.ts'
 
 type Stubs = { called: (name: string) => Promise<unknown>; calls: string[]; find: () => Promise<unknown> }
@@ -209,9 +213,130 @@ async function edges(seed: string): Promise<Outcome> {
   return { steps: steps() + checked, violations }
 }
 
-export const scenarios: Record<string, (seed: string) => Promise<Outcome>> = { edges }
+const cursor = 'a busy room returns the requested Board cursor and tags the version it served'
+const burst = 'warm overlapping reads issue one refresh, but an expired fallback never answers'
+const newer = 'a late refresh cannot overwrite a newer explicit result'
+
+async function hot(seed: string): Promise<Outcome> {
+  const random = rng('hot-reads', seed)
+  const { holds, same, steps, violations } = recorder()
+  const { id, world } = await load<typeof Run>('test/run.ts')
+  const site = (await load<typeof Site>('src/worker/site.ts')).default
+  const ops = await load<typeof Operations>('src/worker/Operations.ts')
+  const Edge = await load<typeof M3>('src/worker/Edge.ts')
+  applied()
+  const w = world(() => undefined)
+  try {
+    await w.seed()
+    const db = w.env.DB as unknown as Record<string, unknown>
+    db['withSession'] = () => db
+    let version = 'old'
+    let calls = 0
+    let down = false
+    const room = {
+      chat: async ({ items }: { items: number }) => {
+        calls++
+        if (down) throw new Error('busy')
+        return { items: [items], messages: [], stamp: room.version() }
+      },
+      version: () => ({ quiet: true, version }),
+    }
+    ;(w.env as unknown as Record<string, unknown>)['SWARMS'] = { get: () => room, idFromName: (name: string) => name }
+    const read = (items: number, tag = '') =>
+      site.fetch(new Request('https://swarms.test/api/swarms/' + id + '/chat?items=' + items, { headers: { 'if-none-match': tag } }), w.env, {
+        waitUntil() {},
+      } as never)
+    const items = random.int(2, 100)
+    const tag = (await read(items)).headers.get('etag') ?? ''
+    await read(items + 1)
+    version = 'new'
+    down = true
+    const fallback = await read(items, tag)
+    same(cursor, ((await fallback.json()) as { items: number[] }).items, [items], 'Board items')
+    same(cursor, fallback.headers.get('etag'), tag, 'the tag of the fallback')
+    down = false
+    const recovered = await read(items, fallback.headers.get('etag') ?? '')
+    same(cursor, recovered.status, 200, 'the next poll after recovery')
+    holds(cursor, recovered.headers.get('etag') !== tag, 'the recovered room kept the old validator')
+    calls = 0
+    const listen = () => ops.listened(w.env, { items, swarm: id })
+    const answers = await Promise.all(Array.from({ length: random.int(3, 20) }, listen))
+    holds(
+      burst,
+      answers.every((one) => one.ok),
+      'a warm read failed',
+    )
+    same(burst, calls, 1, 'overlapping chat RPCs')
+    w.pass(Limits.Operations.roomStaleSeconds * 1000)
+    down = true
+    same(
+      burst,
+      await listen().then(
+        () => 'old',
+        () => 'busy',
+      ),
+      'busy',
+      'expired chat',
+    )
+    const key = 'branches/' + id
+    Edge.put(w.env, key, 'old', 60)
+    w.pass(2500)
+    await Edge.cached(
+      w.env,
+      key,
+      1,
+      async () => {
+        Edge.put(w.env, key, 'new', 60)
+        return 'late'
+      },
+      60,
+      100,
+    )
+    same(newer, await Edge.cached(w.env, key, 1, async () => 'miss', 60), 'new', 'after refresh')
+  } finally {
+    w.restore()
+  }
+  return { steps: steps(), violations }
+}
+
+export const scenarios: Record<string, (seed: string) => Promise<Outcome>> = { edges, 'hot-reads': hot }
 
 export const canaries: { flip: () => () => void; invariant: string; name: string; scenario: string; seeds: string[] }[] = [
+  {
+    flip: mutant('edge.cursor', 'src/worker/Operations.ts', 'query.items ?? 0', 'query.items ? 1 : 0'),
+    invariant: cursor,
+    name: 'edge.cursor',
+    scenario: 'hot-reads',
+    seeds: ['1', '2', '3'],
+  },
+  {
+    flip: mutant('edge.validator', 'src/worker/site.ts', 'heard.value.stamp.quiet ? Edge.tag', 'heard.value.stamp.quiet ? early || Edge.tag'),
+    invariant: cursor,
+    name: 'edge.validator',
+    scenario: 'hot-reads',
+    seeds: ['1', '2', '3'],
+  },
+  {
+    flip: mutant('edge.burst', 'src/worker/Edge.ts', 'const token = refreshing.set(key, Symbol())', 'const token = Symbol()'),
+    invariant: burst,
+    name: 'edge.burst',
+    scenario: 'hot-reads',
+    seeds: ['1', '2', '3'],
+  },
+  {
+    flip: mutant('edge.expiry', 'src/worker/Edge.ts', 'const staleMs = stale * 1000', 'const staleMs = limits.edge.ms'),
+    invariant: burst,
+    name: 'edge.expiry',
+    scenario: 'hot-reads',
+    seeds: ['1', '2', '3'],
+  },
+  {
+    flip: mutant('edge.newer', 'src/worker/Edge.ts', 'if (!current || current === before)', 'if (true)'),
+    invariant: newer,
+    name: 'edge.newer',
+    scenario: 'hot-reads',
+    seeds: ['1', '2', '3'],
+  },
   {
     flip: mutant('edge.late', 'src/worker/Page.ts', "if (found === undefined) return { at: 'late' }", "if (found === undefined) return { at: 'unclaimed' }"),
     invariant: 'a nickname lookup that runs late answers 503 with the plain head, and an unknown name keeps 404 with a tail',

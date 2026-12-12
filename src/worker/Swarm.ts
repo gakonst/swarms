@@ -268,6 +268,7 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
   born = Date.now()
   branched = 0
   reported: Runtime.Report | undefined
+  observed: { cursor: number; turn: string } | undefined
   memos = new Map<string, { at: number; epoch: number; marked: number; value: unknown }>()
   marked = 0
   boot = crypto.randomUUID().slice(0, Limits.Swarm.bootChars)
@@ -991,47 +992,25 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     )
   }
 
-  private whoAliases(who: string): { exact: string[]; fallback: string[] } {
-    const exact = new Set<string>([who])
-    const fallback = new Set<string>()
-    const cached = this.ctx.storage.kv.get<{ list?: readonly Runtime.Subagent[] }>('subagents')?.list
-    if (!cached?.length) {
-      if (/^subagent \d+$/.test(who)) return { exact: [], fallback: [who] }
-      return { exact: [...exact], fallback: [] }
+  private whoAliases() {
+    const aliases = new Map<string, string[]>()
+    const cached = this.kv.get<{ agent: string; list: readonly Runtime.Subagent[] }>('subagents')
+    if (!cached || cached.agent !== this.agent()?.id) return aliases
+    for (const [id, who] of Branching.names(cached.list)) {
+      const generic = `subagent ${id}`
+      const numbered = who.endsWith(` #${id}`) ? who : `${who} #${id}`
+      const names = [...new Set([who, generic, numbered])]
+      for (const name of names) aliases.set(name, names)
     }
-    const roles = new Map<string, number>()
-    for (const branch of cached) {
-      const base = branch.role.trim() || `subagent ${branch.agent_id}`
-      roles.set(base, (roles.get(base) ?? 0) + 1)
-    }
-    for (const branch of cached) {
-      const base = branch.role.trim() || `subagent ${branch.agent_id}`
-      const generic = `subagent ${branch.agent_id}`
-      const numbered = `${base} #${branch.agent_id}`
-      const canonical = (roles.get(base) ?? 0) > 1 ? numbered : base
-      if (who === canonical || who === base || who === numbered || who === generic) {
-        if (canonical !== generic) exact.add(canonical)
-        if (base !== generic) exact.add(base)
-        if (numbered !== generic) exact.add(numbered)
-        fallback.add(generic)
-      }
-    }
-    for (const generic of fallback) exact.delete(generic)
-    if (/^subagent \d+$/.test(who) && !exact.size) fallback.add(who)
-    return { exact: [...exact], fallback: [...fallback] }
+    return aliases
   }
 
-  private whoClause(who: string, since: () => number): { sql: string; values: (string | number)[] } {
+  private whoClause(who: string, since: () => number, aliases?: Map<string, string[]>): { sql: string; values: (string | number)[] } {
     if (who === 'agent') return { sql: 'who IS NULL', values: [] }
-    const { exact, fallback } = this.whoAliases(who)
-    if (!fallback.length) return { sql: `who IN (${exact.map(() => '?').join(', ')})`, values: exact }
-    const floor = since()
-    const fallbackSql = `(who IN (${fallback.map(() => '?').join(', ')}) AND seq >= ?)`
-    if (!exact.length) return { sql: fallbackSql, values: [...fallback, floor] }
-    return {
-      sql: `(who IN (${exact.map(() => '?').join(', ')}) OR ${fallbackSql})`,
-      values: [...exact, ...fallback, floor],
-    }
+    const names = (aliases ?? this.whoAliases()).get(who)
+    if (!names && !/^subagent \d+$/.test(who)) return { sql: 'who = ?', values: [who] }
+    const match = names ?? [who]
+    return { sql: `who IN (${match.map(() => '?').join(', ')}) AND seq >= ?`, values: [...match, since()] }
   }
 
   lanes(whos: readonly string[], limit: number, detailCap: number = Limits.Operations.laneDetailChars): { lanes: Record<string, Entry[]>; last: number } {
@@ -1041,8 +1020,9 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     const unique = [...new Set(whos)].slice(0, Limits.Operations.lanesMost)
     let floor: number | undefined
     const since = () => (floor ??= this.sessionSince())
+    const aliases = unique.some((who) => who !== 'agent') ? this.whoAliases() : undefined
     for (const who of unique) {
-      const match = this.whoClause(who, since)
+      const match = this.whoClause(who, since, aliases)
       const rows = sql
         .exec<Record<string, SqlStorageValue>>(
           `SELECT seq, at, kind, text, substr(detail, 1, ?) AS detail, who, event FROM feed WHERE ${match.sql} ORDER BY seq DESC LIMIT ?`,

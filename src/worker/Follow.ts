@@ -1,4 +1,6 @@
+import { z } from 'zod'
 import * as Turns from './Turns.ts'
+import * as Branching from './Branching.ts'
 import * as Repo from './Repo.ts'
 import type { Failure, Hand, Live } from '../shared/Api.ts'
 import {
@@ -79,41 +81,80 @@ const spacingMs = Limits.Follow.spacingMs
 
 const lendingMs = Limits.Follow.lendingMs
 
+const replayCursor = z.object({ agent: z.string(), child: z.number().int().nonnegative(), root: z.number().int().nonnegative(), v: z.literal(1) }).optional()
+
+function belongs(event: Runtime.Event, run: Turning) {
+  return event.request_id === run.turn || ((!event.request_id || event.event?.source === 'subagent') && (event.created_at ?? run.started) >= run.started)
+}
+
+export async function replay(self: Swarm, swarm: string, agent: Lead, run: Turning) {
+  let saved = replayCursor.parse(self.kv.get('replayCursor'))
+  let root = saved?.agent === agent.id ? saved.root : 0
+  let child = saved?.agent === agent.id ? saved.child : 0
+  let after = root
+  let ended = false
+  for (let index = 0; index < Limits.Follow.eventPages; index++) {
+    const read = await Runtime.events(self.env, swarm, agent.id, after)
+    const current = Leader.read(self.kv)
+    const previous = replayCursor.parse(self.kv.get('replayCursor'))
+    if (
+      current?.id !== agent.id ||
+      self.turn() !== run.turn ||
+      saved?.agent !== previous?.agent ||
+      saved?.root !== previous?.root ||
+      saved?.child !== previous?.child
+    )
+      return undefined
+    if (!read.ok) return { down: read.status >= Limits.Http.failed, ended, more: false }
+    const page = Cursor.fresh(read.value.events, after)
+    let branches = after !== root
+    for (const event of page.events) {
+      if (event.event?.source === 'subagent') {
+        branches = true
+        if (event.seq <= child) continue
+        child = event.seq
+      } else root = event.seq
+      if (!belongs(event, run)) continue
+      ended = digest(self, event, run.turn) || ended
+      const inner = event.event?.event
+      if (event.request_id === run.turn && (inner?.type === 'run.completed' || inner?.type === 'run.failed')) ended = true
+    }
+    if (!branches) root = Math.max(root, read.value.next_cursor)
+    if (root !== current.cursor) Leader.patch(self.kv, agent.id, { cursor: root })
+    if (saved?.agent !== agent.id || root !== saved.root || child !== saved.child) {
+      saved = { agent: agent.id, child, root, v: 1 }
+      self.kv.put('replayCursor', saved)
+    }
+    await Turns.progressed(self)
+    if (self.turn() !== run.turn || self.agent()?.id !== agent.id) return undefined
+    if (!read.value.has_more) return { down: false, ended, more: false }
+    after = branches ? child : root
+  }
+  return { down: false, ended, more: true }
+}
+
 export async function follow(self: Swarm, row: Store.Row, run: Turning) {
   const agent = self.agent()
   if (!agent) return Turns.finish(self, row, run, { error: 'The agent is gone.', request_id: run.turn, status: 'failed' })
 
-  let ended = false
-  let down = false
   const stream = self.stream
   const tried = stream.state === 'streaming' || (guards.again && Date.now() >= stream.retry)
   const window = tried ? await listen(self, row, agent, run) : undefined
-  if (window) {
-    self.stream = streaming
-    ended = window.ended
-  } else {
-    if (tried)
-      self.stream =
-        stream.state === 'streaming' && guards.twice && stream.fails + 1 < streamFails
-          ? { fails: stream.fails + 1, state: 'streaming' }
-          : { retry: Date.now() + Clock.minuteMs, state: 'polling' }
-    let cursor = agent.cursor
-    for (let page = 0; page < Limits.Follow.eventPages; page++) {
-      const read = await Runtime.events(self.env, row.id, agent.id, cursor)
-      if (!read.ok) {
-        down = read.status >= Limits.Http.failed
-        break
-      }
-      const page = Cursor.fresh(read.value.events, cursor)
-      for (const event of page.events) ended = digest(self, event, run.turn) || ended
-      const next = Math.max(page.cursor, read.value.next_cursor)
-      if (next !== cursor && !Leader.patch(self.kv, agent.id, { cursor: next })) break
-      cursor = next
-      await Turns.progressed(self)
-      if (!read.value.has_more) break
-    }
+  if (self.turn() !== run.turn || self.agent()?.id !== agent.id) return Date.now()
+  if (window) self.stream = streaming
+  else if (tried)
+    self.stream =
+      stream.state === 'streaming' && guards.twice && stream.fails + 1 < streamFails
+        ? { fails: stream.fails + 1, state: 'streaming' }
+        : { retry: Date.now() + Clock.minuteMs, state: 'polling' }
+  const replayed = await replay(self, row.id, agent, run)
+  if (!replayed) return Date.now()
+  if (replayed.more) {
+    self.stream = { retry: Date.now() + Clock.followMs, state: 'polling' }
+    return Date.now()
   }
-
+  const { down } = replayed
+  const ended = replayed.ended || window?.ended || self.reported?.request_id === run.turn
   const short = ended ? undefined : starved(self)
   if (short) {
     await Runtime.cancel(self.env, row.id, agent.id, run.turn).catch(() => undefined)
@@ -129,7 +170,7 @@ export async function follow(self: Swarm, row: Store.Row, run: Turning) {
     ? planned(self, now)
     : { ...Money.everything, artifacts: now - (self.kv.get<number>('shelvedAt') ?? 0) >= Clock.shelfMs, git: true, turn: true }
   const refreshing = plan.credit || plan.hands
-  const reported = ended ? self.reported : undefined
+  const reported = ended && self.reported?.request_id === run.turn ? self.reported : undefined
   self.reported = undefined
   const [report] = await Promise.all([
     reported ? ({ ok: true, value: reported } as const) : ended || plan.turn ? Runtime.turn(self.env, row.id, agent.id, run.turn) : undefined,
@@ -137,7 +178,20 @@ export async function follow(self: Swarm, row: Store.Row, run: Turning) {
     plan.git ? Repo.watch(self, row) : undefined,
     plan.artifacts ? self.publish(row.id) : undefined,
   ])
-  if (report?.ok && !['queued', 'running'].includes(report.value.status)) return Turns.finish(self, row, run, report.value)
+  const current = self.agent()
+  if (self.turn() !== run.turn || current?.id !== agent.id) return Date.now()
+  if (report?.ok && !['queued', 'running', 'waiting'].includes(report.value.status)) {
+    if (!replayed.ended || down) {
+      const tail = await replay(self, row.id, current, run)
+      if (!tail) return Date.now()
+      if (tail.more || (tail.down && Date.now() - Turns.progress(self, run).progressed < Turns.leaseMs)) {
+        self.reported = report.value
+        self.stream = { retry: Date.now() + Clock.minuteMs, state: 'polling' }
+        return Date.now() + (tail.more ? 0 : Clock.followMs)
+      }
+    }
+    return Turns.finish(self, row, run, report.value)
+  }
   if (report && !report.ok && report.status !== Limits.Http.unauthorized && report.status < Limits.Http.failed)
     return Turns.finish(self, row, run, { error: report.detail, request_id: run.turn, status: 'failed' })
   const until = await Turns.lease(self, run)
@@ -162,11 +216,11 @@ export async function follow(self: Swarm, row: Store.Row, run: Turning) {
 export async function listen(self: Swarm, row: Store.Row, agent: Lead, run: Turning): Promise<{ ended: boolean } | undefined> {
   const stop = new AbortController()
   const opened = Date.now()
-  let closing = Math.max(until(self, opened), opened + Clock.refreshMs)
+  let closing = Math.min(Math.max(until(self, opened), opened + Clock.refreshMs), opened + (self.listened() ? Clock.refreshMs : spacingMs))
   const timer = setTimeout(() => stop.abort(), Math.min(closing - opened, Limits.Timer.ceilMs))
   self.window = { close: (at) => (closing = Math.min(closing, Math.max(at, opened + Clock.refreshMs))), stop }
   let ended = false
-  let cursor = agent.cursor
+  let cursor = self.observed?.turn === run.turn ? self.observed.cursor : 0
   try {
     const response = await Runtime.stream(self.env, row.id, agent.id, cursor, stop.signal).catch(() => undefined)
     if (!response?.ok || !response.body) {
@@ -174,26 +228,45 @@ export async function listen(self: Swarm, row: Store.Row, agent: Lead, run: Turn
       return undefined
     }
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
+    const cancel = () => void reader.cancel().catch(() => undefined)
+    if (stop.signal.aborted) cancel()
+    else stop.signal.addEventListener('abort', cancel, { once: true })
     let buffer = ''
     for (let _chunk = 0; _chunk < Limits.Loop.pagesMost; _chunk++) {
       const read = await reader.read().catch(() => undefined)
       if (!read || read.done) {
-        await reader.cancel().catch(() => undefined)
+        if (!stop.signal.aborted) await reader.cancel().catch(() => undefined)
         if (stop.signal.aborted || ended) return { ended }
         return Date.now() - opened < Clock.refreshMs / 2 ? undefined : { ended }
       }
+      if (self.turn() !== run.turn || self.agent()?.id !== agent.id) return { ended }
       buffer += read.value
       const blocks = buffer.split('\n\n')
       buffer = blocks.pop() ?? ''
+      let publish = false
       for (const block of blocks) {
         const found = frame(block)
         if (!found) continue
         const event = parsed(found.data)
         if (!event) continue
-        if (!found.live && Cursor.fresh([event], cursor).events.length === 0) continue
-        if (found.live) {
-          const liveDeltas = deltas(self, event, agent.id)
-          if (liveDeltas.length > 0 && guards.activeSignals) {
+        if (!found.live) {
+          if (!Number.isSafeInteger(event.seq) || event.seq <= cursor) continue
+          cursor = event.seq
+        }
+        if (!belongs(event, run)) continue
+        if (!found.live && event.event?.type === 'result' && event.request_id === run.turn) {
+          ended = digest(self, event, run.turn) || ended
+          continue
+        }
+        if (!found.live) {
+          const type = event.event?.event?.type
+          advanced(self, type, event.created_at ?? Date.now())
+          if (type && progress.has(type)) publish = true
+          continue
+        }
+        const liveDeltas = deltas(self, event, agent.id)
+        if (liveDeltas.length) {
+          if (guards.activeSignals) {
             const beat = Date.now()
             if (beat > (self.kv.get<number>('advanced') ?? 0)) self.kv.put('advanced', beat)
           }
@@ -201,21 +274,14 @@ export async function listen(self: Swarm, row: Store.Row, agent: Lead, run: Turn
             if (delta.type === 'delta' && delta.channel === 'thinking') pondered(self, delta.who, delta.item, delta.offset, delta.delta)
             Relay.relay(self, delta)
           }
-          continue
         }
-        ended = digest(self, event, run.turn) || ended
-        cursor = Math.max(cursor, event.seq)
       }
-      const kept = Leader.read(self.kv)
-      if (kept?.id !== agent.id) {
-        stop.abort()
-        return { ended }
-      }
-      if (cursor !== kept.cursor) Leader.patch(self.kv, agent.id, { cursor })
+      self.observed = { cursor, turn: run.turn }
       await Turns.progressed(self)
-      if (ended || Date.now() >= closing) stop.abort()
+      if (ended || Date.now() >= closing || (publish && Date.now() - opened >= Clock.followMs)) return { ended }
     }
   } finally {
+    stop.abort()
     clearTimeout(timer)
     if (self.window?.stop === stop) self.window = undefined
   }
@@ -242,7 +308,8 @@ export function deltas(self: Swarm, event: Runtime.Event, agent: string): Live[]
   if (outer.source === 'subagent') {
     const update = outer.update as { event?: { payload?: Record<string, unknown>; type?: string }; id?: unknown; type?: string } | undefined
     if (update?.type !== 'event') return []
-    const who = crewed(self).names[`${outer.root_session_id ?? agent}:${String(update.id)}`] ?? `subagent ${String(update.id)}`
+    const key = `${agent}:${String(update.id)}`
+    const who = crewed(self, agent, key).names[key] ?? `subagent ${String(update.id)}`
     return streamed(who, update.event?.type, update.event?.payload ?? {})
   }
   return streamed(null, outer.event?.type, outer.event?.payload ?? {})
@@ -303,16 +370,16 @@ export function digest(self: Swarm, event: Runtime.Event, turn: string) {
     if (outer.type !== 'result' || event.request_id !== turn) return false
     const result = outer as Record<string, unknown>
     if (typeof result['status'] === 'string') self.reported = { ...result, request_id: turn, status: result['status'] } as Runtime.Report
-    Relay.ended(self)
     return true
   }
 
   const at = event.created_at ?? Date.now()
   if (outer.source === 'subagent' && outer.update) {
-    const known = crewed(self)
-    const found = subagent(buffers(self), known, outer.root_session_id ?? self.agent()?.id ?? 'session', outer.update)
+    const update = outer.update as { event?: { payload?: Record<string, unknown>; type?: string }; id?: unknown; type?: string }
+    const scope = self.agent()?.id ?? outer.root_session_id ?? 'session'
+    const known = crewed(self, scope, update.id === undefined ? undefined : `${scope}:${String(update.id)}`)
+    const found = subagent(buffers(self), known, scope, update)
     if (!found) return false
-    const update = outer.update as { event?: { payload?: Record<string, unknown>; type?: string }; type?: string }
     if (update.type !== 'event') self.kv.put('crew', known)
     if (update.type === 'added' || update.type === 'status' || update.type === 'completion') {
       self.branched = Date.now()
@@ -464,22 +531,13 @@ export function flush(self: Swarm) {
   }
 }
 
-export function crewed(self: Swarm): Crew {
+export function crewed(self: Swarm, scope?: string, known?: string): Crew {
   const kept = self.kv.get<unknown>('crew')
-  const current = kept && typeof kept === 'object' && 'ended' in kept && 'names' in kept ? (kept as Crew) : crew()
+  let current = kept && typeof kept === 'object' && 'ended' in kept && 'names' in kept ? (kept as Crew) : crew()
+  if (known && current.names[known]) return current
+  if (scope && Object.keys(current.names).some((key) => !key.startsWith(scope + ':'))) current = crew()
   const listed = self.kv.get<{ agent?: string; list?: readonly Runtime.Subagent[] }>('subagents')
-  if (listed?.agent && listed.list?.length) {
-    const counts = new Map<string, number>()
-    for (const branch of listed.list) {
-      const base = branch.role.trim() || `subagent ${branch.agent_id}`
-      counts.set(base, (counts.get(base) ?? 0) + 1)
-    }
-    for (const branch of listed.list) {
-      const key = `${listed.agent}:${branch.agent_id}`
-      if (current.names[key]) continue
-      const base = branch.role.trim() || `subagent ${branch.agent_id}`
-      current.names[key] = (counts.get(base) ?? 0) > 1 ? `${base} #${branch.agent_id}` : base
-    }
-  }
+  if (listed?.agent && (!scope || scope === listed.agent) && listed.list?.length)
+    for (const [id, who] of Branching.names(listed.list)) current.names[`${listed.agent}:${id}`] = who
   return current
 }

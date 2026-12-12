@@ -40,7 +40,12 @@ async function seed() {
     assert.equal((await ana.call('POST', `/v1/swarms/${id}/contributions`, { hash: paid.hash })).status, 201)
   }
   assert.equal((await ana.call('POST', `/v1/swarms/${made.body.id}/chat`, { text: 'hello from the route sweep' })).status, 201)
-  return { operator: String(dev.env['SWARMS_WALLET_SEED']), root: dev.url, token: ana.token, writes: true }
+  const onMade = async (id: string) => {
+    const { hash } = ana.pay(id, '1')
+    const funded = await ana.call('POST', `/v1/swarms/${id}/contributions`, { hash })
+    assert.equal(funded.status, 201, JSON.stringify(funded.body))
+  }
+  return { onMade, operator: String(dev.env['SWARMS_WALLET_SEED']), root: dev.url, token: ana.token, writes: true }
 }
 
 test('every route answers as documented', { timeout: 900_000 }, async () => {

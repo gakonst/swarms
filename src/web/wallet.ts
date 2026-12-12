@@ -201,7 +201,10 @@ async function loadGuest(config: Config) {
 }
 
 function guests(config: Config) {
-  guestInstance ??= loadGuest(config)
+  guestInstance ??= loadGuest(config).catch((error: unknown) => {
+    guestInstance = undefined
+    throw error
+  })
   return guestInstance
 }
 
@@ -215,6 +218,7 @@ function challengeUrl(config: Config) {
 
 export function prime(config: Config) {
   if (fixture || server || state.session) return
+  warm(config)
   if (primer && Date.now() - primer.at < Limits.WebWallet.primerMs) return
   const url = challengeUrl(config)
   const response = fetch(url, {
@@ -332,7 +336,13 @@ Api.authorize(state.session?.token)
 const listeners = new Set<() => void>([])
 
 function wallet(config: Config) {
-  instance ??= load(config).then((accounts) => (ready = accounts))
+  instance ??= load(config).then(
+    (accounts) => (ready = accounts),
+    (error: unknown) => {
+      instance = undefined
+      throw error
+    },
+  )
   return instance
 }
 
@@ -394,8 +404,8 @@ function declined(error: unknown): never {
 
 export function warm(config: Config) {
   if (fixture || server) return
-  void wallet(config)
-  void guests(config)
+  void wallet(config).catch(() => {})
+  void guests(config).catch(() => {})
 }
 
 let renewing: Promise<string> | undefined
