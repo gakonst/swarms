@@ -251,14 +251,7 @@ async function gather(env: Cloudflare.Env, url: URL, calling: Calling): Promise<
       : undefined
   })
   const branchRead = needsBranches ? within(Operations.branches(env, { swarm: id }), Limits.Page.slowMs) : undefined
-  const tracedRead = onTraces
-    ? branchRead?.then((branched) => {
-        const active = (branched?.ok ? branched.value.branches : [])
-          .filter((branch) => branch.parent === null && (branch.state === 'pending' || branch.state === 'running'))
-          .map((branch) => branch.who)
-        return within(Operations.traces(env, { limit: Limits.WebTraces.first, swarm: id, whos: ['agent', ...active] }), Limits.Page.quickMs)
-      })
-    : undefined
+  const tracedRead = onTraces ? within(Operations.traces(env, { limit: Limits.WebTraces.first, swarm: id, whos: ['agent'] }), Limits.Page.quickMs) : undefined
   const [detail, room, updates, shelf, branched, progressed, snapshot, surface, traced] = await Promise.all([
     detailing,
     rooming,

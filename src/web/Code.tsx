@@ -24,7 +24,7 @@ type Tree = { branches?: Branch[]; commits: Commit[]; diff?: DiffFile[] | null; 
 
 type Preload = (options: FileTreeOptions & { id: string }) => FileTreeSsrPayload
 
-const File = lazy(() => import('@pierre/diffs/react').then((module) => ({ default: module.File })))
+const File = import.meta.env.SSR ? null : lazy(() => import('@pierre/diffs/react').then((module) => ({ default: module.File })))
 
 const theme = { disableFileHeader: true, theme: 'pierre-light' } as const
 
@@ -445,6 +445,19 @@ function Files(props: { files: readonly string[]; id: string; onOpen: (path: str
   return <FileTree className="repo-tree" model={model} {...(preloaded ? { preloadedData: preloaded } : {})} />
 }
 
+function Source({ file }: { file: { cacheKey: string; contents: string; name: string } }) {
+  const narrow = useMedia('(max-width: 799px)')
+  const [mounted, setMounted] = useState(false)
+  useEffect(() => setMounted(true), [])
+  const plain = <pre className="repo-plain">{file.contents}</pre>
+  if (!File || !mounted) return plain
+  return (
+    <Suspense fallback={plain}>
+      <File className="repo-source" file={file} options={narrow ? { ...theme, overflow: 'wrap' } : theme} />
+    </Suspense>
+  )
+}
+
 function Viewer(props: {
   branch: string
   drawerOpen: boolean
@@ -463,7 +476,6 @@ function Viewer(props: {
   )
   const [attempt, retry] = useState(0)
   const read = useRead(props.swarm + ':' + props.sha + ':' + props.path + ':' + attempt, () => source(props.swarm, props.path, props.sha), preset)
-  const narrow = useMedia('(max-width: 799px)')
   const value = read.at === 'ready' ? read.value : undefined
 
   const file = useMemo(
@@ -482,12 +494,13 @@ function Viewer(props: {
             <span aria-hidden="true">{props.drawerOpen ? '▴' : '▾'}</span>
           </button>
           <div className="repo-file-path" title={props.path}>
-            {parts.map((part, index) => (
-              <span key={index}>
-                {index > 0 && <i aria-hidden="true">/</i>}
-                {index === parts.length - 1 ? <b>{part}</b> : part}
-              </span>
-            ))}
+            {parts.length > 1 && (
+              <>
+                <span>{parts.slice(0, -1).join('/')}</span>
+                <i aria-hidden="true">/</i>
+              </>
+            )}
+            <b>{parts.at(-1)}</b>
           </div>
         </div>
         <div className="repo-file-meta">
@@ -533,9 +546,7 @@ function Viewer(props: {
         </article>
       ) : (
         <div className="repo-file">
-          <Suspense fallback={<pre className="repo-plain">{file.contents}</pre>}>
-            <File className="repo-source" file={file} options={narrow ? { ...theme, overflow: 'wrap' } : theme} />
-          </Suspense>
+          <Source file={file} />
         </div>
       )}
     </>

@@ -3,6 +3,7 @@ import type { Branch } from '../shared/Api.ts'
 import * as Crew from '../shared/Crew.ts'
 import type * as Progress from '../shared/Progress.ts'
 import * as Prose from '../shared/Prose.ts'
+import type { CrewStatus } from './Room.tsx'
 import { Inline } from './Markdown.tsx'
 import * as Limits from '../shared/Limits.ts'
 
@@ -131,7 +132,11 @@ function Chart(props: { progress: Progress.Progress }) {
   )
 }
 
-function Node(props: { archived: boolean; row: Row; progress: Progress.Progress }) {
+function exploring(crew: CrewStatus) {
+  return crew.state === 'live' ? 'Exploring now' : crew.label
+}
+
+function Node(props: { crew: CrewStatus; row: Row; progress: Progress.Progress }) {
   const row = props.row
   const progress = props.progress
   const [open, setOpen] = useState(false)
@@ -169,12 +174,10 @@ function Node(props: { archived: boolean; row: Row; progress: Progress.Progress 
             ? progress.source === 'git'
               ? 'Tried, not merged'
               : "Tried, didn't beat main"
-            : props.archived
-              ? 'Stopped'
-              : 'Exploring now'
+            : exploring(props.crew)
   const more = branch && (row.kind === 'merge' ? branch.found : row.kind === 'tried' ? branch.explores : '')
   return (
-    <li className="flow-row" data-kind={props.archived && row.kind === 'live' ? 'tried' : row.kind}>
+    <li className="flow-row" data-kind={props.crew.state !== 'live' && row.kind === 'live' ? 'tried' : row.kind}>
       <i aria-hidden="true" className="flow-dot" />
       <button aria-expanded={more ? open : undefined} className="flow-card" disabled={!more} onClick={() => setOpen(!open)} type="button">
         <span className="flow-top">
@@ -194,7 +197,7 @@ function Node(props: { archived: boolean; row: Row; progress: Progress.Progress 
   )
 }
 
-function Tree(props: { archived: boolean; progress: Progress.Progress; running: boolean }) {
+function Tree(props: { crew: CrewStatus; progress: Progress.Progress }) {
   const progress = props.progress
   const kept = progress.main.filter((step) => step.kept)
   const valued = kept.filter((step) => step.value !== null)
@@ -208,7 +211,7 @@ function Tree(props: { archived: boolean; progress: Progress.Progress; running: 
   const listed = rows(progress)
   return (
     <div className="flow">
-      <div className="flow-head" data-live={props.running}>
+      <div className="flow-head" data-live={props.crew.state === 'live'}>
         {now !== null ? (
           <p className="flow-now">
             <b>{amount(now, progress.metric)}</b>
@@ -225,7 +228,7 @@ function Tree(props: { archived: boolean; progress: Progress.Progress; running: 
           {[
             `${merged} merged into main`,
             tried ? `${tried} tried and not merged` : '',
-            live ? `${live} ${props.archived ? 'stopped' : 'exploring now'}` : '',
+            live ? `${live} ${exploring(props.crew).toLowerCase()}` : '',
             goal !== null ? `goal ${amount(goal, progress.metric)}` : '',
           ]
             .filter(Boolean)
@@ -240,7 +243,7 @@ function Tree(props: { archived: boolean; progress: Progress.Progress; running: 
       </div>
       <ol className="flow-list">
         {listed.map((row) => (
-          <Node archived={props.archived} key={row.key} progress={progress} row={row} />
+          <Node crew={props.crew} key={row.key} progress={progress} row={row} />
         ))}
       </ol>
     </div>
@@ -249,10 +252,10 @@ function Tree(props: { archived: boolean; progress: Progress.Progress; running: 
 
 type Look = 'exploring' | 'done' | 'dead' | 'stopped'
 
-const looks: Record<Look, string> = { dead: "Didn't finish", done: 'Done', exploring: 'Exploring now', stopped: 'Stopped' }
+const looks = { dead: "Didn't finish", done: 'Done', stopped: 'Stopped' }
 
-function look(branch: Branch, archived: boolean): Look {
-  if (branch.state === 'pending' || branch.state === 'running') return archived ? 'stopped' : 'exploring'
+function look(branch: Branch): Look {
+  if (branch.state === 'pending' || branch.state === 'running') return 'exploring'
   if (branch.result && branch.state !== 'failed') return 'done'
   if (branch.state === 'failed' || branch.error) return 'dead'
   return 'stopped'
@@ -263,13 +266,12 @@ function named(role: string) {
   return sentence(bare.replace(/[-_]+/g, ' ')) || 'A direction'
 }
 
-function Flat(props: { archived: boolean; branches: readonly Branch[]; running: boolean }) {
+function Flat(props: { branches: readonly Branch[]; crew: CrewStatus }) {
   const branches = [...props.branches].sort((a, b) => b.id - a.id)
-  const live = branches.filter((branch) => look(branch, props.archived) === 'exploring').length
+  const running = props.crew.state === 'live'
+  const live = running ? branches.filter((branch) => look(branch) === 'exploring').length : 0
   if (!branches.length)
-    return (
-      <p className="result-quiet">{props.running ? 'The AI is working on it directly. Directions it splits off show up here.' : 'No directions tried yet.'}</p>
-    )
+    return <p className="result-quiet">{running ? 'The AI is working on it directly. Directions it splits off show up here.' : 'No directions tried yet.'}</p>
   return (
     <div className="flow">
       <p className="flow-stats">
@@ -277,7 +279,7 @@ function Flat(props: { archived: boolean; branches: readonly Branch[]; running: 
       </p>
       <ol className="flow-list">
         {branches.map((branch) => {
-          const state = look(branch, props.archived)
+          const state = look(branch)
           const said =
             state === 'done'
               ? (Crew.member(branch).told ?? '')
@@ -287,12 +289,12 @@ function Flat(props: { archived: boolean; branches: readonly Branch[]; running: 
                     .replace(/^\s*CONTEXT:\s*You work in a public swarm repo[^\n]*(?:\n+|$)/i, '')
                 : ''
           return (
-            <li className="flow-row" data-kind={state === 'exploring' ? 'live' : state === 'done' ? 'branch' : 'tried'} key={branch.id}>
+            <li className="flow-row" data-kind={state === 'exploring' && running ? 'live' : state === 'done' ? 'branch' : 'tried'} key={branch.id}>
               <i aria-hidden="true" className="flow-dot" />
               <div className="flow-card">
                 <span className="flow-top">
                   <b>{named(branch.role)}</b>
-                  <span className="flow-state">{looks[state]}</span>
+                  <span className="flow-state">{state === 'exploring' ? exploring(props.crew) : looks[state]}</span>
                 </span>
                 {said && <Inline className="flow-said" text={Prose.clip(sentence(said), Limits.WebExplored.saidChars)} />}
               </div>
@@ -304,13 +306,8 @@ function Flat(props: { archived: boolean; branches: readonly Branch[]; running: 
   )
 }
 
-export function Explored(props: {
-  archived: boolean
-  branches: readonly Branch[] | undefined
-  progress: Progress.Progress | null | undefined
-  running: boolean
-}) {
-  if (props.progress) return <Tree archived={props.archived} progress={props.progress} running={props.running} />
+export function Explored(props: { crew: CrewStatus; branches: readonly Branch[] | undefined; progress: Progress.Progress | null | undefined }) {
+  if (props.progress) return <Tree crew={props.crew} progress={props.progress} />
   if (props.progress === undefined || !props.branches) return <div aria-busy="true" className="explored-wait" />
-  return <Flat archived={props.archived} branches={props.branches} running={props.running} />
+  return <Flat branches={props.branches} crew={props.crew} />
 }

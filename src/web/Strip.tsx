@@ -1,5 +1,5 @@
 import * as Status from '../shared/Status.ts'
-import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from 'react'
+import { type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Detail } from '../shared/Api.ts'
 import * as Limits from '../shared/Limits.ts'
 import { spent, stamp, usd } from './format.ts'
@@ -92,6 +92,10 @@ export function Head(props: {
   const described = props.now ?? Now.describe(swarm)
   const out = described.phase === 'needs-money'
   const nav = props.nav
+  const currentTab = useRef<HTMLAnchorElement>(null)
+  useLayoutEffect(() => {
+    currentTab.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [nav?.view, nav?.code, nav?.artifacts, nav?.riders])
   const items: readonly (readonly [Tab, string, number | undefined])[] = nav
     ? [
         ['chat', 'Room', undefined],
@@ -164,6 +168,7 @@ export function Head(props: {
                 className="head-tab"
                 href={href(at(nav.base, key))}
                 key={key}
+                ref={nav.view === key ? currentTab : undefined}
                 onClick={(event: MouseEvent<HTMLAnchorElement>) => {
                   if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
                   event.preventDefault()

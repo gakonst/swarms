@@ -237,7 +237,7 @@ export function StartSheet(props: { ask?: string | undefined; config: Config | u
   const press = () => {
     if (now.at === 'choosing') return send({ type: 'start' })
     if (now.at !== 'failed') return
-    if (now.fix === 'open' && now.swarm) return navigate(home(swarm.current ?? { id: now.swarm }), { replace: true })
+    if (now.fix === 'open' && now.swarm) return landing(props.name)(swarm.current ?? { id: now.swarm })
     send({ type: 'retry' })
   }
   return (

@@ -604,6 +604,12 @@
   display: none;
 }
 
+.repo-file-path span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .repo-file-path i {
   font-style: normal;
   color: var(--edge);
@@ -611,6 +617,7 @@
 }
 
 .repo-file-path b {
+  flex: none;
   font-weight: 500;
   color: var(--fg);
 }

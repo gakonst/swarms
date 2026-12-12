@@ -114,7 +114,8 @@ export async function replay(self: Swarm, swarm: string, agent: Lead, run: Turni
         if (event.seq <= child) continue
         child = event.seq
       } else root = event.seq
-      if (!belongs(event, run)) continue
+      const unscoped = !event.request_id && event.event?.source === 'agent'
+      if (!unscoped && !belongs(event, run)) continue
       ended = digest(self, event, run.turn) || ended
       const inner = event.event?.event
       if (event.request_id === run.turn && (inner?.type === 'run.completed' || inner?.type === 'run.failed')) ended = true

@@ -64,7 +64,10 @@ function unhighlighted(): Plugin {
     name: 'swarms-unhighlighted',
     resolveId(id, importer) {
       if (id === 'shiki/langs') return stub
-      if (this.environment.name === 'swarms_site' && id === './NanocodeApp.ts' && importer?.includes('/src/worker/')) return absent
+      if (this.environment.name === 'swarms_site') {
+        if (id === '@pierre/diffs/react') return absent
+        if (id === './NanocodeApp.ts' && importer?.includes('/src/worker/')) return absent
+      }
       return unused(id, importer) ? absent : undefined
     },
   }

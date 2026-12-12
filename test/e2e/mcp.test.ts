@@ -349,6 +349,7 @@ test('every tool and resource, signed in with OAuth, on mocks', { timeout: 600_0
     'swarm://{swarm}/tree',
   ])
   assert.equal((await ana.call('POST', '/v1/me', { name: 'ana' })).status, 200)
+  assert.equal((await ana.call('PUT', '/v1/swarms/' + a + '/crew', { crew: 'connected' })).status, 200, 'only connected agents take the proposed items')
   const peer = ok(await call('swarm_agent_connect', { model: 'mock-model', name: 'ada-laptop', swarm: a }, full), 'connect an own agent')
   const me = Number((peer['agent'] as { id: number }).id)
   assert.ok(String(peer['join']).endsWith('/join.txt'), 'connect answers the join instructions')
@@ -356,16 +357,17 @@ test('every tool and resource, signed in with OAuth, on mocks', { timeout: 600_0
     await call('swarm_agent_propose', { agent: me, swarm: a, titles: ['Check the first case (e2e)', 'Check the second case (e2e)'] }, full),
     'propose',
   )
-  assert.equal((offered['items'] as number[]).length, 2)
+  const items = offered['items'] as number[]
+  assert.equal(items.length, 2)
   const took = ok(await call('swarm_agent_next', { agent: me, swarm: a }, full), 'take an item')
   const held = took['item'] as { id: number } | null
-  assert.ok(held, 'next hands out a proposed item')
+  assert.ok(held && items.includes(held.id), 'next hands out a proposed item')
   const leased = String(took['lease'])
   ok(await call('swarm_agent_progress', { agent: me, item: held.id, lease: leased, swarm: a, text: 'Halfway there (e2e).' }, full), 'progress')
   ok(await call('swarm_agent_submit', { agent: me, item: held.id, lease: leased, result: 'Checked the first case (e2e).', swarm: a }, full), 'submit')
   const again = ok(await call('swarm_agent_next', { agent: me, swarm: a }, full), 'take another')
   const other = again['item'] as { id: number } | null
-  assert.ok(other && other.id !== held.id, 'next hands out the other item')
+  assert.ok(other && items.includes(other.id) && other.id !== held.id, 'next hands out the other item')
   ok(await call('swarm_agent_release', { agent: me, item: other.id, lease: String(again['lease']), reason: 'out_of_time', swarm: a }, full), 'release')
 
   const wanted = ['swarm://' + a + '/status', 'swarm://' + t + '/tree']

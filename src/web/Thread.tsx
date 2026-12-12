@@ -13,7 +13,7 @@ import { message as reason, useNow, useWallet } from './hooks.ts'
 import { href, Link, useBase } from './router.tsx'
 import { Inline, Markdown } from './Markdown.tsx'
 import { Acts, Chips, flip, held, Picker, send } from './Reactions.tsx'
-import { Avatar, type Items, Item, marked, tint, Unsent } from './Room.tsx'
+import { Avatar, type CrewStatus, type Items, Item, marked, tint, Unsent } from './Room.tsx'
 import * as Topic from '../shared/Topic.ts'
 import { AgentSteps, Steps } from './Traces.tsx'
 import * as Work from './work.ts'
@@ -22,7 +22,11 @@ import * as Limits from '../shared/Limits.ts'
 
 type Loaded = { at: 'loading' } | { at: 'failed'; error: string } | { at: 'ready'; thread: Replied }
 
-type ThreadBadge = { label: string; state: 'done' | 'failed' | 'starved' | 'stopped' | 'working' }
+type ThreadBadge = { label: string; state: Crew.State | 'paused' | 'waiting' }
+
+function effectiveBadge(crew: CrewStatus, state: ThreadBadge['state'], label: string): ThreadBadge {
+  return state === 'working' && crew.state !== 'live' ? crew : { label, state }
+}
 
 function merge(list: readonly Said[], more: readonly Said[]): Said[] {
   if (!more.length) return [...list]
@@ -496,8 +500,9 @@ export function ChatThread(props: {
 
 const agentWords: Record<Crew.State, string> = { done: 'Done', failed: 'Failed', starved: 'Out of money', stopped: 'Stopped', working: 'Working' }
 
-function AgentHead(props: { branch: Branch; helpers: readonly Crew.Member[]; member: Crew.Member; swarm: string }) {
+function AgentHead(props: { branch: Branch; crew: CrewStatus; helpers: readonly Crew.Member[]; member: Crew.Member; swarm: string }) {
   const { branch, helpers, member, swarm } = props
+  const live = member.state === 'working' && props.crew.state === 'live'
   const { goal, preamble } = splitPrompt(branch.task)
   return (
     <>
@@ -519,12 +524,12 @@ function AgentHead(props: { branch: Branch; helpers: readonly Crew.Member[]; mem
         </li>
       )}
       <li aria-hidden="true" className="chat-thread-rule">
-        <span>{member.state === 'working' ? 'Live traces' : 'Traces'}</span>
+        <span>{live ? 'Live traces' : 'Traces'}</span>
       </li>
       <li className="msg msg-traces" data-first="true">
         <div className="msg-col">
           <section aria-label="Agent traces" className="item-work item-work-agent">
-            <AgentSteps id={swarm} live={member.state === 'working'} who={branch.who} />
+            <AgentSteps id={swarm} live={live} who={branch.who} />
           </section>
         </div>
       </li>
@@ -553,7 +558,7 @@ function AgentHead(props: { branch: Branch; helpers: readonly Crew.Member[]; mem
             <p className="msg-who">
               <b>{helper.title}</b>
               <span>
-                {agentWords[helper.state].toLowerCase()} · {spent(String(helper.spent))} spent
+                {effectiveBadge(props.crew, helper.state, agentWords[helper.state]).label.toLowerCase()} · {spent(String(helper.spent))} spent
               </span>
             </p>
             {helper.summary && (
@@ -571,6 +576,7 @@ function AgentHead(props: { branch: Branch; helpers: readonly Crew.Member[]; mem
 export function AgentThread(props: {
   branches: readonly Branch[]
   config: Config | undefined
+  crew: CrewStatus
   id: number
   onClose: () => void
   root: number | undefined
@@ -582,14 +588,14 @@ export function AgentThread(props: {
   const helpers = props.branches.filter((each) => each.parent === props.id).map(Crew.member)
   const title = member?.title ?? 'Agent'
   const spec = member ? Setup.agentSpec(member.model, member.thinking) : null
-  const badge: ThreadBadge | undefined = member ? { label: agentWords[member.state], state: member.state } : undefined
+  const badge = member ? effectiveBadge(props.crew, member.state, agentWords[member.state]) : undefined
   const meta = member ? [spec ?? '', `${spent(String(member.spent))} spent`].filter(Boolean) : undefined
   if (branch && member && props.root !== undefined)
     return (
       <ChatThread
         badge={badge}
         config={props.config}
-        head={<AgentHead branch={branch} helpers={helpers} member={member} swarm={props.swarm} />}
+        head={<AgentHead branch={branch} crew={props.crew} helpers={helpers} member={member} swarm={props.swarm} />}
         hideEmptyRule
         id={props.root}
         meta={meta}
@@ -617,7 +623,7 @@ export function AgentThread(props: {
           <p className="chat-empty">This agent is gone.</p>
         ) : (
           <ol aria-label="Messages" className="talk chat-thread-list">
-            <AgentHead branch={branch} helpers={helpers} member={member} swarm={props.swarm} />
+            <AgentHead branch={branch} crew={props.crew} helpers={helpers} member={member} swarm={props.swarm} />
           </ol>
         )}
       </div>
@@ -637,6 +643,7 @@ const itemBadgeState: Record<Drive.ItemState, ThreadBadge['state']> = {
 
 export function ItemThread(props: {
   config: Config | undefined
+  crew: CrewStatus
   focus?: number | undefined
   item: Drive.Item
   items: readonly Drive.Item[]
@@ -647,13 +654,14 @@ export function ItemThread(props: {
   swarm: string
 }) {
   const item = props.item
+  const badge = effectiveBadge(props.crew, itemBadgeState[item.state], itemWords[item.state])
   const work = Work.of(item, props.items)
   const lead = item.source === 'lead'
   const agented = item.source === 'agent'
   const by = item.by
   return (
     <ChatThread
-      badge={{ label: itemWords[item.state], state: itemBadgeState[item.state] }}
+      badge={badge}
       config={props.config}
       focus={props.focus}
       link={props.link}
@@ -688,7 +696,7 @@ export function ItemThread(props: {
                 <Inline text={item.title} />
               </div>
               <p className="msg-todo-tag" data-state={item.state}>
-                <b>{itemWords[item.state]}</b>
+                <b>{badge.label}</b>
                 {item.holder && ` · ${item.holder.name}`}
                 {item.why && ` · ${item.why}`}
               </p>
@@ -699,7 +707,7 @@ export function ItemThread(props: {
                       {item.state === 'flying' ? 'Swarm activity since this item was posted' : 'Swarm activity while this item was open'}
                       {work.at === 'turn' && work.with.length > 0 && ` · Shared turn with ${work.with.map((id) => '#' + id).join(', ')}`}
                     </p>
-                    <Steps id={props.swarm} item={item.id} live={item.state === 'flying'} />
+                    <Steps id={props.swarm} item={item.id} live={badge.state === 'working'} />
                   </>
                 ) : (
                   <p className="item-work-said">{Work.said(work)}</p>
@@ -729,12 +737,21 @@ const peerBadgeState: Record<Drive.PeerState, ThreadBadge['state']> = {
   working: 'working',
 }
 
-export function PeerThread(props: { config: Config | undefined; id: number; onClose: () => void; peer: Drive.Peer | undefined; root: number; swarm: string }) {
+export function PeerThread(props: {
+  config: Config | undefined
+  crew: CrewStatus
+  id: number
+  onClose: () => void
+  peer: Drive.Peer | undefined
+  root: number
+  swarm: string
+}) {
   const peer = props.peer
   const name = peer?.name ?? 'Agent'
+  const badge = peer ? effectiveBadge(props.crew, peerBadgeState[peer.state], peerWords[peer.state]) : undefined
   return (
     <ChatThread
-      badge={peer ? { label: peerWords[peer.state], state: peerBadgeState[peer.state] } : undefined}
+      badge={badge}
       config={props.config}
       head={
         <li className="msg" data-first="true" data-lead="true">
@@ -751,7 +768,7 @@ export function PeerThread(props: { config: Config | undefined; id: number; onCl
             </div>
             {peer && (
               <p className="msg-todo-tag">
-                <b>{peerWords[peer.state]}</b>
+                <b>{badge?.label}</b>
                 {peer.item !== null && ` · on #${peer.item}`}
                 {` · ${peer.done} done`}
               </p>

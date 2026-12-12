@@ -9,11 +9,11 @@ import * as Limits from '../../src/shared/Limits.ts'
 import { applied, load, mutant, reload } from './mh-kit.ts'
 import { checker, recorder, rng, type Checker, type Outcome } from './mi.ts'
 
-type Stubs = { called: (name: string) => Promise<unknown>; calls: string[]; find: () => Promise<unknown> }
+type Stubs = { called: (name: string) => Promise<unknown>; calls: string[]; find: () => Promise<unknown>; trace: string[] }
 
 const stubs =
   (globalThis as unknown as { __edges: Stubs }).__edges ??
-  ((globalThis as unknown as { __edges: Stubs }).__edges = { called: async () => null, calls: [], find: async () => null })
+  ((globalThis as unknown as { __edges: Stubs }).__edges = { called: async () => null, calls: [], find: async () => null, trace: [] })
 
 const failed = '{ ok: false, status: 500, detail: "down" }'
 
@@ -23,26 +23,11 @@ const modules: Record<string, string> = {
   './Artifacts.ts': 'export async function read() { return undefined }',
   './Edge.ts': 'export async function page() { throw new Error("unused") }',
   './Og.ts': 'export async function warm() {} export async function head() { return undefined }',
-  './Operations.ts': [
-    'config',
-    'list',
-    'listed',
-    'general',
-    'rider',
-    'updates',
-    'artifacts',
-    'branches',
-    'progress',
-    'code',
-    'traces',
-    'team',
-    'tree',
-    'node',
-    'burn',
-    'proofs',
-  ]
+  './Operations.ts': ['config', 'list', 'listed', 'general', 'rider', 'updates', 'artifacts', 'progress', 'code', 'team', 'tree', 'node', 'burn', 'proofs']
     .map((name) => 'export async function ' + name + '() { return ' + (name === 'config' ? '{}' : failed) + ' }')
     .concat([
+      'export async function branches() { const log = globalThis.__edges.trace; log.push("start"); await Promise.resolve(); log.push("end"); return { ok: true, value: { branches: [{ parent: null, state: "running", who: "solver" }] } } }',
+      'export async function traces(env, query) { globalThis.__edges.trace.push(...query.whos); return ' + failed + ' }',
       'export async function detail() { globalThis.__edges.calls.push("detail"); return { ok: false, status: 404, detail: "gone" } }',
       'export async function room() { globalThis.__edges.calls.push("room"); return ' + failed + ' }',
     ])
@@ -89,6 +74,7 @@ async function edges(seed: string): Promise<Outcome> {
   const Page = await reload<typeof M1>('src/worker/Page.ts', 'edges')
   const Watch = await reload<typeof M2>('src/worker/Watch.ts', 'edges')
   const Edge = await reload<typeof M3>('src/worker/Edge.ts', 'edges')
+  const Replica = await load<typeof import('../../src/worker/Replica.ts')>('src/worker/Replica.ts')
   const env = { ASSETS: { fetch: async () => new Response(html) }, SWARMS_URL: 'https://swarms.test' } as unknown as Cloudflare.Env
   const drawn = async (path: string) => {
     const response = await Page.lost(new Request(new URL(path, 'https://swarms.test')), env)
@@ -120,6 +106,26 @@ async function edges(seed: string): Promise<Outcome> {
         stubs.find = () => new Promise((resolve) => setTimeout(() => resolve(null), random.int(5, 30)))
         await drawn('/s/abc123abc123')
         a.deepEqual(stubs.calls, ['detail', 'room', 'found'])
+      },
+    ],
+    [
+      'the traces page reads only the lead before the branch lookup finishes',
+      async () => {
+        stubs.trace.splice(0)
+        stubs.find = async () => ({ form: 'agent' })
+        await drawn('/s/abc123abc123/traces')
+        a.deepEqual(stubs.trace, ['start', 'agent', 'end'])
+      },
+    ],
+    [
+      'only reads of trace and rider pages can use replicas',
+      () => {
+        for (const path of ['/api/swarms/abc/traces', '/example/traces', '/example/riders', '/s/abc/traces', '/s/abc/riders']) {
+          a.ok(Replica.readable('GET', path))
+          a.ok(Replica.readable('HEAD', path))
+          a.equal(Replica.readable('POST', path), false)
+        }
+        a.equal(Replica.readable('GET', '/api/swarms/abc/traces/edit'), false)
       },
     ],
     [
@@ -215,6 +221,7 @@ async function edges(seed: string): Promise<Outcome> {
 
 const cursor = 'a busy room returns the requested Board cursor and tags the version it served'
 const burst = 'warm overlapping reads issue one refresh, but an expired fallback never answers'
+const forms = 'warm branches use the settled swarm form without masking missing, tree or archived swarms'
 const newer = 'a late refresh cannot overwrite a newer explicit result'
 
 async function hot(seed: string): Promise<Outcome> {
@@ -278,6 +285,33 @@ async function hot(seed: string): Promise<Outcome> {
       'busy',
       'expired chat',
     )
+    const { open } = await load<typeof import('../d1.ts')>('test/d1.ts')
+    const data = open()
+    const env = { ...w.env, DB: data.env.DB }
+    const seedRow = data.sqlite.prepare('insert into swarms (id, title, goal, created_at, updated_at, form) values (?, ?, ?, 1, 1, ?)')
+    seedRow.run('plain', 'plain', 'plain', 'agent')
+    seedRow.run('tree', 'tree', 'tree', 'tree')
+    Edge.put(env, 'branches/plain', [], 60)
+    const readBranches = async (swarm: string) => {
+      const result = await ops.branches(env, { swarm })
+      return result.ok ? Limits.Http.ok : result.status
+    }
+    same(forms, await readBranches('plain'), Limits.Http.ok, 'cold branch list')
+    same(
+      forms,
+      data.log.map((one) => one.query),
+      ['select form from swarms where id = ?'],
+      'cold lookup',
+    )
+    data.log.length = 0
+    same(forms, await readBranches('plain'), Limits.Http.ok, 'warm branch list')
+    same(forms, data.log.length, 0, 'warm D1 reads')
+    same(forms, await readBranches('tree'), Limits.Http.gone, 'tree')
+    same(forms, await readBranches('absent'), Limits.Http.missing, 'missing')
+    data.sqlite.exec("update swarms set archived_at = 1 where id = 'plain'")
+    const stopped = await ops.stop(env, { branch: 1, swarm: 'plain' })
+    same(forms, stopped.ok ? Limits.Http.ok : stopped.status, Limits.Http.gone, 'archived write')
+    data.sqlite.close()
     const key = 'branches/' + id
     Edge.put(w.env, key, 'old', 60)
     w.pass(2500)
@@ -302,6 +336,27 @@ async function hot(seed: string): Promise<Outcome> {
 export const scenarios: Record<string, (seed: string) => Promise<Outcome>> = { edges, 'hot-reads': hot }
 
 export const canaries: { flip: () => () => void; invariant: string; name: string; scenario: string; seeds: string[] }[] = [
+  {
+    flip: mutant('edge.form', 'src/worker/Store.ts', 'const cached = known.get(id)', 'const cached = undefined'),
+    invariant: forms,
+    name: 'edge.form',
+    scenario: 'hot-reads',
+    seeds: ['1'],
+  },
+  {
+    flip: mutant('edge.trace', 'src/worker/Page.ts', "whos: ['agent']", "whos: ['agent', 'solver']"),
+    invariant: 'the traces page reads only the lead before the branch lookup finishes',
+    name: 'edge.trace',
+    scenario: 'edges',
+    seeds: ['1'],
+  },
+  {
+    flip: mutant('edge.replica', 'src/worker/Replica.ts', "'/about', '/traces', '/riders'", "'/about'"),
+    invariant: 'only reads of trace and rider pages can use replicas',
+    name: 'edge.replica',
+    scenario: 'edges',
+    seeds: ['1'],
+  },
   {
     flip: mutant('edge.cursor', 'src/worker/Operations.ts', 'query.items ?? 0', 'query.items ? 1 : 0'),
     invariant: cursor,

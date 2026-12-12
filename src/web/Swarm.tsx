@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { Config, Detail, Me, Member, Room as RoomState, Said } from '../shared/Api.ts'
 import * as Site from '../shared/Site.ts'
-import * as Status from '../shared/Status.ts'
 import * as Api from './api.ts'
 import { useWishes, Viewer } from './Artifacts.tsx'
 import { here, seeded } from './boot.ts'
@@ -21,7 +20,7 @@ import * as Setup from '../shared/Setup.ts'
 import * as Activity from './activity.ts'
 import { published, Results } from './Results.tsx'
 import { Riders } from './Riders.tsx'
-import { Room } from './Room.tsx'
+import { crewStatus, Room } from './Room.tsx'
 import * as Pay from './pay.ts'
 import { at, Explainer, Head, type Tab } from './Strip.tsx'
 import { back, Link, navigate, useBase, useQuery, useThread } from './router.tsx'
@@ -201,8 +200,6 @@ export function Swarm(props: {
   const board = swarm.board
   const welcomes = !!board && !archived && Drive.welcomes(board.crew ?? 'both')
   const hosted = Drive.hosts(board?.crew ?? 'both')
-  const stood = Status.standing(swarm)
-  const running = stood.word === 'Working' || stood.word === 'Stuck'
   const now = Now.describe(swarm, {
     agents: tree.data?.branches,
     archived,
@@ -210,6 +207,7 @@ export function Swarm(props: {
     me: wallet.session?.address ?? wallet.address,
     ownAi: props.config?.ownAi,
   })
+  const crew = crewStatus(now)
   const skipChip = now.cta?.action === 'ai' ? 'answer' : now.cta?.action === 'back' ? 'back' : now.cta?.action === 'lend' ? 'lend' : undefined
   const artifacts = shelf.data?.artifacts ?? []
   const viewing = opened ? artifacts.find((artifact) => artifact.slug === opened) : undefined
@@ -329,7 +327,7 @@ export function Swarm(props: {
         </div>
       ) : view === 'traces' ? (
         <div className="swarm-traces">
-          <Traces branches={tree.data?.branches} id={swarm.id} label={now.badge} running={running} setup={swarm.setup} stir={stir} visible word={stood.word} />
+          <Traces branches={tree.data?.branches} crew={crew} id={swarm.id} label={now.badge} setup={swarm.setup} stir={stir} visible />
         </div>
       ) : (
         <div className="swarm-page">
@@ -337,6 +335,7 @@ export function Swarm(props: {
             <Results
               artifacts={shelf.data?.artifacts}
               branches={tree.data?.branches}
+              crew={crew}
               progress={progress.data ? progress.data.progress : undefined}
               members={members}
               onChat={() => show('chat')}
@@ -397,6 +396,7 @@ export function Swarm(props: {
         <div className="swarm-thread">
           <button aria-label="Close the agent" className="swarm-scrim" onClick={() => setAgent(undefined)} type="button" />
           <AgentThread
+            crew={crew}
             branches={tree.data.branches}
             config={props.config}
             id={agent}
@@ -412,6 +412,7 @@ export function Swarm(props: {
         <div className="swarm-thread">
           <button aria-label="Close the thread" className="swarm-scrim" onClick={() => setItem(undefined)} type="button" />
           <ItemThread
+            crew={crew}
             config={props.config}
             focus={props.focusMsg}
             item={board.items.find((each) => each.id === item.id) ?? item}
@@ -428,16 +429,7 @@ export function Swarm(props: {
       {leading && (
         <div className="swarm-thread">
           <button aria-label="Close the AI's steps" className="swarm-scrim" onClick={() => setLeading(false)} type="button" />
-          <Lead
-            branches={tree.data?.branches}
-            id={id}
-            label={now.badge}
-            onClose={() => setLeading(false)}
-            running={running}
-            setup={swarm.setup}
-            stir={stir}
-            word={stood.word}
-          />
+          <Lead crew={crew} branches={tree.data?.branches} id={id} label={now.badge} onClose={() => setLeading(false)} setup={swarm.setup} stir={stir} />
         </div>
       )}
       {lending && !archived && (
@@ -447,6 +439,7 @@ export function Swarm(props: {
         <div className="swarm-thread">
           <button aria-label="Close the agent" className="swarm-scrim" onClick={() => setPeer(undefined)} type="button" />
           <PeerThread
+            crew={crew}
             config={props.config}
             id={peer}
             key={`p${peer}`}

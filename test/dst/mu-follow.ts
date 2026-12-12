@@ -138,8 +138,15 @@ async function follow(seed: string): Promise<Outcome> {
           ],
         })
         swarm.log('status', 'old', null, { who: 'solver' })
+        swarm.feed(0, { who: 'solver' })
+        a.equal(swarm.kv.get('sessionSince'), 0)
         swarm.log('status', 'Started a fresh agent session: reset')
+        const floor = swarm.last()
+        a.equal(swarm.kv.get('sessionSince'), floor)
         swarm.log('status', 'first', null, { who: 'solver' })
+        swarm.log('status', 'Started a fresh agent session: branch', null, { who: 'other' })
+        a.equal(swarm.kv.get('sessionSince'), floor)
+        swarm.kv.delete('sessionSince')
         swarm.log('status', 'unnamed', null, { who: 'subagent 2' })
         const update = { event: { payload: { text: 'second' }, type: 'assistant.message' }, id: 2, type: 'event' }
         const event = { event: { root_session_id: 'runtime-uuid', source: 'subagent', update }, seq: 8 }
@@ -148,6 +155,7 @@ async function follow(seed: string): Promise<Outcome> {
         const delta = Follow.deltas(swarm, event, 'agt_1')[0]
         a.equal(delta?.type === 'delta' && delta.who, 'solver #2')
         const { lanes } = swarm.lanes(['solver', 'solver #2'], 10)
+        a.equal(swarm.kv.get('sessionSince'), floor)
         a.deepEqual(
           lanes['solver']?.map((entry) => entry.text),
           ['first'],

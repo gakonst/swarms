@@ -925,7 +925,7 @@ export async function list(env: Cloudflare.Env, input: Input<'list'>): Promise<P
   const [swarms, riding] = await Promise.all([summaries(env, status), Edge.cached(env, 'riding', listSeconds, () => Store.riding(env), idleSeconds)])
   const heads = await Edge.cached(env, `heads?status=${status ?? 'active'}`, listSeconds, () => headlines(env, swarms), idleSeconds)
   resume(env, swarms)
-  Store.know(swarms.map((swarm) => swarm.id))
+  Store.know(swarms)
   return Problem.ok({
     funders: Object.fromEntries(swarms.flatMap((swarm) => (riding.funders[swarm.id] ? [[swarm.id, riding.funders[swarm.id]!]] : []))),
     heads,
@@ -1938,20 +1938,14 @@ export async function branches(env: Cloudflare.Env, input: Input<'branches'>): P
   const gone = await legacy(env, parsed.value.swarm, false)
   if (!gone.ok) return gone
   const id = parsed.value.swarm
-  const present = Store.exists(env, id)
 
   let failed: Problem.Result<never> | undefined
-  const listing = Edge.cached(
+  const list = await Edge.cached(
     env,
     `branches/${id}`,
     shownSeconds,
     async () => {
-      const early = Store.seen(id) ? reached(stub(env, id).subagents(id)) : undefined
-      if (!early && !(await present)) {
-        failed = missing()
-        throw new Error('missing')
-      }
-      const found = await directed(env, { id }, early)
+      const found = await directed(env, { id }, reached(stub(env, id).subagents(id)))
       if (found.ok) return found.value.list
       failed = found
       throw new Error(found.detail)
@@ -1959,8 +1953,6 @@ export async function branches(env: Cloudflare.Env, input: Input<'branches'>): P
     shownStale,
     shownPatience,
   ).catch(() => undefined)
-  const [exists, list] = await Promise.all([present, listing])
-  if (!exists) return missing()
   if (!list) return failed ?? Problem.fail(Limits.Http.upstream, 'upstream_failed', "Could not list the swarm's subagents; try again in a few seconds.")
   return Problem.ok({ branches: list })
 }
@@ -2549,7 +2541,7 @@ export async function health(
 ): Promise<Problem.Result<{ ledgers: Ledgered[]; ok: boolean; refused: { id: string; remaining: string; title: string }[]; running: number; swarms: number }>> {
   const [swarms, books] = await Promise.all([summaries(env), ledgers(env)])
   resume(env, swarms)
-  Store.know(swarms.map((swarm) => swarm.id))
+  Store.know(swarms)
   const refused = swarms
     .filter((swarm) => swarm.form !== 'tree' && !swarm.archivedAt && Standing.refused(swarm))
     .map((swarm) => ({ id: swarm.id, remaining: swarm.remaining, title: swarm.title }))
@@ -2626,10 +2618,11 @@ function answered<value>(answer: Riding.Answer<value>): Problem.Result<value> {
   return answer.ok ? Problem.ok(answer.value) : Problem.fail(answer.status, answerCodes[answer.status], answer.detail)
 }
 
-async function legacy(env: Cloudflare.Env, swarm: unknown, writing: boolean): Promise<Problem.Result<null>> {
-  if (typeof swarm !== 'string') return Problem.ok(null)
-  const row = await Store.find(env, swarm.trim())
-  if (row?.form === 'tree')
+async function legacy(env: Cloudflare.Env, swarm: string, writing: boolean): Promise<Problem.Result<null>> {
+  const row = writing ? await Store.find(env, swarm) : undefined
+  const form = writing ? row?.form : await Store.form(env, swarm)
+  if (!writing && !form) return missing()
+  if (form === 'tree')
     return Problem.fail(Limits.Http.gone, 'gone', 'Tree swarms have no branches, lent hands or steering notes: ride and steer their nodes instead.')
   if (writing && row?.archived_at) return Problem.fail(Limits.Http.gone, 'gone', 'This swarm is archived and read-only.')
   return Problem.ok(null)

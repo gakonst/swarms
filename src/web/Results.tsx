@@ -4,6 +4,7 @@ import type { Artifact, Branch, Detail, Member, Update } from '../shared/Api.ts'
 import type { Progress } from '../shared/Progress.ts'
 import * as Status from '../shared/Status.ts'
 import type * as Wishlist from '../shared/Wishlist.ts'
+import type { CrewStatus } from './Room.tsx'
 import { Explored } from './Explored.tsx'
 import { ago, short, spent, usd } from './format.ts'
 import { useNow } from './hooks.ts'
@@ -78,6 +79,7 @@ export function published(artifacts: readonly Artifact[]) {
 export function Results(props: {
   artifacts: readonly Artifact[] | undefined
   branches: readonly Branch[] | undefined
+  crew: CrewStatus
   progress: Progress | null | undefined
   members: readonly Member[]
   onChat: () => void
@@ -229,7 +231,7 @@ export function Results(props: {
           <div className="result-section-head">
             <h2 id="explored-title">How it got here</h2>
           </div>
-          <Explored archived={archived} branches={props.branches} progress={props.progress} running={swarm.status === 'running'} />
+          <Explored branches={props.branches} crew={props.crew} progress={props.progress} />
         </section>
       )}
 

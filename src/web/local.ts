@@ -23,7 +23,7 @@ const cursors = new Map<string, number>([])
 const linked = new Set<string>([])
 const dirty = { meta: new Set<string>(), rows: new Set<string>() }
 let timer: ReturnType<typeof setTimeout> | undefined
-let database: Promise<IDBDatabase | undefined> | undefined
+let database: Promise<Database | undefined> | undefined
 let persist = false
 
 let live = false
@@ -310,8 +310,26 @@ export function useRow(key: string, server: () => Row | undefined) {
   )
 }
 
-export function offline(error: unknown) {
-  return error instanceof TypeError || (typeof navigator !== 'undefined' && navigator.onLine === false)
+type ObjectStore = {
+  delete(key: string): void
+  getAll(): EventTarget & { result: unknown[] }
+  getAllKeys(): { result: unknown[] }
+  put(value: unknown, key: string): void
+}
+
+type Database = {
+  createObjectStore(name: string): void
+  objectStoreNames: { contains(name: string): boolean }
+  transaction(names: string[], mode: 'readwrite'): EventTarget & { objectStore(name: string): ObjectStore }
+}
+
+const browser: typeof globalThis & {
+  indexedDB?: { open(name: string, version: number): EventTarget & { result: Database } }
+  navigator?: Navigator & { onLine?: boolean }
+} = globalThis
+
+export function offline(error?: unknown) {
+  return error instanceof TypeError || browser.navigator?.onLine === false
 }
 
 function soon() {
@@ -322,11 +340,9 @@ function soon() {
   }, Limits.Client.flushMs)
 }
 
-function done(request: IDBTransaction) {
+function done(request: EventTarget) {
   return new Promise<void>((resolve) => {
-    request.oncomplete = () => resolve()
-    request.onerror = () => resolve()
-    request.onabort = () => resolve()
+    for (const event of ['complete', 'error', 'abort']) request.addEventListener(event, () => resolve())
   })
 }
 
@@ -350,24 +366,24 @@ async function flush() {
 
 function open() {
   database ??= new Promise((resolve) => {
-    if (!persist || typeof indexedDB === 'undefined') return resolve(undefined)
-    const request = indexedDB.open('swarms', 1)
-    request.onupgradeneeded = () => {
+    if (!persist || !browser.indexedDB) return resolve(undefined)
+    const request = browser.indexedDB.open('swarms', 1)
+    request.addEventListener('upgradeneeded', () => {
       for (const name of [...tables, 'meta', 'outbox']) if (!request.result.objectStoreNames.contains(name)) request.result.createObjectStore(name)
-    }
-    request.onsuccess = () => resolve(request.result)
-    request.onerror = () => resolve(undefined)
-    request.onblocked = () => resolve(undefined)
+    })
+    request.addEventListener('success', () => resolve(request.result))
+    request.addEventListener('error', () => resolve(undefined))
+    request.addEventListener('blocked', () => resolve(undefined))
   })
   return database
 }
 
-function every(store: IDBObjectStore) {
-  return new Promise<[IDBValidKey[], unknown[]]>((resolve) => {
+function every(store: ObjectStore) {
+  return new Promise<[unknown[], unknown[]]>((resolve) => {
     const keys = store.getAllKeys()
     const values = store.getAll()
-    values.onsuccess = () => resolve([keys.result, values.result])
-    values.onerror = () => resolve([[], []])
+    values.addEventListener('success', () => resolve([keys.result, values.result]))
+    values.addEventListener('error', () => resolve([[], []]))
   })
 }
 

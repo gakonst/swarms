@@ -259,6 +259,8 @@ const rowMs = Limits.Swarm.rowMs
 
 const stillMs = Limits.Swarm.stillMs
 
+const sessionStart = 'Started a fresh agent session:'
+
 export const guards = { listed: true, peerProgress: true }
 
 export class Swarm extends DurableObject<Cloudflare.Env> {
@@ -985,11 +987,15 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
   }
 
   private sessionSince(): number {
-    return Number(
+    const cached = this.kv.get<number>('sessionSince')
+    if (cached !== undefined) return cached
+    const since = Number(
       this.ctx.storage.sql
-        .exec<{ seq: number | null }>("SELECT MAX(seq) AS seq FROM feed WHERE who IS NULL AND kind = 'status' AND text LIKE 'Started a fresh agent session:%'")
+        .exec<{ seq: number | null }>("SELECT MAX(seq) AS seq FROM feed WHERE who IS NULL AND kind = 'status' AND text LIKE ?", sessionStart + '%')
         .one().seq ?? 0,
     )
+    this.kv.put('sessionSince', since)
+    return since
   }
 
   private whoAliases() {
@@ -1813,6 +1819,7 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
         logged.event,
       )
       .one()
+    if (logged.who === null && logged.kind === 'status' && logged.text.startsWith(sessionStart)) this.kv.put('sessionSince', Number(row.seq))
     this.ctx.storage.sql.exec(`INSERT INTO feed_search (rowid, body) SELECT seq, ${Feed.searchable} FROM feed WHERE seq = ?`, row.seq)
     Runs.logged(this, { ...logged, seq: Number(row.seq) }, origin.ms ?? null)
     this.touch()

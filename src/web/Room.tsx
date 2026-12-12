@@ -362,6 +362,15 @@ export function ThreadLink(props: {
   )
 }
 
+export function crewStatus(now: Now.Now) {
+  if (now.mood === 'live') return { label: 'Working', state: 'live' } as const
+  if (now.phase === 'rate-limited') return { label: 'Waiting for reset', state: 'waiting' } as const
+  if (now.phase === 'archived') return { label: 'Stopped', state: 'stopped' } as const
+  return { label: 'Paused', state: 'paused' } as const
+}
+
+export type CrewStatus = ReturnType<typeof crewStatus>
+
 export const Room = memo(function Room(props: {
   agent?: number | undefined
   agents?: readonly Branch[] | undefined
@@ -1006,18 +1015,8 @@ export const Room = memo(function Room(props: {
   }, [focused, folded, jumpToKey])
   const stuck = halt?.why === 'stuck' && !archived ? Drive.plain(Drive.reason(halt)).replace(/^Stuck, here's why:\s*/, '') : undefined
   const active = Activity.activeThreads(props.swarm, props.agents)
-  const waitingReset = statusNow.phase === 'rate-limited'
-  const crewPaused =
-    waitingReset ||
-    statusNow.phase === 'needs-money' ||
-    statusNow.phase === 'paused' ||
-    statusNow.phase === 'stuck' ||
-    statusNow.phase === 'plan-signed-out' ||
-    statusNow.phase === 'capped' ||
-    statusNow.phase === 'not-started' ||
-    statusNow.phase === 'goal-met'
-  const threadStatus = waitingReset ? 'waiting' : crewPaused ? 'paused' : 'live'
-  const threadStatusWord = waitingReset ? 'Waiting for reset' : crewPaused ? 'Paused' : 'Working'
+  const { label: threadStatusWord, state: threadStatus } = crewStatus(statusNow)
+  const crewPaused = threadStatus !== 'live'
   const showCrewBar = !archived && props.board === undefined && (active.threads.length > 0 || active.done > 0 || active.queued > 0)
   const workerByItem = new Map((props.swarm.board?.workers ?? []).map((worker) => [worker.item, worker]))
   const peerById = new Map(peers.map((peer) => [peer.id, peer]))
@@ -1091,7 +1090,13 @@ export const Room = memo(function Room(props: {
           {(() => {
             const topic = Topic.splitTitle(row.item.title)
             return (
-              <button className="msg-todo" data-state={row.item.state} disabled={!props.onItem} onClick={() => props.onItem?.(row.item)} type="button">
+              <button
+                className="msg-todo"
+                data-state={crewPaused && (row.item.state === 'flying' || row.item.state === 'held') ? threadStatus : row.item.state}
+                disabled={!props.onItem}
+                onClick={() => props.onItem?.(row.item)}
+                type="button"
+              >
                 <strong className="msg-todo-title">
                   <Inline text={topic.title} />
                 </strong>
@@ -1271,7 +1276,7 @@ export const Room = memo(function Room(props: {
                   <i aria-hidden="true" className="crew-dot" data-status={threadStatus} />
                   <b>
                     {active.threads.length === 1 ? '1 thread ' : String(active.threads.length) + ' threads '}
-                    {waitingReset ? 'waiting for reset' : crewPaused ? 'paused' : 'running'}
+                    {crewPaused ? threadStatusWord.toLowerCase() : 'running'}
                   </b>
                   {active.queued > 0 && <span>· {active.queued} queued</span>}
                   {active.done > 0 && <span>· {active.done} done</span>}
@@ -1292,7 +1297,7 @@ export const Room = memo(function Room(props: {
                 )}
                 {props.onAction && (
                   <button className="crew-link" onClick={(event) => props.onAction?.('traces', event.currentTarget)} type="button">
-                    {active.threads.length > 0 ? 'Watch them →' : 'Past traces →'}
+                    {active.threads.length === 0 ? 'Past traces →' : crewPaused ? 'Traces →' : 'Watch them →'}
                   </button>
                 )}
               </span>
@@ -1304,10 +1309,7 @@ export const Room = memo(function Room(props: {
                     (entry.kind === 'branch' && props.agent === entry.branch.id) ||
                     (entry.kind === 'worker' && props.item === entry.item.id) ||
                     (entry.kind === 'peer' && (entry.item ? props.item === entry.item.id : props.peer === entry.peer.id))
-                  const rowTitle =
-                    entry.kind === 'branch'
-                      ? entry.branch.summary || (waitingReset ? 'Waiting for limit reset' : crewPaused ? 'Paused' : 'Open live trace')
-                      : entry.title
+                  const rowTitle = entry.kind === 'branch' ? entry.branch.summary || (crewPaused ? '' : 'Open live trace') : entry.title
                   return (
                     <li key={entry.kind + ':' + String(entry.id)}>
                       <button
@@ -1334,7 +1336,7 @@ export const Room = memo(function Room(props: {
                           ) : entry.kind === 'peer' && entry.itemId !== null ? (
                             <small>#{entry.itemId}</small>
                           ) : null}
-                          <Inline text={rowTitle} />
+                          {rowTitle && <Inline text={rowTitle} />}
                         </span>
                         <span className="crew-item-state" data-status={threadStatus}>
                           {threadStatusWord}

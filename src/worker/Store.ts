@@ -1,4 +1,4 @@
-import type { Account, Answer, Contribution, Cover, Currency, Member, Note, Summary, Way } from '../shared/Api.ts'
+import type { Account, Answer, Contribution, Cover, Currency, Member, Note, Summary, SwarmForm, Way } from '../shared/Api.ts'
 import * as Memo from '../shared/Memo.ts'
 import * as Mention from '../shared/Mention.ts'
 import * as Pictures from '../shared/Picture.ts'
@@ -19,7 +19,7 @@ export type Row = {
   ai_name?: string | null
   answer: string | null
   archived_at?: number | null
-  form?: 'agent' | 'tree'
+  form?: SwarmForm
   balance: number
   contributors: number
   cover?: string | null
@@ -172,6 +172,7 @@ export async function list(env: Cloudflare.Env, status?: Summary['status']) {
   )
     .bind(...(status && status !== 'archived' ? [status] : []))
     .all<Row>()
+  know(results)
   return results
 }
 
@@ -193,7 +194,7 @@ export async function riding(env: Cloudflare.Env) {
   return { funders, riders: Number((count?.results[0] as { riders?: number } | undefined)?.riders ?? 0) }
 }
 
-const known = new Held<true>(limits.known)
+const known = new Held<SwarmForm>(limits.known)
 
 const writes = new Held<number>(limits.writes)
 
@@ -213,8 +214,8 @@ export function seen(id: string) {
   return known.has(id)
 }
 
-export function know(ids: readonly string[]) {
-  for (const id of ids) known.set(id, true)
+export function know(rows: readonly Pick<Row, 'id' | 'form'>[]) {
+  for (const row of rows) known.set(row.id, row.form ?? 'agent')
 }
 
 const absent = new Held<true>(limits.absent)
@@ -229,13 +230,18 @@ function miss(id: string) {
   absent.set(id, true)
 }
 
+export async function form(env: Cloudflare.Env, id: string) {
+  const cached = known.get(id)
+  if (cached) return cached
+  if (missed(id)) return null
+  const found = await fresh(env, (db) => db.prepare('select form from swarms where id = ?').bind(id).first<SwarmForm>('form'))
+  if (found) return known.set(id, found)
+  miss(id)
+  return null
+}
+
 export async function exists(env: Cloudflare.Env, id: string) {
-  if (known.has(id)) return true
-  if (missed(id)) return false
-  const found = (await fresh(env, (db) => db.prepare('select 1 from swarms where id = ?').bind(id).first())) !== null
-  if (found) known.set(id, true)
-  else miss(id)
-  return found
+  return (await form(env, id)) !== null
 }
 
 export async function findAll(env: Cloudflare.Env, ids: readonly string[]) {
@@ -243,7 +249,7 @@ export async function findAll(env: Cloudflare.Env, ids: readonly string[]) {
   const { results } = await env.DB.prepare(totals + ' where s.id in (select value from json_each(?))')
     .bind(JSON.stringify(ids))
     .all<Row>()
-  for (const row of results) known.set(row.id, true)
+  know(results)
   return new Map(results.map((row) => [row.id, row]))
 }
 
@@ -255,7 +261,7 @@ export async function find(env: Cloudflare.Env, id: string) {
       .bind(id)
       .first<Row>(),
   )
-  if (row) known.set(row.id, true)
+  if (row) known.set(row.id, row.form ?? 'agent')
   else miss(id)
   return row
 }
@@ -270,8 +276,8 @@ const repos = new Held<string>(limits.repos)
 export async function repo(env: Cloudflare.Env, id: string) {
   const cached = repos.get(id)
   if (cached !== undefined) return cached
-  const row = await fresh(env, (db) => db.prepare('select repo from swarms where id = ?').bind(id).first<{ repo: string | null }>())
-  if (row) known.set(id, true)
+  const row = await fresh(env, (db) => db.prepare('select repo, form from swarms where id = ?').bind(id).first<Pick<Row, 'form' | 'repo'>>())
+  if (row) known.set(id, row.form ?? 'agent')
   if (row?.repo) repos.set(id, row.repo)
   return row?.repo ?? null
 }
@@ -291,7 +297,7 @@ export async function insert(
       ? env.DB.batch<Row>([freeing(env, named), swarm, claiming(env, named, input.id, now)]).then((results) => results[1]?.results[0] ?? null, taken)
       : swarm.first<Row>()
   ).finally(() => wrote(input.id))
-  if (row) known.set(row.id, true)
+  if (row) known.set(row.id, row.form ?? 'agent')
   return row
 }
 
@@ -312,12 +318,17 @@ function claiming(env: Cloudflare.Env, name: string, swarm: string, at: number) 
 export type Called = { current: string | null; swarm: string }
 
 export async function called(env: Cloudflare.Env, name: string) {
-  return fresh(env, (db) =>
+  const row = await fresh(env, (db) =>
     db
-      .prepare('select n.swarm, c.name as current from swarm_names n left join swarm_names c on c.swarm = n.swarm and c.current = 1 where n.name = ?')
+      .prepare(
+        'select n.swarm, c.name as current, s.form from swarm_names n join swarms s on s.id = n.swarm left join swarm_names c on c.swarm = n.swarm and c.current = 1 where n.name = ?',
+      )
       .bind(name)
-      .first<Called>(),
+      .first<Called & { form: SwarmForm }>(),
   )
+  if (!row) return null
+  known.set(row.swarm, row.form)
+  return { current: row.current, swarm: row.swarm }
 }
 
 const recent = new Held<{ swarm: string; value: unknown }>(limits.recent)
@@ -580,7 +591,7 @@ async function tally(env: Cloudflare.Env, id: string): Promise<Ledger | undefine
   ])
   const row = found?.results[0] as Row | undefined
   if (!row) return undefined
-  known.set(row.id, true)
+  known.set(row.id, row.form ?? 'agent')
   return {
     contributions: (given?.results as Gift[]).map(contribution),
     notes: (steered) => weighed(weights?.results as Weighed[], BigInt(row.balance), steered),
@@ -634,7 +645,7 @@ export async function backed(env: Cloudflare.Env, id: string) {
     ])
     const row = found?.results[0] as Row | undefined
     if (!row) return undefined
-    known.set(row.id, true)
+    known.set(row.id, row.form ?? 'agent')
     return {
       members: membered(listed?.results as Backer[]),
       notes: (steered: ReadonlySet<string>) => weighed(weights?.results as Weighed[], BigInt(row.balance), steered),
@@ -648,7 +659,7 @@ export async function rostered(env: Cloudflare.Env, id: string) {
     const [found, listed] = await from.DB.batch<Record<string, unknown>>([from.DB.prepare(totals + ' where s.id = ?').bind(id), backers(from, id)])
     const row = found?.results[0] as Row | undefined
     if (!row) return undefined
-    known.set(row.id, true)
+    known.set(row.id, row.form ?? 'agent')
     return { members: membered(listed?.results as Backer[]), row }
   })
 }

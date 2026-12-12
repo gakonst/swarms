@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, 
 import type { Branch, Entry, Lanes } from '../shared/Api.ts'
 import * as Crew from '../shared/Crew.ts'
 import * as Setup from '../shared/Setup.ts'
-import * as Status from '../shared/Status.ts'
+import type { CrewStatus } from './Room.tsx'
 import * as Trace from '../shared/Trace.ts'
 import * as Api from './api.ts'
 import { seeded, server } from './boot.ts'
@@ -225,7 +225,8 @@ function Trail(props: {
       if (row) {
         const area = element.getBoundingClientRect()
         const rect = row.getBoundingClientRect()
-        element.scrollTop += Math.min(rect.top - area.top, Math.max(0, rect.bottom - area.bottom))
+        const clearance = parseFloat(getComputedStyle(element).scrollPaddingBottom) || 0
+        element.scrollTop += Math.min(rect.top - area.top, Math.max(0, rect.bottom + clearance - area.bottom))
       }
       pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < Limits.WebTraces.pinnedPx
       setAway(!pinned.current)
@@ -408,10 +409,6 @@ const TraceRows = memo(function TraceRows({
   )
 })
 
-export function state(word: Status.Word) {
-  return word === 'Working' ? 'live' : word === 'Stuck' ? 'stalled' : 'idle'
-}
-
 type Lane = { key: string; spec: string | null; spent: string | null; state: Branch['state']; title: string; who: string }
 
 function moving(state: Branch['state']) {
@@ -463,12 +460,11 @@ export function Traces(props: {
   branches: readonly Branch[] | undefined
   focus?: string
   id: string
-  label?: string
-  running: boolean
+  crew: CrewStatus
+  label: string
   setup?: Setup.Setup | null | undefined
   stir: number
   visible: boolean
-  word: Status.Word
 }) {
   return <Timeline key={`${props.id}:${props.focus ?? ''}`} {...props} />
 }
@@ -497,7 +493,9 @@ function Timeline(props: Parameters<typeof Traces>[0]) {
     return keptTips.get(props.id) ?? 0
   }, [bootLanes, props.id])
   const shown = useVisible()
-  const following = props.running && props.visible && shown
+  const running = props.crew.state === 'live'
+  const following = running && props.visible && shown
+  const laneState = (item: Lane) => (!running && moving(item.state) ? props.crew.state : item.state)
   const hub = useHub(props.id, following, initialTip)
   const crew = (props.branches ?? []).filter((branch) => branch.parent === null)
   const lane = (branch: Branch): Lane => ({
@@ -512,7 +510,7 @@ function Timeline(props: Parameters<typeof Traces>[0]) {
     key: 'lead',
     spec: Setup.agentSpec(props.setup?.model),
     spent: null,
-    state: props.running ? 'running' : 'completed',
+    state: 'running',
     title: 'Lead',
     who: agent,
   }
@@ -577,9 +575,9 @@ function Timeline(props: Parameters<typeof Traces>[0]) {
       <header className="traces-head">
         <div className="traces-title">
           <h2 id={titleId}>{pair ? `${primary.title} · ${pair.title}` : primary.title}</h2>
-          <span className="traces-state" data-mood={props.label && /rate|rest|limit|wait|pause/i.test(props.label) ? 'stalled' : state(props.word)}>
+          <span className="traces-state" data-mood={running ? 'live' : props.crew.state === 'stopped' ? 'idle' : 'stalled'}>
             {primary.who !== agent || pair ? 'Swarm · ' : ''}
-            {props.label ?? Status.pill(props.word)}
+            {props.label}
           </span>
         </div>
         <div className="traces-controls">
@@ -617,7 +615,7 @@ function Timeline(props: Parameters<typeof Traces>[0]) {
                 aria-pressed={isPrimary || isSecondary}
                 className="traces-tab"
                 data-secondary={isSecondary || undefined}
-                data-state={item.state}
+                data-state={laneState(item)}
                 key={item.key}
                 onClick={() => pickTab(item.who)}
                 type="button"
@@ -640,7 +638,7 @@ function Timeline(props: Parameters<typeof Traces>[0]) {
         {lanes.map((item) => {
           const count = loadedCount(item.who)
           return (
-            <article className="trace-lane" data-state={item.state} key={item.key}>
+            <article className="trace-lane" data-state={laneState(item)} key={item.key}>
               <header className="trace-lane-head">
                 <i aria-hidden="true" />
                 {!props.focus && <b>{item.title}</b>}
@@ -709,12 +707,11 @@ export function AgentSteps(props: { id: string; live: boolean; who: string }) {
 export function Lead(props: {
   branches: readonly Branch[] | undefined
   id: string
-  label?: string
+  crew: CrewStatus
+  label: string
   onClose: () => void
-  running: boolean
   setup?: Setup.Setup | null | undefined
   stir: number
-  word: Status.Word
 }) {
   return (
     <aside aria-label="The AI's steps" className="chat-thread lead-thread">
@@ -729,21 +726,11 @@ export function Lead(props: {
         </button>
         <p>
           <b>AI · lead</b>
-          <span>{props.running ? 'Live traces' : 'Traces'}</span>
+          <span>{props.crew.state === 'live' ? 'Live traces' : 'Traces'}</span>
         </p>
       </header>
       <div className="thread-body lead-thread-body">
-        <Traces
-          branches={props.branches}
-          focus={agent}
-          id={props.id}
-          {...(props.label === undefined ? {} : { label: props.label })}
-          running={props.running}
-          setup={props.setup}
-          stir={props.stir}
-          visible
-          word={props.word}
-        />
+        <Traces branches={props.branches} focus={agent} id={props.id} crew={props.crew} label={props.label} setup={props.setup} stir={props.stir} visible />
       </div>
     </aside>
   )

@@ -780,6 +780,10 @@
 .explainer-facts dd {
   margin: 0;
 }
+.explainer-facts code {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 
 .bud {
   position: relative;
@@ -2169,11 +2173,13 @@ button.bud-fold[aria-expanded='true'] i {
 .thread-status[data-state='done'] i {
   background: var(--fg);
 }
+.thread-status[data-state='waiting'],
 .thread-status[data-state='starved'] {
   border-color: var(--warn-line);
   background: var(--warn-wash);
   color: var(--warn-ink);
 }
+.thread-status[data-state='waiting'] i,
 .thread-status[data-state='starved'] i {
   background: var(--warn);
 }

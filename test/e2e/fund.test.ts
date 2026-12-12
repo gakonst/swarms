@@ -49,13 +49,13 @@ const finder = `(specs) => {
   const tidy = (text) => (text ?? '').replace(/\\s+/g, ' ').trim()
   const spoken = (element) => {
     const copy = element.cloneNode(true)
-    for (const hidden of copy.querySelectorAll('[aria-hidden=true]')) hidden.remove()
+    for (const omitted of copy.querySelectorAll('[aria-hidden=true],textarea')) omitted.remove()
     return copy.textContent
   }
   const named = (element) => {
     const aria = element.getAttribute('aria-label')
     if (aria) return tidy(aria)
-    if (element.labels && element.labels.length) return tidy([...element.labels].map((label) => label.textContent).join(' '))
+    if (element.labels && element.labels.length) return tidy([...element.labels].map(spoken).join(' '))
     if (element.placeholder) return tidy(element.placeholder)
     return tidy(spoken(element))
   }
@@ -520,6 +520,13 @@ test('a sub-item and a new swarm say what they still need, then start in one go,
       await page.tap(adding, add)
       await page.landed('A signed-out lemma')
       await page.traced('Signing in with Tempo ID')
+      if (viewport === 'phone') {
+        const close = go('Close the thread')
+        await page.tap(thread, close)
+        assert.ok(await page.until(`location.pathname === '/swarms${lemma}'`), 'back to the parent item')
+        await page.tap(thread, close)
+        assert.ok(await page.until(`!(${page.has(thread)})`), 'the board is visible again')
+      }
       await page.signed()
 
       await page.open('/new?fixture')

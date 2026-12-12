@@ -163,7 +163,7 @@ export function send(
     ...(input.steer ? { steer: input.steer } : {}),
     ...(input.topic !== undefined ? { topic: input.topic } : {}),
   }
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) set({ ...draft, state: 'queued' } satisfies Draft)
+  if (offline()) set({ ...draft, state: 'queued' } satisfies Draft)
   else run(draft)
   return draft.client
 }
@@ -255,4 +255,5 @@ export function reset() {
   keys.clear()
 }
 
-if (typeof addEventListener !== 'undefined') addEventListener('online', resume)
+const browser: typeof globalThis & { window?: EventTarget } = globalThis
+browser.window?.addEventListener('online', resume)
