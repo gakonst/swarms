@@ -30,7 +30,7 @@
     "accounts": "1.19.20261203022404",
     "hono": "^4.13.14",
     "mppx": "0.21.1",
-    "nanocode-ts": "https://github.com/nanocodexyz/nanocode-ts/releases/download/build-05a025e/nanocode-ts-05a025e.tgz",
+    "nanocode-ts": "https://github.com/nanocodexyz/nanocode-ts/releases/download/build-d414c7d/nanocode-ts-d414c7d.tgz",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "viem": "2.58.8",

@@ -24,7 +24,7 @@ export const Branching = {
   keptBytes: 1_000_000,
   keptMs: 10 * 60_000,
   listingMs: 2_000,
-  patienceMs: 1_500,
+  patienceMs: 250,
   budgetLeaseMs: 60_000,
   settleLeaseMs: 60_000,
 } as const
@@ -335,13 +335,23 @@ export const Operations = {
   listSeconds: 3,
   idleSeconds: 3600,
   progressSeconds: 30,
+  configSeconds: 30,
+  configStaleSeconds: 600,
+  codeSeconds: 5,
+  codeStaleSeconds: 300,
+  roomSeconds: 2,
+  roomStaleSeconds: 180,
+  updatesSeconds: 3,
+  updatesStaleSeconds: 300,
   shownSeconds: 5,
   shownStale: 600,
-  shownPatience: 1500,
+  shownPatience: 150,
+  viewSeconds: 2,
   viewStaleSeconds: 300,
-  viewPatienceMs: 900,
-  feedStaleSeconds: 120,
-  feedPatienceMs: 800,
+  viewPatienceMs: 120,
+  feedSeconds: 2,
+  feedStaleSeconds: 300,
+  feedPatienceMs: 120,
   walletSeconds: 3600,
   walletStaleSeconds: 86_400,
   lanesMost: 16,
@@ -1685,6 +1695,7 @@ export const WebSandbox = {
 } as const
 
 export const WebSwarm = {
+  prefetchMs: 350,
   chips: 2,
   headFacts: 3,
   detailMs: 10_000,
@@ -1694,6 +1705,7 @@ export const WebSwarm = {
 } as const
 
 export const WebTraces = {
+  freshMs: 5000,
   clockChars: 5,
   first: 60,
   far: 2_000_000_000,

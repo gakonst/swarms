@@ -29,6 +29,7 @@ import { AgentThread, ChatThread, ItemThread, PeerThread } from './Thread.tsx'
 import * as Drive from '../shared/Drive.ts'
 import { JoinSheet } from './Join.tsx'
 import { Lead, prefetch as prefetchTraces, Traces } from './Traces.tsx'
+import * as Local from './local.ts'
 import * as Wire from './wire.ts'
 import { Edit } from './Edit.tsx'
 import * as Limits from '../shared/Limits.ts'
@@ -152,6 +153,12 @@ export function Swarm(props: {
     if (detail.data) document.title = `${Prose.plain(detail.data.title)} · Swarms`
   }, [detail.data?.title])
 
+  useEffect(() => {
+    if (view === 'traces' || !tree.data?.branches) return
+    const timer = setTimeout(() => prefetchTraces(id, tree.data?.branches ?? []), Limits.WebSwarm.prefetchMs)
+    return () => clearTimeout(timer)
+  }, [id, view, tree.data?.branches])
+
   const heard = useCallback((_said: readonly Said[], _me: Me | null, list: readonly Member[]) => setMembers(list), [])
 
   Wire.useListed(detail.data)
@@ -228,6 +235,15 @@ export function Swarm(props: {
           code: !!swarm.code,
           onPrefetch: (next) => {
             if (next === 'traces') prefetchTraces(id, tree.data?.branches ?? [])
+            else if (next === 'code' && !Local.value(`code:${id}`))
+              void Api.code(id)
+                .then((snap) => snap && Local.put(`code:${id}`, snap))
+                .catch(() => {})
+            else if (next === 'results') {
+              reshelve()
+              renews()
+              reprogress()
+            }
           },
           onShow: show,
           riders: Activity.roster(swarm, members, []).totals.riders,

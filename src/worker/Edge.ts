@@ -48,14 +48,20 @@ export async function cached<T>(
 }
 
 export async function held<T>(env: Cloudflare.Env, key: string): Promise<T | undefined> {
+  const now = Date.now()
+  const local = memory.entry(key, now)
+  if (local) return local.value as T
   const hit = await Timing.span(
     'cache',
     caches.default.match(new Request(new URL(`/__cache/${key}`, env.SWARMS_URL))).catch(() => undefined),
   )
-  return hit ? ((await hit.json().catch(() => undefined)) as T | undefined) : undefined
+  const value = hit ? ((await hit.json().catch(() => undefined)) as T | undefined) : undefined
+  if (value !== undefined) memory.set(key, value, now)
+  return value
 }
 
 export function hold<T>(env: Cloudflare.Env, key: string, value: T, seconds: number) {
+  memory.set(key, value, Date.now())
   waitUntil(
     caches.default
       .put(new Request(new URL(`/__cache/${key}`, env.SWARMS_URL)), Response.json(value, { headers: { 'cache-control': `public, max-age=${seconds}` } }))

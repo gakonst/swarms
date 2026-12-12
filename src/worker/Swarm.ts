@@ -241,6 +241,7 @@ const columns = [
 
 const indexes = [
   "CREATE INDEX IF NOT EXISTS turns_committed ON turns (n) WHERE commits != '[]'",
+  'CREATE INDEX IF NOT EXISTS turns_status_n ON turns (status, n DESC)',
   'CREATE INDEX IF NOT EXISTS feed_who ON feed (who)',
   'CREATE INDEX IF NOT EXISTS feed_who_seq ON feed (who, seq)',
   'CREATE INDEX IF NOT EXISTS feed_at ON feed (at)',

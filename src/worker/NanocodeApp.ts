@@ -1,4 +1,5 @@
 import { App, HandRelay, PlanVault } from 'nanocode-ts/cloudflare'
+import resume from 'nanocode-ts/nanocode_resume.wasm'
 import { RelayContainer } from 'nanocode-ts/plans/cloudflare/container'
 import type { Contracts } from 'nanocode-ts'
 import * as Limits from '../shared/Limits.ts'
@@ -36,6 +37,7 @@ export function options(): App.create.Options<RuntimeEnv> {
     egress: (env) => FairEgress.binding(env),
     ...(guards.hands ? { hands: 'attached' as const } : {}),
     harnesses: 'both',
+    resumeModule: resume,
     limits: () => ({ max_tokens: Limits.Boundless.defaultMaxTokens }),
     plans: {
       account: (request) => request.headers.get('x-plan-subject') ?? '',

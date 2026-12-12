@@ -6,6 +6,7 @@ import * as Status from '../shared/Status.ts'
 import * as Trace from '../shared/Trace.ts'
 import * as Api from './api.ts'
 import { seeded } from './boot.ts'
+import * as Local from './local.ts'
 import { Capped } from './capped.ts'
 import { clock, day, spent } from './format.ts'
 import { agent, speaker, useLive, useNow, useVisible, type Live } from './hooks.ts'
@@ -29,9 +30,11 @@ export function prefetch(id: string, branches: readonly Branch[]) {
   void Api.traces(id, missing, first)
     .then((batch) => {
       if (batch.last > (keptTips.get(id) ?? 0)) keptTips.set(id, batch.last)
+      const now = Date.now()
+      Local.put(`traces:${id}`, batch)
       for (const who of missing) {
         const entries = batch.lanes[who] ?? []
-        keptLanes.set(laneCacheKey(id, who), { earlier: entries.length >= first, entries, tip: batch.last })
+        keptLanes.set(laneCacheKey(id, who), { earlier: entries.length >= first, entries, freshAt: now, tip: batch.last })
       }
     })
     .catch(() => undefined)
@@ -53,7 +56,7 @@ function named(who: string | null) {
   return who ?? 'lead'
 }
 
-type Kept = { earlier: boolean; entries: readonly Entry[]; tip: number }
+type Kept = { earlier: boolean; entries: readonly Entry[]; freshAt?: number | undefined; tip: number }
 
 type Hub = { bump: (seq: number) => void; live: Live; on: (listen: (entry: Entry) => void) => () => void }
 
@@ -110,7 +113,7 @@ function Trail(props: {
       props.hub?.bump(known.tip)
       setEntries((current) => current ?? known.entries)
       setEarlier((current) => current || known.earlier)
-      if (props.rev !== undefined && props.rev > 0) return
+      if ((props.rev !== undefined && props.rev > 0) || (known.freshAt && Date.now() - known.freshAt < Limits.WebTraces.freshMs)) return
       Api.feed(id, known.tip, scope)
         .then((page) => {
           if (!alive) return
@@ -367,15 +370,17 @@ export function Traces(props: {
   const titleId = useId()
   const [focus, setFocus] = useState<string | undefined>(props.focus)
   const [finished, setFinished] = useState(false)
-  const bootLanes = useMemo(() => seeded<Lanes>(`traces:${props.id}`), [props.id])
+  const bootLanes = useMemo(() => seeded<Lanes>(`traces:${props.id}`) ?? Local.value<Lanes>(`traces:${props.id}`), [props.id])
   const [batchRev, setBatchRev] = useState(0)
   const [batching, setBatching] = useState(false)
   const initialTip = useMemo(() => {
     if (bootLanes) {
       if (bootLanes.last > (keptTips.get(props.id) ?? 0)) keptTips.set(props.id, bootLanes.last)
+      const freshAt = seeded<Lanes>(`traces:${props.id}`) ? Date.now() : undefined
+      if (freshAt) Local.put(`traces:${props.id}`, bootLanes)
       for (const [who, entries] of Object.entries(bootLanes.lanes)) {
         const key = laneCacheKey(props.id, who)
-        if (!keptLanes.has(key)) keptLanes.set(key, { earlier: entries.length >= first, entries, tip: bootLanes.last })
+        if (!keptLanes.has(key)) keptLanes.set(key, { earlier: entries.length >= first, entries, ...(freshAt ? { freshAt } : {}), tip: bootLanes.last })
       }
       return bootLanes.last
     }
@@ -426,9 +431,11 @@ export function Traces(props: {
       .then((batch) => {
         if (!alive) return
         hub.bump(batch.last)
+        const now = Date.now()
+        Local.put(`traces:${props.id}`, batch)
         for (const who of missing) {
           const entries = batch.lanes[who] ?? []
-          keptLanes.set(laneCacheKey(props.id, who), { earlier: entries.length >= first, entries, tip: batch.last })
+          keptLanes.set(laneCacheKey(props.id, who), { earlier: entries.length >= first, entries, freshAt: now, tip: batch.last })
         }
         setBatching(false)
         setBatchRev((n) => n + 1)

@@ -891,29 +891,38 @@ async function backfill(env: Cloudflare.Env, row: Store.Row, latest: Update | un
 }
 
 export async function config(env: Cloudflare.Env): Promise<Config> {
-  const [owner, prices, ownAi] = await Promise.all([Runtime.wallet(env), Runtime.prices(env), Runtime.credentialed(env)])
-  return {
-    models: [...(prices?.values() ?? [])],
-    auth: Sessions.path,
-    chainId: Chain.chain.id,
-    credit: owner ? { owner: owner as Address, recipient: Chain.recipient } : null,
-    machChannel: {
-      escrow: Chain.escrow,
-      feeToken: Chain.tokens.usdce.address,
-      operator: Chain.boundlessOperator,
-      payee: Chain.boundlessPayee,
-      token: Chain.mach.address,
+  return Edge.cached(
+    env,
+    'config',
+    Limits.Operations.configSeconds,
+    async () => {
+      const [owner, prices, ownAi] = await Promise.all([Runtime.wallet(env), Runtime.prices(env), Runtime.credentialed(env)])
+      return {
+        models: [...(prices?.values() ?? [])],
+        auth: Sessions.path,
+        chainId: Chain.chain.id,
+        credit: owner ? { owner: owner as Address, recipient: Chain.recipient } : null,
+        machChannel: {
+          escrow: Chain.escrow,
+          feeToken: Chain.tokens.usdce.address,
+          operator: Chain.boundlessOperator,
+          payee: Chain.boundlessPayee,
+          token: Chain.mach.address,
+        },
+        explorer: Chain.chain.blockExplorers.default.url,
+        gateway: Site.home(env),
+        ownAi,
+        reserve: Memo.decimal(Store.reserve),
+        rpc: env.TEMPO_RPC,
+        tokens: [
+          { address: Chain.mach.address, id: 'mach' as const, symbol: Chain.mach.symbol },
+          ...Chain.ids.map((id) => ({ address: Chain.tokens[id].address, id, symbol: Chain.tokens[id].symbol })),
+        ],
+      }
     },
-    explorer: Chain.chain.blockExplorers.default.url,
-    gateway: Site.home(env),
-    ownAi,
-    reserve: Memo.decimal(Store.reserve),
-    rpc: env.TEMPO_RPC,
-    tokens: [
-      { address: Chain.mach.address, id: 'mach' as const, symbol: Chain.mach.symbol },
-      ...Chain.ids.map((id) => ({ address: Chain.tokens[id].address, id, symbol: Chain.tokens[id].symbol })),
-    ],
-  }
+    Limits.Operations.configStaleSeconds,
+    Limits.Operations.shownPatience,
+  )
 }
 
 export async function list(env: Cloudflare.Env, input: Input<'list'>): Promise<Problem.Result<Listing>> {
@@ -1143,14 +1152,31 @@ export async function updates(env: Cloudflare.Env, input: Input<'updates'>): Pro
   const swarm = parsed.value.swarm
   if (!(await Store.exists(env, swarm))) return missing()
 
-  return Problem.ok(await stub(env, swarm).recent(parsed.value.limit))
+  const recent = await Edge.cached(
+    env,
+    `updates/${swarm}/${parsed.value.limit}`,
+    Limits.Operations.updatesSeconds,
+    () => Promise.resolve(stub(env, swarm).recent(parsed.value.limit)),
+    Limits.Operations.updatesStaleSeconds,
+    Limits.Operations.shownPatience,
+  )
+  return Problem.ok(recent)
 }
 
 export async function code(env: Cloudflare.Env, input: Input<'swarm'>): Promise<Problem.Result<{ snapshot: Snapshot | null }>> {
   const parsed = parse(schema.swarm, input)
   if (!parsed.ok) return parsed
-  if (!(await Store.exists(env, parsed.value.swarm))) return missing()
-  return Problem.ok({ snapshot: (await stub(env, parsed.value.swarm).code()) as Snapshot | null })
+  const swarm = parsed.value.swarm
+  if (!(await Store.exists(env, swarm))) return missing()
+  const snapshot = await Edge.cached(
+    env,
+    `code/${swarm}`,
+    Limits.Operations.codeSeconds,
+    async () => (await stub(env, swarm).code()) as Snapshot | null,
+    Limits.Operations.codeStaleSeconds,
+    Limits.Operations.shownPatience,
+  )
+  return Problem.ok({ snapshot })
 }
 
 export async function feed(env: Cloudflare.Env, input: Input<'feed'>): Promise<Problem.Result<Page>> {
@@ -1165,39 +1191,27 @@ export async function paged(env: Cloudflare.Env, input: Input<'feed'>): Promise<
   if (!(await Store.exists(env, query.swarm))) return missing()
 
   const cacheable = query.after === 0 && query.before !== undefined && query.item === undefined && query.turn === undefined && query.kind === undefined
-  const key = cacheable ? `feed/${query.swarm}/${query.who ?? ''}/${query.before}/${query.limit}` : undefined
-  const fallback = key ? await Edge.held<{ entries: Entry[]; last: number }>(env, key) : undefined
-  const liveRead = Promise.resolve(
-    stub(env, query.swarm).page(query.after, {
-      before: query.before,
-      item: query.item,
-      kind: query.kind,
-      limit: query.limit,
-      turn: query.turn,
-      who: query.who,
-    }),
-  ).then((found) => {
-    if (key) Edge.hold(env, key, found, Limits.Operations.feedStaleSeconds)
-    return found
-  })
-  let result: { entries: Entry[]; last: number }
-  if (!fallback) {
-    result = await liveRead
-  } else {
-    const raced = await within(
-      liveRead.then(
-        (value) => ({ ok: true as const, value }),
-        () => ({ ok: false as const }),
-      ),
-      Limits.Operations.feedPatienceMs,
+  const read = () =>
+    Promise.resolve(
+      stub(env, query.swarm).page(query.after, {
+        before: query.before,
+        item: query.item,
+        kind: query.kind,
+        limit: query.limit,
+        turn: query.turn,
+        who: query.who,
+      }),
     )
-    if (raced?.ok) result = raced.value
-    else {
-      waitUntil(liveRead.catch(() => undefined))
-      result = fallback
-    }
-  }
-  const { entries, last } = result
+  const { entries, last } = cacheable
+    ? await Edge.cached(
+        env,
+        `feed/${query.swarm}/${query.who ?? ''}/${query.before}/${query.limit}`,
+        Limits.Operations.feedSeconds,
+        read,
+        Limits.Operations.feedStaleSeconds,
+        Limits.Operations.feedPatienceMs,
+      )
+    : await read()
   return Problem.ok({ last, page: { entries, last, next: entries.at(-1)?.seq ?? query.after } })
 }
 
@@ -1207,23 +1221,37 @@ export async function traces(env: Cloudflare.Env, input: Input<'traces'>): Promi
   const query = parsed.value
   if (!(await Store.exists(env, query.swarm))) return missing()
   const whos = query.whos.length ? query.whos : ['agent']
-  const key = `traces/${query.swarm}/${query.limit}/${whos.join(',')}`
-  const fallback = await Edge.held<Lanes>(env, key)
-  const liveRead = Promise.resolve(stub(env, query.swarm).lanes(whos, query.limit, Limits.Operations.laneDetailChars)).then((found) => {
-    Edge.hold(env, key, found, Limits.Operations.feedStaleSeconds)
-    return found
-  })
-  if (!fallback) return Problem.ok(await liveRead)
-  const raced = await within(
-    liveRead.then(
-      (value) => ({ ok: true as const, value }),
-      () => ({ ok: false as const }),
-    ),
+  const found = await Edge.cached(
+    env,
+    `traces/${query.swarm}/${query.limit}/${whos.join(',')}`,
+    Limits.Operations.feedSeconds,
+    () =>
+      older(
+        () => stub(env, query.swarm).lanes(whos, query.limit, Limits.Operations.laneDetailChars),
+        async () => {
+          const rows = await Promise.all(
+            whos.map(
+              async (who) =>
+                [
+                  who,
+                  await stub(env, query.swarm).page(0, { before: Limits.WebTraces.far, limit: query.limit, ...(who === 'agent' ? { who: 'agent' } : { who }) }),
+                ] as const,
+            ),
+          )
+          const lanes: Record<string, Entry[]> = {}
+          let last = 0
+          for (const [who, got] of rows) {
+            lanes[who] = got.entries
+            if (got.last > last) last = got.last
+          }
+          return { lanes, last }
+        },
+        'Swarm object lacked lanes(), falling back to per-lane page()',
+      ),
+    Limits.Operations.feedStaleSeconds,
     Limits.Operations.feedPatienceMs,
   )
-  if (raced?.ok) return Problem.ok(raced.value)
-  waitUntil(liveRead.catch(() => undefined))
-  return Problem.ok(fallback)
+  return Problem.ok(found)
 }
 
 export async function live(env: Cloudflare.Env, input: Input<'swarm'>, signal: AbortSignal, after?: string): Promise<Problem.Result<Response>> {
@@ -1377,13 +1405,34 @@ export async function listened(env: Cloudflare.Env, input: Input<'room'>, addres
   const seen = Store.seen(query.swarm)
   const listing = Store.members(env, query.swarm)
   const asked = { after: query.after, before: query.before, items: query.items, limit: query.limit }
-  const chatting = seen ? Promise.resolve(stub(env, query.swarm).chat(asked)) : undefined
+  const cacheable = query.after === 0 && query.before === undefined && !address
+  const readChat = async () => {
+    if (!cacheable) return stub(env, query.swarm).chat(asked)
+    const key = `room/${query.swarm}/${query.limit}/${query.items ? 1 : 0}`
+    const fallback = await Edge.held<Awaited<ReturnType<ReturnType<typeof stub>['chat']>>>(env, key)
+    const liveRead = Promise.resolve(stub(env, query.swarm).chat(asked)).then((found) => {
+      Edge.hold(env, key, found, Limits.Operations.roomStaleSeconds)
+      return found
+    })
+    if (!fallback) return liveRead
+    const raced = await within(
+      liveRead.then(
+        (value) => ({ ok: true as const, value }),
+        () => ({ ok: false as const }),
+      ),
+      Limits.Operations.shownPatience,
+    )
+    if (raced?.ok) return raced.value
+    waitUntil(liveRead.catch(() => undefined))
+    return fallback
+  }
+  const chatting = seen ? readChat() : undefined
   if (!seen && !(await Store.exists(env, query.swarm))) {
     listing.catch(() => undefined)
     return missing()
   }
 
-  const [{ items, messages, stamp }, members] = await Promise.all([chatting ?? stub(env, query.swarm).chat(asked), listing])
+  const [{ items, messages, stamp }, members] = await Promise.all([chatting ?? readChat(), listing])
   return Problem.ok({
     room: { ...(items ? { items } : {}), me: address ? await self(env, members, address) : null, members, messages, next: messages.at(-1)?.id ?? query.after },
     stamp,
@@ -1393,7 +1442,31 @@ export async function listened(env: Cloudflare.Env, input: Input<'room'>, addres
 export async function general(env: Cloudflare.Env, input: Input<'general'>): Promise<Problem.Result<Hall>> {
   const parsed = parse(schema.general, input)
   if (!parsed.ok) return parsed
-  return Problem.ok(await Lobby.hall(env).hall(parsed.value))
+  const query = parsed.value
+  const cacheable = query.after === 0 && query.before === undefined
+  const key = cacheable ? `general/${query.limit}` : undefined
+  const fallback = key ? await Edge.held<Hall>(env, key) : undefined
+  const liveRead = Promise.resolve(Lobby.hall(env).hall(query)).then((found) => {
+    if (key) Edge.hold(env, key, found, Limits.Operations.roomStaleSeconds)
+    return found
+  })
+  let hall: Hall
+  if (!fallback) hall = await liveRead
+  else {
+    const raced = await within(
+      liveRead.then(
+        (value) => ({ ok: true as const, value }),
+        () => ({ ok: false as const }),
+      ),
+      Limits.Operations.shownPatience,
+    )
+    if (raced?.ok) hall = raced.value
+    else {
+      waitUntil(liveRead.catch(() => undefined))
+      hall = fallback
+    }
+  }
+  return Problem.ok(hall)
 }
 
 export async function shout(env: Cloudflare.Env, input: Input<'shout'>, address?: Address): Promise<Problem.Result<Shouted>> {

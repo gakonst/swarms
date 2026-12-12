@@ -30,6 +30,7 @@ const modules: Record<string, string> = {
     'branches',
     'progress',
     'code',
+    'traces',
     'team',
     'tree',
     'node',

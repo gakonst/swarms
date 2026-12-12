@@ -112,6 +112,7 @@
     "peerSay": "chat",
     "peerSubmit": "chat",
     "peerRelease": "chat",
-    "peerPropose": "chat"
+    "peerPropose": "chat",
+    "lanes": "page"
   }
 }

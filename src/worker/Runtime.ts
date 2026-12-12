@@ -73,8 +73,10 @@ type Raw = {
 
 type RuntimeEnv = Cloudflare.Env & {
   HAND_RELAYS?: DurableObjectNamespace
+  OBJECTS?: Fetcher
   PLANS?: DurableObjectNamespace
   RUNTIME_FETCH?: { fetch(request: Request): Promise<Response> }
+  SELF?: Fetcher
   SESSIONS: DurableObjectNamespace
 }
 
@@ -103,6 +105,8 @@ async function executionContext(): Promise<ExecutionContext | undefined> {
 }
 
 async function nanocodeFetch(request: Request, env: Cloudflare.Env) {
+  const peer = (env as RuntimeEnv).OBJECTS ?? (env as RuntimeEnv).SELF
+  if (peer) return peer.fetch(request)
   const [{ runtime }, ctx] = await Promise.all([import('./NanocodeApp.ts'), executionContext()])
   return runtime.fetch(request, env as never, ctx)
 }
