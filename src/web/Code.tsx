@@ -7,10 +7,12 @@ import * as Limits from '../shared/Limits.ts'
 import * as Site from '../shared/Site.ts'
 import * as Api from './api.ts'
 import { Capped } from './capped.ts'
+import './code.css'
 import { ago } from './format.ts'
 import { message, useMedia, useNow } from './hooks.ts'
 import { Markdown } from './Markdown.tsx'
 import { useRead } from './read.ts'
+import { useQuery } from './router.tsx'
 import * as Wire from './wire.ts'
 
 type Commit = Snapshot['commits'][number]
@@ -23,11 +25,15 @@ type Tree = { branches?: Branch[]; commits: Commit[]; diff?: DiffFile[] | null; 
 
 type Preload = (options: FileTreeOptions & { id: string }) => FileTreeSsrPayload
 
-const theme = { theme: 'pierre-light' } as const
+const theme = { disableFileHeader: true, theme: 'pierre-light' } as const
+
+const treeUnsafeCss = "[data-type='item'][data-item-selected='true']{font-weight:500;box-shadow:inset 2px 0 0 var(--trees-fg);}"
 
 const kept = new Capped<string, Promise<{ size: number; text?: string }>>(Limits.WebCache.filesMost)
 
 const prose = /\.(md|markdown)$/i
+
+const sourceFile = /\.(tsx?|jsx?|py|rs|go|lean|c|cc|cpp|h|hpp|java|rb|sh|sql|json|toml|ya?ml|txt|tex|css|html)$/i
 
 let preload: Preload | undefined
 
@@ -102,9 +108,66 @@ function source(swarm: string, path: string, sha: string) {
   return pending
 }
 
+function pathDepth(path: string) {
+  return path.split('/').length
+}
+
 function readme(paths: readonly string[]) {
   const top = paths.filter((path) => !path.includes('/'))
   return top.find((path) => /^readme\.md$/i.test(path)) ?? top.find((path) => /^readme(\.[a-z]+)?$/i.test(path))
+}
+
+function pickDefaultFile(tree: Pick<Tree, 'diff' | 'files' | 'readme'>) {
+  const paths = tree.files
+  if (!paths.length) return undefined
+  const fileSet = new Set(paths)
+  const rootReadme = readme(paths)
+  if (rootReadme) return rootReadme
+  if (tree.readme && fileSet.has(tree.readme.path)) return tree.readme.path
+  const diffPaths = new Set((tree.diff ?? []).map((item) => item.path))
+  const nestedReadmes = paths
+    .filter((path) => /(?:^|\/)readme\.(md|markdown)$/i.test(path))
+    .sort((a, b) => {
+      const depthDiff = pathDepth(a) - pathDepth(b)
+      if (depthDiff !== 0) return depthDiff
+      const aFresh = diffPaths.has(a) ? 0 : 1
+      const bFresh = diffPaths.has(b) ? 0 : 1
+      if (aFresh !== bFresh) return aFresh - bFresh
+      return b.localeCompare(a, undefined, { numeric: true })
+    })
+  if (nestedReadmes[0]) return nestedReadmes[0]
+  const fromDiff = (tree.diff ?? []).find((item) => fileSet.has(item.path))?.path
+  if (fromDiff) return fromDiff
+  const markdownFiles = paths.filter((path) => prose.test(path)).sort((a, b) => pathDepth(a) - pathDepth(b) || a.localeCompare(b))
+  if (markdownFiles[0]) return markdownFiles[0]
+  const sourceFiles = paths.filter((path) => sourceFile.test(path)).sort((a, b) => pathDepth(a) - pathDepth(b) || a.localeCompare(b))
+  if (sourceFiles[0]) return sourceFiles[0]
+  return paths[0]
+}
+
+function ancestorDirs(path: string | undefined) {
+  if (!path || !path.includes('/')) return []
+  const parts = path.split('/')
+  const dirs: string[] = []
+  let current = ''
+  for (let index = 0; index < parts.length - 1; index++) {
+    current = current ? current + '/' + parts[index] : parts[index]!
+    dirs.push(current)
+  }
+  return dirs
+}
+
+function formatBytes(bytes: number) {
+  if (bytes < 1024) return bytes.toLocaleString('en-US') + ' B'
+  const kb = bytes / 1024
+  if (kb < 1024) return (kb < Limits.Web.tenths ? kb.toFixed(1) : String(Math.round(kb))) + ' KB'
+  return (kb / 1024).toFixed(1) + ' MB'
+}
+
+function countLines(text: string) {
+  if (!text) return 0
+  const lines = text.split('\n')
+  return lines.at(-1) === '' ? lines.length - 1 : lines.length
 }
 
 function Copy(props: { label?: string; text: string }) {
@@ -235,16 +298,122 @@ function CloneMenu(props: { commands: CloneCommands }) {
   )
 }
 
+function BranchMenu(props: { branch: string; branches: readonly Branch[]; nv: boolean; onSelect: (name: string) => void; webRoot: string }) {
+  const [open, setOpen] = useState(false)
+  const wrap = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const menuId = useId()
+
+  useEffect(() => {
+    setOpen(false)
+  }, [props.branch])
+
+  useEffect(() => {
+    if (!open) return
+    const away = (event: PointerEvent) => {
+      if (!wrap.current?.contains(event.target as Node)) setOpen(false)
+    }
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      setOpen(false)
+      trigger.current?.focus()
+    }
+    addEventListener('pointerdown', away)
+    addEventListener('keydown', escape)
+    return () => {
+      removeEventListener('pointerdown', away)
+      removeEventListener('keydown', escape)
+    }
+  }, [open])
+
+  if (props.branches.length <= 1)
+    return (
+      <span className="repo-branch-badge" title={'Branch: ' + props.branch}>
+        <span aria-hidden="true" className="repo-branch-icon">
+          ⎇
+        </span>
+        <span>{props.branch}</span>
+      </span>
+    )
+
+  return (
+    <div className="repo-branch-wrap" ref={wrap}>
+      <button
+        aria-controls={menuId}
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        className="repo-branch-trigger"
+        onClick={() => setOpen((was) => !was)}
+        ref={trigger}
+        type="button"
+      >
+        <span aria-hidden="true" className="repo-branch-icon">
+          ⎇
+        </span>
+        <span>{props.branch}</span>
+        <span aria-hidden="true" className="repo-branch-caret">
+          ▾
+        </span>
+      </button>
+      {open && (
+        <div aria-label="Switch branch" className="repo-branch-menu" id={menuId} role="listbox">
+          {props.branches.map((item) => {
+            const active = item.name === props.branch
+            return (
+              <button
+                aria-selected={active}
+                className={active ? 'repo-branch-option is-active' : 'repo-branch-option'}
+                key={item.name}
+                onClick={() => {
+                  setOpen(false)
+                  props.onSelect(item.name)
+                }}
+                role="option"
+                type="button"
+              >
+                <span>{item.name}</span>
+                {active && (
+                  <span aria-hidden="true" className="repo-branch-check">
+                    ✓
+                  </span>
+                )}
+              </button>
+            )
+          })}
+          {props.nv && (
+            <a className="repo-branch-refs" href={props.webRoot + '/refs'} rel="noreferrer" target="_blank">
+              All refs on nanoversion ↗
+            </a>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
 function Files(props: { files: readonly string[]; id: string; onOpen: (path: string) => void; open: string | undefined }) {
-  const options = { flattenEmptyDirectories: true, id: props.id, initialExpansion: 1, initialVisibleRowCount: Limits.WebCode.rowsShown, paths: props.files }
+  const initialExpanded = ancestorDirs(props.open)
+  const options: FileTreeOptions & { id: string } = {
+    flattenEmptyDirectories: true,
+    id: props.id,
+    ...(initialExpanded.length ? { initialExpandedPaths: initialExpanded } : {}),
+    initialExpansion: 1,
+    ...(props.open ? { initialSelectedPaths: [props.open] } : {}),
+    initialVisibleRowCount: Limits.WebCode.rowsShown,
+    paths: props.files,
+    unsafeCSS: treeUnsafeCss,
+  }
   const [preloaded] = useState(() =>
     typeof document === 'undefined' ? preload?.(options) : document.getElementById(props.id)?.shadowRoot ? { id: props.id, shadowHtml: '' } : undefined,
   )
+  const syncing = useRef(false)
   const latest = useRef({ files: new Set(props.files), onOpen: props.onOpen })
   latest.current = { files: new Set(props.files), onOpen: props.onOpen }
   const { model } = useFileTree({
     ...options,
     onSelectionChange: (paths) => {
+      if (syncing.current) return
       const path = paths.at(-1)
       if (path && latest.current.files.has(path)) latest.current.onOpen(path)
     },
@@ -258,45 +427,106 @@ function Files(props: { files: readonly string[]; id: string; onOpen: (path: str
   }, [model, props.files])
 
   useEffect(() => {
-    for (const path of model.getSelectedPaths()) if (path !== props.open) model.getItem(path)?.deselect()
-    if (props.open && !model.getItem(props.open)?.isSelected()) model.getItem(props.open)?.select()
-  }, [model, props.open])
+    syncing.current = true
+    try {
+      for (const dir of ancestorDirs(props.open)) {
+        const handle = model.getItem(dir)
+        if (handle && 'expand' in handle && !handle.isExpanded()) handle.expand()
+      }
+      for (const path of model.getSelectedPaths()) if (path !== props.open) model.getItem(path)?.deselect()
+      if (props.open && !model.getItem(props.open)?.isSelected()) model.getItem(props.open)?.select()
+    } finally {
+      syncing.current = false
+    }
+  }, [model, props.files, props.open])
 
   return <FileTree className="repo-tree" model={model} {...(preloaded ? { preloadedData: preloaded } : {})} />
 }
 
-function Viewer(props: { path: string; preset?: string | undefined; sha: string; swarm: string }) {
+function Viewer(props: {
+  branch: string
+  drawerOpen: boolean
+  fileCount: number
+  nv: boolean
+  onToggleDrawer: () => void
+  path: string
+  preset?: string | undefined
+  sha: string
+  swarm: string
+  webRoot: string
+}) {
   const preset = useMemo(() => (props.preset === undefined ? undefined : { size: props.preset.length, text: props.preset }), [props.preset])
   const read = useRead(props.swarm + ':' + props.sha + ':' + props.path, () => source(props.swarm, props.path, props.sha), preset)
   const narrow = useMedia('(max-width: 799px)')
-  const text = read.at === 'ready' ? read.value : undefined
+  const value = read.at === 'ready' ? read.value : undefined
 
   const file = useMemo(
-    () => (text?.text === undefined ? undefined : { cacheKey: props.sha + ':' + props.path, contents: text.text, name: props.path }),
-    [props.path, props.sha, text],
+    () => (value?.text === undefined ? undefined : { cacheKey: props.sha + ':' + props.path, contents: value.text, name: props.path }),
+    [props.path, props.sha, value],
   )
+  const lines = useMemo(() => (file ? countLines(file.contents) : undefined), [file])
+  const parts = props.path.split('/')
 
-  if (read.at === 'failed') return <p className="repo-quiet">{read.why}</p>
-  if (read.at === 'loading')
-    return (
-      <p className="repo-quiet" aria-busy="true">
-        Opening {props.path}…
-      </p>
-    )
-  if (!file)
-    return (
-      <p className="repo-quiet">
-        {props.path} is a binary file, {read.value.size.toLocaleString('en-US')} bytes.
-      </p>
-    )
-  if (prose.test(props.path))
-    return (
-      <section className="repo-readme" aria-label={props.path}>
-        <header>{props.path.split('/').at(-1)}</header>
-        <Markdown text={file.contents} />
-      </section>
-    )
-  return <File className="repo-source" file={file} options={narrow ? { ...theme, overflow: 'wrap' } : theme} />
+  return (
+    <>
+      <div className="repo-file-bar">
+        <div className="repo-file-bar-left">
+          <button aria-expanded={props.drawerOpen} className="repo-drawer-btn" onClick={props.onToggleDrawer} type="button">
+            <span>Files ({props.fileCount})</span>
+            <span aria-hidden="true">{props.drawerOpen ? '▴' : '▾'}</span>
+          </button>
+          <div className="repo-file-path" title={props.path}>
+            {parts.map((part, index) => (
+              <span key={index}>
+                {index > 0 && <i aria-hidden="true">/</i>}
+                {index === parts.length - 1 ? <b>{part}</b> : part}
+              </span>
+            ))}
+          </div>
+        </div>
+        <div className="repo-file-meta">
+          {lines !== undefined && (
+            <span className="repo-file-stat">
+              {lines.toLocaleString('en-US')} {lines === 1 ? 'line' : 'lines'}
+            </span>
+          )}
+          {value && <span className="repo-file-stat">{formatBytes(value.size)}</span>}
+          {file && <Copy key={props.sha + ':' + props.path} label={props.path} text={file.contents} />}
+          {props.nv && (
+            <a
+              aria-label={'Open ' + props.path + ' on nanoversion'}
+              className="repo-blob-link"
+              href={props.webRoot + '/blob/' + encodeURIComponent(props.branch) + '/' + encodePath(props.path)}
+              rel="noreferrer"
+              target="_blank"
+              title="Open on nanoversion"
+            >
+              ↗
+            </a>
+          )}
+        </div>
+      </div>
+      {read.at === 'failed' ? (
+        <p className="repo-quiet">{read.why}</p>
+      ) : read.at === 'loading' ? (
+        <p className="repo-quiet" aria-busy="true">
+          Opening {props.path}…
+        </p>
+      ) : !file ? (
+        <p className="repo-quiet">
+          {props.path} is a binary file ({formatBytes(read.value.size)}).
+        </p>
+      ) : prose.test(props.path) ? (
+        <article className="repo-readme" aria-label={props.path}>
+          <Markdown text={file.contents} />
+        </article>
+      ) : (
+        <div className="repo-file">
+          <File className="repo-source" file={file} options={narrow ? { ...theme, overflow: 'wrap' } : theme} />
+        </div>
+      )}
+    </>
+  )
 }
 
 function PatchLines(props: { patch: string }) {
@@ -321,6 +551,7 @@ export function Code(props: { repo: Repo | null; swarm: string }) {
   const swarm = props.swarm
   const repo = props.repo
   const now = useNow(Limits.Clock.minuteMs)
+  const queryPath = useQuery('file') ?? useQuery('path')
   const [branch, setBranch] = useState('main')
   const [branches, setBranches] = useState<Branch[]>(() => Api.coded(swarm)?.branches ?? [])
   const [tab, setTab] = useState<'files' | 'commits'>('files')
@@ -332,7 +563,8 @@ export function Code(props: { repo: Repo | null; swarm: string }) {
     const known = Api.coded(swarm)
     return known && known.name === repo?.name ? { value: known } : {}
   })
-  const [open, setOpen] = useState<string>()
+  const [picked, setPicked] = useState<{ file: string; query: string | null } | undefined>(undefined)
+  const [drawerOpen, setDrawerOpen] = useState(false)
   const [stirs, setStirs] = useState(0)
   Wire.useWire(swarm, 'room', (signal) => {
     if (Wire.stirred(signal, 'code')) setStirs((count) => count + 1)
@@ -343,7 +575,8 @@ export function Code(props: { repo: Repo | null; swarm: string }) {
     setTab('files')
     setSelectedCommit(null)
     setDiffFiles(null)
-    setOpen(undefined)
+    setPicked(undefined)
+    setDrawerOpen(false)
   }, [swarm, repo?.name])
 
   useEffect(() => {
@@ -369,8 +602,8 @@ export function Code(props: { repo: Repo | null; swarm: string }) {
       ])
       const paths = files.files.filter((file) => file.type !== 'tree').map((file) => file.path)
       const head = log.commits[0]?.sha
-      const path = readme(paths)
-      const read = head && path ? await source(swarm, path, head).catch(() => undefined) : undefined
+      const path = pickDefaultFile({ files: paths, readme: null })
+      const read = head && path && prose.test(path) ? await source(swarm, path, head).catch(() => undefined) : undefined
       return { commits: log.commits, files: paths, readme: path && read?.text !== undefined ? { path, text: read.text } : null }
     }
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -403,6 +636,9 @@ export function Code(props: { repo: Repo | null; swarm: string }) {
   const value = tree.value
   const head = value?.commits[0]
   const activeCommit = selectedCommit ?? head?.sha ?? null
+  const defaultFile = useMemo(() => (value ? pickDefaultFile(value) : undefined), [value])
+  const urlFile = queryPath && value?.files.includes(queryPath) ? queryPath : undefined
+  const open = picked && picked.query === queryPath && value?.files.includes(picked.file) ? picked.file : (urlFile ?? defaultFile)
 
   useEffect(() => {
     if (tab !== 'commits' || !activeCommit || !repo) return
@@ -444,40 +680,80 @@ export function Code(props: { repo: Repo | null; swarm: string }) {
   const nv = commands.nanoversion
   const webRoot = commands.web
   const branchList = branches.length ? branches : [{ name: 'main', sha: head?.sha ?? '' }]
-  const crumbs = open ? open.split('/') : []
+  const commitCount = value?.commits.length ?? 0
+  const fileCount = value?.files.length ?? 0
 
   const switchBranch = (next: string) => {
     if (next === branch) return
     setBranch(next)
-    setOpen(undefined)
+    setPicked(undefined)
+    setDrawerOpen(false)
     setSelectedCommit(null)
     setDiffFiles(null)
     setTree({})
   }
 
+  const selectFile = (path: string) => {
+    setPicked({ file: path, query: queryPath })
+    setDrawerOpen(false)
+  }
+
   return (
     <div className="repo">
-      <header className="repo-head">
-        <div className="repo-name">
-          <span aria-hidden="true" className="repo-glyph">
-            {'</>'}
-          </span>
-          {nv ? (
-            <a className="repo-title-link" href={webRoot} rel="noreferrer" target="_blank">
+      <header className="repo-toolbar">
+        <div className="repo-toolbar-left">
+          <div className="repo-name">
+            <span aria-hidden="true" className="repo-glyph">
+              {'</>'}
+            </span>
+            {nv ? (
+              <a className="repo-title-link" href={webRoot} rel="noreferrer" target="_blank">
+                <b>{repo.name}</b>
+              </a>
+            ) : (
               <b>{repo.name}</b>
-            </a>
-          ) : (
-            <b>{repo.name}</b>
-          )}
+            )}
+          </div>
+          <BranchMenu branch={branch} branches={branchList} nv={nv} onSelect={switchBranch} webRoot={webRoot} />
           {value && (
-            <span className="repo-meta">
-              {branchList.length} {branchList.length === 1 ? 'branch' : 'branches'} ·{' '}
-              {value.commits.length >= Limits.WebCode.commitsMost ? '20+ commits' : value.commits.length + ' commit' + (value.commits.length === 1 ? '' : 's')}{' '}
-              · {value.files.length} file{value.files.length === 1 ? '' : 's'}
+            <span className="repo-stats">
+              <span>
+                {fileCount} {fileCount === 1 ? 'file' : 'files'}
+              </span>
+              <span aria-hidden="true" className="repo-stats-dot">
+                ·
+              </span>
+              <span>
+                {commitCount} {commitCount === 1 ? 'commit' : 'commits'}
+              </span>
             </span>
           )}
         </div>
-        <div className="repo-actions">
+        <div className="repo-toolbar-right">
+          <div aria-label="Repository view" className="repo-tabs" role="tablist">
+            <button
+              aria-selected={tab === 'files'}
+              className={tab === 'files' ? 'repo-tab is-active' : 'repo-tab'}
+              onClick={() => setTab('files')}
+              role="tab"
+              type="button"
+            >
+              Files
+            </button>
+            <button
+              aria-selected={tab === 'commits'}
+              className={tab === 'commits' ? 'repo-tab is-active' : 'repo-tab'}
+              onClick={() => {
+                setTab('commits')
+                if (!selectedCommit && head) setSelectedCommit(head.sha)
+              }}
+              role="tab"
+              type="button"
+            >
+              <span>Commits</span>
+              {value && <span className="repo-tab-count">{commitCount}</span>}
+            </button>
+          </div>
           {nv && (
             <a className="repo-ext" href={webRoot} rel="noreferrer" target="_blank">
               nanoversion ↗
@@ -486,43 +762,6 @@ export function Code(props: { repo: Repo | null; swarm: string }) {
           <CloneMenu commands={commands} />
         </div>
       </header>
-
-      <div className="repo-bar">
-        <div className="repo-branches" role="tablist">
-          {branchList.map((item) => (
-            <button
-              aria-selected={branch === item.name}
-              className={branch === item.name ? 'repo-branch is-active' : 'repo-branch'}
-              key={item.name}
-              onClick={() => switchBranch(item.name)}
-              role="tab"
-              type="button"
-            >
-              {item.name}
-            </button>
-          ))}
-          {nv && (
-            <a className="repo-refs-link" href={webRoot + '/refs'} rel="noreferrer" target="_blank">
-              refs ↗
-            </a>
-          )}
-        </div>
-        <div className="repo-tabs">
-          <button className={tab === 'files' ? 'repo-tab is-active' : 'repo-tab'} onClick={() => setTab('files')} type="button">
-            Files
-          </button>
-          <button
-            className={tab === 'commits' ? 'repo-tab is-active' : 'repo-tab'}
-            onClick={() => {
-              setTab('commits')
-              if (!selectedCommit && head) setSelectedCommit(head.sha)
-            }}
-            type="button"
-          >
-            Commits{value ? ' (' + value.commits.length + ')' : ''}
-          </button>
-        </div>
-      </div>
 
       {tree.unavailable && !value ? (
         <p className="repo-empty">{tree.unavailable}</p>
@@ -549,64 +788,63 @@ export function Code(props: { repo: Repo | null; swarm: string }) {
       ) : tab === 'files' ? (
         <div className="repo-files">
           <div className="repo-latest">
-            <button
-              className="repo-latest-text repo-latest-btn"
-              onClick={() => {
-                setSelectedCommit(head.sha)
-                setTab('commits')
-              }}
-              title="View commit diff"
-              type="button"
-            >
-              {head.message.split('\n')[0]}
-            </button>
-            {nv ? (
-              <a className="repo-sha-link" href={webRoot + '/changeset/' + head.sha} rel="noreferrer" target="_blank">
-                <code>{head.sha.slice(0, Limits.Web.commitChars)}</code>
-              </a>
-            ) : (
-              <code>{head.sha.slice(0, Limits.Web.commitChars)}</code>
-            )}
-            {head.date && <span>{ago(Date.parse(head.date), now)}</span>}
-          </div>
-          <nav aria-label="Path" className="repo-crumbs">
-            <button onClick={() => setOpen(undefined)} type="button">
-              {repo.name}
-            </button>
-            {crumbs.map((crumb, index) => (
-              <span key={index}>
-                <i aria-hidden="true">/</i>
-                {index === crumbs.length - 1 ? <b>{crumb}</b> : crumb}
-              </span>
-            ))}
-            {open && nv && (
-              <a className="repo-blob-link" href={webRoot + '/blob/' + encodeURIComponent(branch) + '/' + encodePath(open)} rel="noreferrer" target="_blank">
-                open on nanoversion ↗
-              </a>
-            )}
-            {open && (
-              <button className="repo-shut" onClick={() => setOpen(undefined)} type="button">
-                ← Files
+            <div className="repo-latest-main">
+              <span aria-hidden="true" className="repo-latest-dot" />
+              <button
+                className="repo-latest-text repo-latest-btn"
+                onClick={() => {
+                  setSelectedCommit(head.sha)
+                  setTab('commits')
+                }}
+                title="View commit diff"
+                type="button"
+              >
+                {head.message.split('\n')[0]}
               </button>
-            )}
-          </nav>
-          <div className="repo-browse" data-open={open !== undefined || undefined}>
-            <Files files={value.files} id={'repo-' + swarm + '-' + branch} onOpen={setOpen} open={open} />
-            <div className="repo-view">
-              {open ? (
-                <div className="repo-file">
-                  <Viewer path={open} preset={value.readme?.path === open ? value.readme.text : undefined} sha={head.sha} swarm={swarm} />
-                </div>
-              ) : value.readme ? (
-                <section className="repo-readme" aria-label={value.readme.path}>
-                  <header>{value.readme.path}</header>
-                  <Markdown text={value.readme.text} />
-                </section>
+            </div>
+            <div className="repo-latest-meta">
+              {head.author?.name && <span className="repo-latest-author">{head.author.name}</span>}
+              {nv ? (
+                <a className="repo-sha-link" href={webRoot + '/changeset/' + head.sha} rel="noreferrer" target="_blank">
+                  <code>{head.sha.slice(0, Limits.Web.commitChars)}</code>
+                </a>
               ) : (
-                <p className="repo-quiet">Pick a file to read it.</p>
+                <code className="repo-sha-pill">{head.sha.slice(0, Limits.Web.commitChars)}</code>
               )}
+              {head.date && <span>{ago(Date.parse(head.date), now)}</span>}
             </div>
           </div>
+          {!fileCount ? (
+            <p className="repo-quiet">No files in this branch yet.</p>
+          ) : (
+            <div className="repo-browse" data-drawer={drawerOpen ? 'true' : undefined} data-open={open !== undefined || undefined}>
+              <aside aria-label="Files" className="repo-sidebar">
+                <div className="repo-sidebar-head">
+                  <span>Files</span>
+                  <span className="repo-sidebar-count">{fileCount}</span>
+                </div>
+                <Files files={value.files} id={'repo-' + swarm + '-' + branch} onOpen={selectFile} open={open} />
+              </aside>
+              <div className="repo-view">
+                {open ? (
+                  <Viewer
+                    branch={branch}
+                    drawerOpen={drawerOpen}
+                    fileCount={fileCount}
+                    nv={nv}
+                    onToggleDrawer={() => setDrawerOpen((was) => !was)}
+                    path={open}
+                    preset={value.readme?.path === open ? value.readme.text : undefined}
+                    sha={head.sha}
+                    swarm={swarm}
+                    webRoot={webRoot}
+                  />
+                ) : (
+                  <p className="repo-quiet">No files in this branch yet.</p>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       ) : (
         <div className="repo-history">

@@ -10,12 +10,17 @@ import * as Prose from '../shared/Prose.ts'
 import * as Activity from './activity.ts'
 import * as Api from './api.ts'
 import * as Attempt from './attempt.ts'
-import { ago, minute, spent, stamp, usd } from './format.ts'
+import { ago, day, minute, spent, stamp, usd } from './format.ts'
 import { useAttempt, useNow, usePoll, useWallet } from './hooks.ts'
 import type { Intent } from './lend.ts'
 import { Avatar, tint } from './Room.tsx'
 import { Link } from './router.tsx'
 import * as Wire from './wire.ts'
+
+function joined(at: number, now: number) {
+  if (now - at < Limits.Clock.dayMs) return ago(at, now)
+  return day(at, now)
+}
 
 function HandRow(props: {
   admin: boolean
@@ -90,6 +95,7 @@ export function Riders(props: {
   const archived = !!swarm.archivedAt
   const canLend = !archived && !!props.onLend && props.config?.ownAi !== false && !Setup.planned(swarm.setup)
   const spendable = Status.spendable(swarm)
+  const hasActions = !archived && (canLend || !!props.onConnect || !!props.onBack)
 
   const remove = async (hand: Lent) => {
     setAsking(undefined)
@@ -135,25 +141,31 @@ export function Riders(props: {
         </div>
       </div>
 
-      {!archived && (canLend || props.onConnect || props.onBack) && (
-        <div className="riders-actions">
-          {canLend && (
-            <button className="riders-act" data-primary={!lending || undefined} onClick={() => props.onLend?.(lending ? 'unlend' : 'lend')} type="button">
-              {lending ? 'Take your account back' : 'Lend your account'}
-            </button>
-          )}
-          {props.onConnect && (
-            <button className="riders-act" onClick={props.onConnect} type="button">
-              Connect agent
-            </button>
-          )}
-          {props.onBack && (
-            <button className="riders-act" onClick={(event) => props.onBack?.(event.currentTarget)} type="button">
-              Back from $1
-            </button>
-          )}
+      <div className="riders-toolbar">
+        <div className="riders-toolbar-head">
+          <h2 className="riders-toolbar-title">Roster</h2>
+          <span className="riders-toolbar-count">{data.riders.length}</span>
         </div>
-      )}
+        {hasActions && (
+          <div className="riders-actions">
+            {canLend && (
+              <button className="riders-act" data-primary={!lending || undefined} onClick={() => props.onLend?.(lending ? 'unlend' : 'lend')} type="button">
+                {lending ? 'Take your account back' : 'Lend your account'}
+              </button>
+            )}
+            {props.onConnect && (
+              <button className="riders-act" onClick={props.onConnect} type="button">
+                Connect agent
+              </button>
+            )}
+            {props.onBack && (
+              <button className="riders-act" onClick={(event) => props.onBack?.(event.currentTarget)} type="button">
+                Back from $1
+              </button>
+            )}
+          </div>
+        )}
+      </div>
 
       {error && (
         <Alert title={explain(error).title} tone="bad">
@@ -162,7 +174,10 @@ export function Riders(props: {
       )}
 
       {data.riders.length === 0 && data.unattributedHands.length === 0 ? (
-        <p className="riders-empty">No riders have connected resources to this swarm yet.</p>
+        <div className="riders-empty">
+          <b>No riders yet</b>
+          <span>Lend an AI account, connect a local agent, or back this swarm to join the roster.</span>
+        </div>
       ) : (
         <ul className="riders-list">
           {data.riders.map((rider) => {
@@ -171,7 +186,7 @@ export function Riders(props: {
               <li className="rider-card" key={rider.address}>
                 <div className="rider-head">
                   <div className="rider-who">
-                    <Avatar address={rider.address} handle={rider.handle} />
+                    <Avatar address={rider.address} handle={rider.handle} size="small" />
                     <div className="rider-name">
                       {rider.named ? (
                         <Link className="rider-handle" to={'/u/' + encodeURIComponent(rider.handle)}>
@@ -191,8 +206,8 @@ export function Riders(props: {
                     </div>
                   </div>
                   {rider.since > 0 && (
-                    <time className="rider-since" dateTime={new Date(rider.since).toISOString()}>
-                      since {stamp(rider.since)}
+                    <time className="rider-since" dateTime={new Date(rider.since).toISOString()} title={stamp(rider.since)}>
+                      {joined(rider.since, now)}
                     </time>
                   )}
                 </div>
@@ -223,8 +238,11 @@ export function Riders(props: {
                         <i aria-hidden="true" className="rider-dot" />
                         <div className="rider-res-main">
                           <span className="rider-res-kind">Agent</span>
-                          <button className="rider-res-link" onClick={() => props.onPeer?.(peer.id)} type="button">
-                            <b>{peer.name}</b>
+                          <button className="rider-agent-chip" onClick={() => props.onPeer?.(peer.id)} title={'Open ' + peer.name} type="button">
+                            <span>{peer.name}</span>
+                            <span aria-hidden="true" className="rider-agent-chevron">
+                              ›
+                            </span>
                           </button>
                           <span className="rider-res-meta">
                             {peer.model}

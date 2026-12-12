@@ -22,6 +22,8 @@ import * as Limits from '../shared/Limits.ts'
 
 type Loaded = { at: 'loading' } | { at: 'failed'; error: string } | { at: 'ready'; thread: Replied }
 
+type ThreadBadge = { label: string; state: 'done' | 'failed' | 'starved' | 'stopped' | 'working' }
+
 function merge(list: readonly Said[], more: readonly Said[]): Said[] {
   if (!more.length) return [...list]
   const byId = new Map(list.map((item) => [item.id, item]))
@@ -42,9 +44,158 @@ function stored(swarm: string, id: number, topic: string | undefined): Loaded {
   return thread ? { at: 'ready', thread } : { at: 'loading' }
 }
 
+const preamblePattern =
+  /^(?:context\s*[:.—–-]|you\s+work\s+in\s+a\s+public\s+swarm\s+repo|you\s+are\s+(?:one\s+branch|a\s+subagent|working\s+in\s+a\s+public\s+swarm)|(?:repo(?:sitory)?|branch|workspace|environment|instructions|rules|tools|deliverables?\s+path|output\s+format)\s*:)|\b(?:nanoversion(?:_read|_write)?|tools\.nanoversion_|\/api\/r\/|swarm\s+bucket|all\s+prior\s+artifacts\s+are\s+in|public\s+swarm\s+repo)\b/i
+
+const goalLeadPattern = /^(?:your\s+)?(?:task|goal|assignment|objective|mission|job)\s*[:.]\s*/i
+
+const inlineGoalMarker = /(?:^|\n\s*|\.\s+)(?:your\s+)?(?:task|goal|assignment|objective|mission|job)\s*[:.]\s*/i
+
+function splitSentences(text: string): string[] {
+  const parts: string[] = []
+  let parens = 0
+  let braces = 0
+  let brackets = 0
+  let start = 0
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+    if (ch === '(') parens += 1
+    else if (ch === ')' && parens > 0) parens -= 1
+    else if (ch === '{') braces += 1
+    else if (ch === '}' && braces > 0) braces -= 1
+    else if (ch === '[') brackets += 1
+    else if (ch === ']' && brackets > 0) brackets -= 1
+    else if (ch === '.' && parens === 0 && braces === 0 && brackets === 0) {
+      const next = text[i + 1]
+      if (next === ' ' || next === '\n' || next === '\t') {
+        const piece = text.slice(start, i + 1).trim()
+        if (piece) parts.push(piece)
+        start = i + 1
+      }
+    }
+  }
+  const tail = text.slice(start).trim()
+  if (tail) parts.push(tail)
+  return parts
+}
+
+function splitPrompt(raw: string): { goal: string; preamble: string | null } {
+  const trimmed = raw.trim()
+  if (!trimmed) return { goal: '', preamble: null }
+
+  const marker = inlineGoalMarker.exec(trimmed)
+  if (marker && marker.index > 0) {
+    const before = trimmed.slice(0, marker.index + (marker[0].startsWith('.') ? 1 : 0)).trim()
+    const after = trimmed.slice(marker.index + marker[0].length).trim()
+    if (before && preamblePattern.test(before)) {
+      return { goal: after, preamble: before }
+    }
+  }
+
+  const paragraphs = trimmed
+    .split(/\n\s*\n/)
+    .map((part) => part.trim())
+    .filter(Boolean)
+  if (paragraphs.length > 1) {
+    let taken = 0
+    while (taken < paragraphs.length && preamblePattern.test(paragraphs[taken]!)) taken += 1
+    if (taken > 0) {
+      const preamble = paragraphs.slice(0, taken).join('\n\n')
+      const rest = paragraphs.slice(taken).join('\n\n').replace(goalLeadPattern, '').trim()
+      return { goal: rest, preamble }
+    }
+  }
+
+  const lines = trimmed
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+  if (lines.length > 1) {
+    let taken = 0
+    while (taken < lines.length && preamblePattern.test(lines[taken]!)) taken += 1
+    if (taken > 0) {
+      const preamble = lines.slice(0, taken).join('\n')
+      const rest = lines.slice(taken).join('\n').replace(goalLeadPattern, '').trim()
+      return { goal: rest, preamble }
+    }
+  }
+
+  if (preamblePattern.test(trimmed)) {
+    const sentences = splitSentences(trimmed)
+    let taken = 0
+    while (taken < sentences.length && preamblePattern.test(sentences[taken]!)) taken += 1
+    if (taken > 0) {
+      const preamble = sentences.slice(0, taken).join(' ')
+      const rest = sentences.slice(taken).join(' ').replace(goalLeadPattern, '').trim()
+      return { goal: rest, preamble }
+    }
+    return { goal: '', preamble: trimmed }
+  }
+
+  const cleaned = Topic.subagentTask(trimmed)
+  if (cleaned !== trimmed) {
+    const idx = cleaned ? trimmed.indexOf(cleaned) : trimmed.length
+    const before = idx > 0 ? trimmed.slice(0, idx).trim() : null
+    return { goal: cleaned, preamble: before || (cleaned ? null : trimmed) }
+  }
+
+  return { goal: trimmed.replace(goalLeadPattern, '').trim(), preamble: null }
+}
+
+function ThreadHeader(props: {
+  badge?: ThreadBadge | undefined
+  closeLabel: string
+  copied?: boolean | undefined
+  meta?: readonly string[] | undefined
+  onClose: () => void
+  onCopy?: (() => void) | undefined
+  title: ReactNode
+}) {
+  const meta = (props.meta ?? []).filter(Boolean)
+  return (
+    <header className="thread-head">
+      <button aria-label={props.closeLabel} className="thread-close" onClick={props.onClose} type="button">
+        <span aria-hidden="true" className="thread-x">
+          ×
+        </span>
+        <span aria-hidden="true" className="thread-back">
+          ‹
+        </span>
+      </button>
+      <div className="thread-head-main">
+        <div className="thread-head-top">
+          <b className="thread-head-title">{props.title}</b>
+          {props.badge && (
+            <span className="thread-status" data-state={props.badge.state}>
+              <i aria-hidden="true" />
+              {props.badge.label}
+            </span>
+          )}
+        </div>
+        {meta.length > 0 && (
+          <div className="thread-head-meta">
+            {meta.map((item, index) => (
+              <span key={index}>
+                {index > 0 && <i aria-hidden="true">·</i>}
+                {item}
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+      {props.onCopy && (
+        <button aria-label="Copy link to thread" className="thread-copy" onClick={props.onCopy} title="Copy link" type="button">
+          {props.copied ? 'Copied' : 'Link'}
+        </button>
+      )}
+    </header>
+  )
+}
+
 export type Voice = { address: string; name: string }
 
 export function ChatThread(props: {
+  badge?: ThreadBadge | undefined
   config: Config | undefined
   focus?: number | undefined
   head?: ReactNode | ((ctx: { handleOf: (address: string) => string }) => ReactNode)
@@ -54,6 +205,7 @@ export function ChatThread(props: {
   items?: Items | undefined
   link?: string | undefined
   members?: readonly Member[] | undefined
+  meta?: readonly string[] | undefined
   onClose: () => void
   placeholder?: string | undefined
   sub?: string | undefined
@@ -244,6 +396,7 @@ export function ChatThread(props: {
   }, [props.focus, thread?.replies.length])
 
   const picked = picking && thread ? [thread.parent, ...thread.replies].find((item) => item.id === picking.id) : undefined
+  const headerMeta = [...(props.meta ?? []), ...(props.sub ? [props.sub] : []), ...(count > 0 ? [`${count} ${count === 1 ? 'reply' : 'replies'}`] : [])]
 
   return (
     <aside
@@ -256,35 +409,21 @@ export function ChatThread(props: {
         requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.chat .chat-bar textarea')?.focus({ preventScroll: true }))
       }}
     >
-      <header className="thread-head">
-        <button aria-label="Close the thread" className="thread-close" onClick={props.onClose} type="button">
-          <span aria-hidden="true" className="thread-x">
-            ×
-          </span>
-          <span aria-hidden="true" className="thread-back">
-            ‹
-          </span>
-        </button>
-        <p>
-          <b>{props.title ?? 'Thread'}</b>
-          {(props.sub || count > 0) && <span>{[props.sub, count > 0 ? `${count} ${count === 1 ? 'reply' : 'replies'}` : ''].filter(Boolean).join(' · ')}</span>}
-        </p>
-        <button
-          aria-label="Copy link to thread"
-          className="thread-copy"
-          onClick={() => {
-            const url = location.origin + href(threadPath)
-            void navigator.clipboard?.writeText(url).then(() => {
-              setCopied(true)
-              setTimeout(() => setCopied(false), Limits.WebScroll.flashMs)
-            })
-          }}
-          title="Copy link"
-          type="button"
-        >
-          {copied ? 'Copied' : 'Link'}
-        </button>
-      </header>
+      <ThreadHeader
+        badge={props.badge}
+        closeLabel="Close the thread"
+        copied={copied}
+        meta={headerMeta}
+        onClose={props.onClose}
+        onCopy={() => {
+          const url = location.origin + href(threadPath)
+          void navigator.clipboard?.writeText(url).then(() => {
+            setCopied(true)
+            setTimeout(() => setCopied(false), Limits.WebScroll.flashMs)
+          })
+        }}
+        title={props.title ?? 'Thread'}
+      />
       <div
         className="thread-body chat-thread-body"
         onScroll={(event) => {
@@ -366,30 +505,30 @@ export function ChatThread(props: {
 
 const agentWords: Record<Crew.State, string> = { done: 'Done', failed: 'Failed', starved: 'Out of money', stopped: 'Stopped', working: 'Working' }
 
-function task(text: string) {
-  return Topic.subagentTask(text)
-}
-
 function AgentHead(props: { branch: Branch; helpers: readonly Crew.Member[]; member: Crew.Member; swarm: string }) {
   const { branch, helpers, member, swarm } = props
+  const { goal, preamble } = splitPrompt(branch.task)
   return (
     <>
-      <li className="msg" data-first="true" data-lead="true">
-        <span aria-hidden="true" className="avatar avatar-ai">
-          ✦
-        </span>
-        <div className="msg-col">
-          <p className="msg-who">
-            <b>AI</b>
-            <span>lead</span>
-          </p>
-          <div className="msg-bubble">
-            <Markdown compact text={task(branch.task)} />
-          </div>
-        </div>
-      </li>
+      {(goal || preamble) && (
+        <li className="agent-task" data-lead="true">
+          {goal && (
+            <div className="agent-task-goal">
+              <Markdown compact text={goal} />
+            </div>
+          )}
+          {preamble && (
+            <details className="agent-context">
+              <summary>Prompt context</summary>
+              <div className="agent-context-body">
+                <Markdown compact text={preamble} />
+              </div>
+            </details>
+          )}
+        </li>
+      )}
       <li aria-hidden="true" className="chat-thread-rule">
-        <span>{agentWords[member.state]} · Traces</span>
+        <span>{member.state === 'working' ? 'Live traces' : 'Traces'}</span>
       </li>
       <li className="msg msg-traces" data-first="true">
         <div className="msg-col">
@@ -452,17 +591,19 @@ export function AgentThread(props: {
   const helpers = props.branches.filter((each) => each.parent === props.id).map(Crew.member)
   const title = member?.title ?? 'Agent'
   const spec = member ? Setup.agentSpec(member.model ?? props.setup?.model ?? Setup.fable, member.thinking) : null
-  const sub = member ? [agentWords[member.state], spec, `${spent(String(member.spent))} spent`].filter(Boolean).join(' · ') : undefined
+  const badge: ThreadBadge | undefined = member ? { label: agentWords[member.state], state: member.state } : undefined
+  const meta = member ? [spec ?? '', `${spent(String(member.spent))} spent`].filter(Boolean) : undefined
   if (branch && member && props.root !== undefined)
     return (
       <ChatThread
+        badge={badge}
         config={props.config}
         head={<AgentHead branch={branch} helpers={helpers} member={member} swarm={props.swarm} />}
         hideEmptyRule
         id={props.root}
+        meta={meta}
         onClose={props.onClose}
         placeholder={`Message ${member.title}…`}
-        sub={sub}
         swarm={props.swarm}
         title={title}
         topic={Drive.topicOf('agent', props.id)}
@@ -479,20 +620,7 @@ export function AgentThread(props: {
         props.onClose()
       }}
     >
-      <header className="thread-head">
-        <button aria-label="Close the agent" className="thread-close" onClick={props.onClose} type="button">
-          <span aria-hidden="true" className="thread-x">
-            ×
-          </span>
-          <span aria-hidden="true" className="thread-back">
-            ‹
-          </span>
-        </button>
-        <p>
-          <b>{title}</b>
-          {sub && <span>{sub}</span>}
-        </p>
-      </header>
+      <ThreadHeader badge={badge} closeLabel="Close the agent" meta={meta} onClose={props.onClose} title={title} />
       <div className="thread-body chat-thread-body">
         {!branch || !member ? (
           <p className="chat-empty">This agent is gone.</p>
@@ -507,6 +635,14 @@ export function AgentThread(props: {
 }
 
 const itemWords: Record<Drive.ItemState, string> = { dead: 'Dead end', done: 'Done', flying: 'Working', held: 'Taken', open: 'Open' }
+
+const itemBadgeState: Record<Drive.ItemState, ThreadBadge['state']> = {
+  dead: 'failed',
+  done: 'done',
+  flying: 'working',
+  held: 'starved',
+  open: 'stopped',
+}
 
 export function ItemThread(props: {
   config: Config | undefined
@@ -526,9 +662,11 @@ export function ItemThread(props: {
   const by = item.by
   return (
     <ChatThread
+      badge={{ label: itemWords[item.state], state: itemBadgeState[item.state] }}
       config={props.config}
       focus={props.focus}
       link={props.link}
+      meta={[item.holder?.name ?? '', minute(item.at)].filter(Boolean)}
       head={({ handleOf }) => {
         const handle = by ? handleOf(by) : undefined
         return (
@@ -589,11 +727,18 @@ export function ItemThread(props: {
 
 const peerWords: Record<Drive.PeerState, string> = { away: 'Away', idle: 'Idle', working: 'Working' }
 
+const peerBadgeState: Record<Drive.PeerState, ThreadBadge['state']> = {
+  away: 'stopped',
+  idle: 'done',
+  working: 'working',
+}
+
 export function PeerThread(props: { config: Config | undefined; id: number; onClose: () => void; peer: Drive.Peer | undefined; root: number; swarm: string }) {
   const peer = props.peer
   const name = peer?.name ?? 'Agent'
   return (
     <ChatThread
+      badge={peer ? { label: peerWords[peer.state], state: peerBadgeState[peer.state] } : undefined}
       config={props.config}
       head={
         <li className="msg" data-first="true" data-lead="true">
@@ -619,9 +764,9 @@ export function PeerThread(props: { config: Config | undefined; id: number; onCl
         </li>
       }
       id={props.root}
+      meta={peer ? [peer.model, `${peer.done} done`] : undefined}
       onClose={props.onClose}
       placeholder={`Message ${name}…`}
-      sub={peer ? peer.model : undefined}
       swarm={props.swarm}
       title={name}
       topic={Drive.topicOf('peer', props.id)}

@@ -891,20 +891,13 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
   ): Entry[] {
     const span = filter.item !== undefined ? Feed.itemSpan(this, filter.item) : filter.turn === undefined ? undefined : Feed.span(this, filter.turn)
     if (span === null) return []
+    const match = filter.who === undefined ? undefined : this.whoClause(filter.who, () => this.sessionSince())
     const where = [
       'seq > ?',
       ...(filter.before === undefined ? [] : ['seq < ?']),
       ...(filter.kind ? ['kind = ?'] : []),
       ...(filter.kinds?.length ? [`kind IN (${filter.kinds.map(() => '?').join(', ')})`] : []),
-      ...(filter.who === undefined
-        ? []
-        : [
-            filter.who === 'agent'
-              ? 'who IS NULL'
-              : `who IN (${this.whoAliases(filter.who)
-                  .map(() => '?')
-                  .join(', ')})`,
-          ]),
+      ...(match ? [match.sql] : []),
       ...(span ? ['seq > ?', ...(span.to === null ? [] : ['seq <= ?'])] : []),
     ]
     const values = [
@@ -912,7 +905,7 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
       ...(filter.before === undefined ? [] : [filter.before]),
       ...(filter.kind ? [filter.kind] : []),
       ...(filter.kinds ?? []),
-      ...(filter.who === undefined || filter.who === 'agent' ? [] : this.whoAliases(filter.who)),
+      ...(match ? match.values : []),
       ...(span ? [span.from, ...(span.to === null ? [] : [span.to])] : []),
     ]
     const rows = this.ctx.storage.sql
@@ -990,10 +983,22 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     return { entries: this.feed(after, filter), last: Number(last) }
   }
 
-  private whoAliases(who: string): string[] {
-    const aliases = new Set<string>([who])
+  private sessionSince(): number {
+    return Number(
+      this.ctx.storage.sql
+        .exec<{ seq: number | null }>("SELECT MAX(seq) AS seq FROM feed WHERE who IS NULL AND kind = 'status' AND text LIKE 'Started a fresh agent session:%'")
+        .one().seq ?? 0,
+    )
+  }
+
+  private whoAliases(who: string): { exact: string[]; fallback: string[] } {
+    const exact = new Set<string>([who])
+    const fallback = new Set<string>()
     const cached = this.ctx.storage.kv.get<{ list?: readonly Runtime.Subagent[] }>('subagents')?.list
-    if (!cached?.length) return [...aliases]
+    if (!cached?.length) {
+      if (/^subagent \d+$/.test(who)) return { exact: [], fallback: [who] }
+      return { exact: [...exact], fallback: [] }
+    }
     const roles = new Map<string, number>()
     for (const branch of cached) {
       const base = branch.role.trim() || `subagent ${branch.agent_id}`
@@ -1001,17 +1006,32 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     }
     for (const branch of cached) {
       const base = branch.role.trim() || `subagent ${branch.agent_id}`
-      const fallback = `subagent ${branch.agent_id}`
+      const generic = `subagent ${branch.agent_id}`
       const numbered = `${base} #${branch.agent_id}`
       const canonical = (roles.get(base) ?? 0) > 1 ? numbered : base
-      if (who === canonical || who === base || who === numbered || who === fallback) {
-        aliases.add(canonical)
-        aliases.add(base)
-        aliases.add(numbered)
-        aliases.add(fallback)
+      if (who === canonical || who === base || who === numbered || who === generic) {
+        if (canonical !== generic) exact.add(canonical)
+        if (base !== generic) exact.add(base)
+        if (numbered !== generic) exact.add(numbered)
+        fallback.add(generic)
       }
     }
-    return [...aliases]
+    for (const generic of fallback) exact.delete(generic)
+    if (/^subagent \d+$/.test(who) && !exact.size) fallback.add(who)
+    return { exact: [...exact], fallback: [...fallback] }
+  }
+
+  private whoClause(who: string, since: () => number): { sql: string; values: (string | number)[] } {
+    if (who === 'agent') return { sql: 'who IS NULL', values: [] }
+    const { exact, fallback } = this.whoAliases(who)
+    if (!fallback.length) return { sql: `who IN (${exact.map(() => '?').join(', ')})`, values: exact }
+    const floor = since()
+    const fallbackSql = `(who IN (${fallback.map(() => '?').join(', ')}) AND seq >= ?)`
+    if (!exact.length) return { sql: fallbackSql, values: [...fallback, floor] }
+    return {
+      sql: `(who IN (${exact.map(() => '?').join(', ')}) OR ${fallbackSql})`,
+      values: [...exact, ...fallback, floor],
+    }
   }
 
   lanes(whos: readonly string[], limit: number, detailCap: number = Limits.Operations.laneDetailChars): { lanes: Record<string, Entry[]>; last: number } {
@@ -1019,22 +1039,18 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     const last = Number(sql.exec<{ seq: number | null }>('SELECT MAX(seq) AS seq FROM feed').one().seq ?? 0)
     const lanes: Record<string, Entry[]> = {}
     const unique = [...new Set(whos)].slice(0, Limits.Operations.lanesMost)
+    let floor: number | undefined
+    const since = () => (floor ??= this.sessionSince())
     for (const who of unique) {
-      const names = who === 'agent' ? [] : this.whoAliases(who)
-      const rows = (
-        who === 'agent'
-          ? sql.exec<Record<string, SqlStorageValue>>(
-              'SELECT seq, at, kind, text, substr(detail, 1, ?) AS detail, who, event FROM feed WHERE who IS NULL ORDER BY seq DESC LIMIT ?',
-              detailCap,
-              limit,
-            )
-          : sql.exec<Record<string, SqlStorageValue>>(
-              `SELECT seq, at, kind, text, substr(detail, 1, ?) AS detail, who, event FROM feed WHERE who IN (${names.map(() => '?').join(', ')}) ORDER BY seq DESC LIMIT ?`,
-              detailCap,
-              ...names,
-              limit,
-            )
-      ).toArray()
+      const match = this.whoClause(who, since)
+      const rows = sql
+        .exec<Record<string, SqlStorageValue>>(
+          `SELECT seq, at, kind, text, substr(detail, 1, ?) AS detail, who, event FROM feed WHERE ${match.sql} ORDER BY seq DESC LIMIT ?`,
+          detailCap,
+          ...match.values,
+          limit,
+        )
+        .toArray()
       const entries = rows.reverse().map(Feed.entry)
       lanes[who] = who === 'agent' ? entries : entries.map((entry) => ({ ...entry, who }))
     }

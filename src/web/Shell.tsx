@@ -1,16 +1,18 @@
 import { type ReactNode, type TouchEvent, useEffect, useRef, useState } from 'react'
-import type { Config, Listing, Summary } from '../shared/Api.ts'
+import type { Config, Detail, Listing, Summary } from '../shared/Api.ts'
 import * as Limits from '../shared/Limits.ts'
 import { decimal } from '../shared/Memo.ts'
 import * as Nickname from '../shared/Nickname.ts'
+import * as Setup from '../shared/Setup.ts'
 import * as Status from '../shared/Status.ts'
+import type * as Tree from '../shared/Tree.ts'
 import { Alert, explain } from './Alert.tsx'
+import * as Api from './api.ts'
 import { ConnectRow } from './Connect.tsx'
-import { signed, usd } from './format.ts'
-import * as Site from '../shared/Site.ts'
-import { useHello, Welcome } from './Hello.tsx'
+import { signed, spent, usd } from './format.ts'
 import { board } from './Home.tsx'
-import { useFunding, useWallet } from './hooks.ts'
+import { useFunding, usePoll, useWallet } from './hooks.ts'
+import * as Local from './local.ts'
 import { Inline } from './Markdown.tsx'
 import * as Now from './now.ts'
 import { Overlay } from './Overlay.tsx'
@@ -21,6 +23,89 @@ import { Opener, Palette, remember, useShortcut } from './Search.tsx'
 import { SignIn } from './SignIn.tsx'
 import * as Wallet from './wallet.ts'
 import * as Wire from './wire.ts'
+
+export type StatusTone = 'amber' | 'done' | 'idle' | 'live' | 'rose'
+
+export type SwarmState = {
+  accounts: string | null
+  badge: string
+  short: string | null
+  tone: StatusTone
+}
+
+function accountCount(count: number, noun: string, plural: string) {
+  return String(count) + ' ' + (count === 1 ? noun : plural)
+}
+
+export function swarmStatus(swarm: Summary, detail: Detail | undefined, head: Tree.Headline | undefined): SwarmState {
+  const now = Date.now()
+  const availStr = Status.spendable(detail ?? swarm)
+  const avail = Math.max(0, Number(availStr))
+  const isPlan = Setup.planned(swarm.setup)
+
+  if (detail) {
+    const described = Now.describe(detail)
+    const members = detail.lenderPool?.members ?? []
+    const lenderCount = Math.max(detail.lenders?.length ?? 0, members.length)
+    const allResting = members.length > 0 && members.every((member) => member.resting !== null && member.resting > now)
+    const accounts =
+      lenderCount > 0
+        ? allResting
+          ? accountCount(lenderCount, 'account', 'accounts') + ' resting'
+          : accountCount(lenderCount, 'account', 'accounts')
+        : isPlan
+          ? 'Runs on plan'
+          : avail > 0
+            ? spent(availStr) + ' left'
+            : 'Out of funds'
+    const short =
+      lenderCount > 0
+        ? allResting
+          ? 'resting'
+          : accountCount(lenderCount, 'plan', 'plans')
+        : isPlan
+          ? 'Plan'
+          : avail >= Limits.Money.cent
+            ? usd(availStr)
+            : avail > 0
+              ? spent(availStr)
+              : 'Out'
+
+    if (described.phase === 'working' || described.phase === 'starting') return { accounts, badge: described.badge, short, tone: 'live' }
+    if (described.phase === 'rate-limited') return { accounts, badge: 'Rate limited', short, tone: 'amber' }
+    if (described.phase === 'stuck' || described.phase === 'plan-signed-out') return { accounts, badge: described.badge, short, tone: 'amber' }
+    if (described.phase === 'goal-met') return { accounts, badge: described.badge, short, tone: 'done' }
+    if (described.phase === 'needs-money') {
+      if (lenderCount > 0 || isPlan) return { accounts, badge: allResting ? 'Rate limited' : 'Waiting', short, tone: 'amber' }
+      return { accounts, badge: 'Needs funds', short, tone: 'rose' }
+    }
+    return { accounts, badge: described.badge, short, tone: 'idle' }
+  }
+
+  const brief = Now.summary(swarm, head)
+  const hasRecorded = Number(swarm.remaining) > Number(swarm.pool) && Number(swarm.remaining) >= 1
+  const short = isPlan ? 'Plan' : avail >= Limits.Money.cent ? usd(availStr) : hasRecorded ? null : avail > 0 ? spent(availStr) : 'Out'
+  const accounts = isPlan
+    ? 'Runs on plan'
+    : avail >= Limits.Money.cent
+      ? usd(availStr) + ' left'
+      : hasRecorded
+        ? null
+        : avail > 0
+          ? spent(availStr) + ' left'
+          : 'Out of funds'
+
+  if (swarm.status === 'paused' && (swarm.why === 'stuck' || swarm.why === 'provider')) {
+    return { accounts, badge: swarm.why === 'provider' ? 'Waiting' : 'Stuck', short, tone: 'amber' }
+  }
+  if (brief.phase === 'working' || brief.phase === 'starting') return { accounts, badge: brief.badge, short, tone: 'live' }
+  if (brief.phase === 'stuck') return { accounts, badge: brief.badge, short, tone: 'amber' }
+  if (brief.phase === 'needs-money') {
+    if (hasRecorded) return { accounts, badge: 'Paused', short, tone: 'amber' }
+    return { accounts, badge: 'Needs funds', short, tone: 'rose' }
+  }
+  return { accounts, badge: brief.badge, short, tone: 'idle' }
+}
 
 export function channels(listing: Listing | undefined) {
   return board(listing).sort(
@@ -142,7 +227,10 @@ export function Account(props: { config: Config | undefined }) {
     return (
       <div className="dock-account">
         <button className="dock-row dock-signin" onClick={() => setSigning(true)} onFocus={prime} onPointerDown={prime} onPointerEnter={prime} type="button">
-          Sign in
+          <span aria-hidden="true" className="dock-glyph">
+            →
+          </span>
+          <span className="dock-name">Sign in</span>
         </button>
         {signing && <SignIn config={props.config} onClose={() => setSigning(false)} why="Post in swarms, back them and lend your AI." />}
       </div>
@@ -167,6 +255,26 @@ export function Account(props: { config: Config | undefined }) {
   )
 }
 
+function DockSwarm(props: { active: boolean; eager: boolean; head: Tree.Headline | undefined; swarm: Summary }) {
+  const swarm = props.swarm
+  const [detail] = usePoll(() => Api.swarm(swarm.id, false), null, swarm.id, props.eager || !!Local.row(swarm.id))
+  const state = swarmStatus(swarm, detail.data, props.head)
+  const tip = [swarm.title, state.badge, state.accounts].filter(Boolean).join(' · ')
+  return (
+    <li>
+      <Link className="dock-row dock-swarm" lit={props.active} title={tip} to={Nickname.path(swarm)}>
+        <i aria-hidden="true" className="dock-dot" data-tone={state.tone} />
+        <Inline className="dock-name" text={swarm.title} />
+        {state.short && (
+          <span className="dock-short" data-tone={state.tone}>
+            {state.short}
+          </span>
+        )}
+      </Link>
+    </li>
+  )
+}
+
 function Side(props: {
   config: Config | undefined
   current: string | undefined
@@ -175,61 +283,60 @@ function Side(props: {
   loading: boolean
   path: string
 }) {
-  const hello = useHello()
   return (
     <nav aria-label="Swarms" className="dock">
-      <Link className="dock-brand" label="Swarms" to="/">
-        <Mark />
-        <span aria-hidden="true">Swarms</span>
-      </Link>
-      {hello === 'new' && Site.strip(props.path) !== '/' && <Welcome />}
-      <Opener className="dock-row dock-search" label="Search swarms">
-        <svg aria-hidden="true" viewBox="0 0 16 16">
-          <circle cx="7" cy="7" r="4.5" />
-          <path d="m10.5 10.5 3 3" />
-        </svg>
-        <span aria-hidden="true">Search swarms</span>
-        <span aria-hidden="true" className="dock-key">
-          ⌘K
-        </span>
-      </Opener>
-      <ol className="dock-list" data-loading={props.loading || undefined}>
-        {props.items.map((swarm) => {
-          const brief = Now.summary(swarm, props.heads?.[swarm.id])
-          return (
-            <li key={swarm.id}>
-              <Link
-                className="dock-row dock-swarm"
-                lit={props.current === swarm.id}
-                title={swarm.title + ' — ' + brief.badge + ' · ' + Status.money(swarm)}
-                to={Nickname.path(swarm)}
-              >
-                <i aria-hidden="true" className="mood-dot dock-dot" data-mood={brief.mood} />
-                <Inline className="dock-name" text={swarm.title} />
-                <span className="dock-short" data-mood={brief.mood}>
-                  {brief.short}
-                </span>
-              </Link>
-            </li>
-          )
-        })}
-      </ol>
-      <div className="dock-actions">
-        <Link className="dock-row dock-start" lit={props.path === '/new'} to="/new">
-          <i aria-hidden="true">+</i>
-          <span>Start a swarm</span>
+      <div className="dock-top">
+        <Link className="dock-brand" label="Swarms" to="/">
+          <Mark />
+          <span aria-hidden="true">Swarms</span>
         </Link>
-        {props.config?.ownAi !== false && (
-          <Link className="dock-row dock-ai" lit={props.path === '/me/ai'} to="/me/ai">
-            <span aria-hidden="true" className="dock-glyph">
-              ✦
-            </span>
-            <span className="dock-name">Your AI</span>
-            <span className="dock-meta">Plans</span>
-          </Link>
-        )}
+        <Opener className="dock-row dock-search" label="Search swarms">
+          <svg aria-hidden="true" viewBox="0 0 16 16">
+            <circle cx="7" cy="7" r="4.5" />
+            <path d="m10.5 10.5 3 3" />
+          </svg>
+          <span aria-hidden="true" className="dock-name">
+            Search swarms
+          </span>
+          <span aria-hidden="true" className="dock-key">
+            ⌘K
+          </span>
+        </Opener>
       </div>
-      <Account config={props.config} />
+      <div className="dock-body">
+        {props.items.length > 0 && <div className="dock-section">Swarms</div>}
+        <ol className="dock-list" data-loading={props.loading || undefined}>
+          {props.items.map((swarm, index) => (
+            <DockSwarm
+              active={props.current === swarm.id}
+              eager={index < Limits.WebHome.liveMost}
+              head={props.heads?.[swarm.id]}
+              key={swarm.id}
+              swarm={swarm}
+            />
+          ))}
+        </ol>
+      </div>
+      <div className="dock-foot">
+        <div className="dock-actions">
+          <Link className="dock-row dock-start" lit={props.path === '/new'} to="/new">
+            <span aria-hidden="true" className="dock-glyph">
+              +
+            </span>
+            <span className="dock-name">Start a swarm</span>
+          </Link>
+          {props.config?.ownAi !== false && (
+            <Link className="dock-row dock-ai" lit={props.path === '/me/ai'} to="/me/ai">
+              <span aria-hidden="true" className="dock-glyph">
+                ✦
+              </span>
+              <span className="dock-name">Your AI</span>
+              <span className="dock-meta">Plans</span>
+            </Link>
+          )}
+        </div>
+        <Account config={props.config} />
+      </div>
     </nav>
   )
 }

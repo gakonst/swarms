@@ -67,7 +67,14 @@ export function Head(props: {
   swarm: Detail
 }) {
   const [open, setOpen] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const more = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    return () => {
+      if (copyTimer.current) clearTimeout(copyTimer.current)
+    }
+  }, [])
   useEffect(() => {
     if (!open) return
     const away = (event: PointerEvent) => {
@@ -100,10 +107,25 @@ export function Head(props: {
       <div className="head-inner">
         <div className="head-top">
           <div className="head-name">
-            <h1 className="head-title">
-              <Inline text={swarm.title} />
-            </h1>
-            <p className="head-line" data-out={out || undefined}>
+            <div className="head-title-row">
+              <h1 className="head-title">
+                <Inline text={swarm.title} />
+              </h1>
+              <div className="head-more" ref={more}>
+                <button aria-expanded={open} aria-haspopup="menu" aria-label="More" className="head-dots" onClick={() => setOpen(!open)} type="button">
+                  ⋯
+                </button>
+                <div className="head-menu" hidden={!open} onClick={() => setOpen(false)} role="menu">
+                  {props.onBack && (
+                    <button className="head-item" onClick={(event) => props.onBack?.(event.currentTarget)} role="menuitem" type="button">
+                      Back it
+                    </button>
+                  )}
+                  {props.children}
+                </div>
+              </div>
+            </div>
+            <div className="head-line" data-out={out || undefined}>
               <span className="head-state" data-mood={described.mood}>
                 <i aria-hidden="true" />
                 {described.badge}
@@ -117,27 +139,20 @@ export function Head(props: {
                 ))}
               {swarm.wallet && (
                 <button
-                  className="head-fact"
-                  onClick={() => void navigator.clipboard?.writeText(swarm.wallet!)}
+                  className="head-wallet"
+                  data-copied={copied || undefined}
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(swarm.wallet!)
+                    setCopied(true)
+                    if (copyTimer.current) clearTimeout(copyTimer.current)
+                    copyTimer.current = setTimeout(() => setCopied(false), Limits.WebScroll.flashMs)
+                  }}
                   title={'Swarm wallet: ' + swarm.wallet + ' (click to copy)'}
                   type="button"
                 >
-                  {swarm.wallet.slice(0, Limits.Wallet.shortPrefix) + '…' + swarm.wallet.slice(-Limits.Wallet.shortSuffix)}
+                  {copied ? 'Copied' : swarm.wallet.slice(0, Limits.Wallet.shortPrefix) + '…' + swarm.wallet.slice(-Limits.Wallet.shortSuffix)}
                 </button>
               )}
-            </p>
-          </div>
-          <div className="head-more" ref={more}>
-            <button aria-expanded={open} aria-haspopup="menu" aria-label="More" className="head-dots" onClick={() => setOpen(!open)} type="button">
-              ⋯
-            </button>
-            <div className="head-menu" hidden={!open} onClick={() => setOpen(false)} role="menu">
-              {props.onBack && (
-                <button className="head-item" onClick={(event) => props.onBack?.(event.currentTarget)} role="menuitem" type="button">
-                  Back it
-                </button>
-              )}
-              {props.children}
             </div>
           </div>
         </div>

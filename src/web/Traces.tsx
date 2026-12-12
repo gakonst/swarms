@@ -45,7 +45,7 @@ const marks = {
   funds: '$',
   machine: '▣',
   message: '❯',
-  output: '‹',
+  output: '↳',
   status: '·',
   steer: '➤',
   thinking: '∴',
@@ -68,12 +68,13 @@ function Trail(props: {
   item?: number | undefined
   kept: Capped<string, Kept> | Map<string, Kept>
   lane?: boolean
+  onCount?: ((count: number) => void) | undefined
   rev?: number | undefined
   stir: number
   turn?: number | undefined
   who: string | undefined
 }) {
-  const { id, item, turn, who } = props
+  const { id, item, onCount, turn, who } = props
   const cacheKey = `${id}:${who ?? ''}:${turn ?? ''}:${item ?? ''}`
   const scope = { ...(who === undefined ? {} : { who }), ...(turn === undefined ? {} : { turn }), ...(item === undefined ? {} : { item }) }
   const stepped = turn !== undefined || item !== undefined
@@ -202,6 +203,10 @@ function Trail(props: {
   const rows = useMemo(() => Trace.rows(entries ?? []), [entries])
 
   useEffect(() => {
+    if (loaded) onCount?.(rows.length)
+  }, [loaded, onCount, rows.length])
+
+  useEffect(() => {
     if (!loaded || busy || !earlier || rows.length >= Limits.WebTraces.filledRows || filled.current >= Limits.WebTraces.fills) return
     filled.current += 1
     back()
@@ -270,23 +275,40 @@ function Trail(props: {
         )}
         {rows.length > 0 && (
           <ol className="trace-rows">
-            {rows.map((row) => (
-              <li data-kind={row.kind} data-open={open === row.seq || undefined} key={row.seq}>
-                <button
-                  aria-expanded={open === row.seq}
-                  onClick={() => setOpen(open === row.seq ? undefined : row.seq)}
-                  title={`${day(row.at, now)} ${clock(row.at)}`}
-                  type="button"
-                >
-                  <time>{clock(row.at).slice(0, Limits.WebTraces.clockChars)}</time>
-                  {!props.lane && <b>{named(row.who)}</b>}
-                  <i aria-hidden="true">{marks[row.kind]}</i>
-                  <span>{row.text}</span>
-                  {row.count > 1 && <em>×{row.count.toLocaleString('en-US')}</em>}
-                </button>
-                {open === row.seq && <pre>{Trace.shown(row)}</pre>}
-              </li>
-            ))}
+            {rows.map((row, index) => {
+              const shownRow = Trace.display(row)
+              const prev = index > 0 ? rows[index - 1] : undefined
+              const paired = row.kind === 'output' && prev?.kind === 'tool' && prev.who === row.who
+              const expandable = Boolean(row.detail)
+              const opened = open === row.seq
+              return (
+                <li data-detail={expandable || undefined} data-kind={row.kind} data-open={opened || undefined} data-paired={paired || undefined} key={row.seq}>
+                  <button
+                    aria-expanded={opened}
+                    onClick={() => setOpen(opened ? undefined : row.seq)}
+                    title={`${day(row.at, now)} ${clock(row.at)}`}
+                    type="button"
+                  >
+                    <time>{clock(row.at).slice(0, Limits.WebTraces.clockChars)}</time>
+                    {!props.lane && <b>{named(row.who)}</b>}
+                    <i aria-hidden="true">{marks[row.kind]}</i>
+                    <span className="trace-body">
+                      {shownRow.badge && <code className="trace-badge">{shownRow.badge}</code>}
+                      {shownRow.text && <span className="trace-text">{shownRow.text}</span>}
+                    </span>
+                    <span className="trace-tail">
+                      {row.count > 1 && <em>×{row.count.toLocaleString('en-US')}</em>}
+                      {expandable && (
+                        <small aria-hidden="true" className="trace-chevron">
+                          {opened ? '▾' : '▸'}
+                        </small>
+                      )}
+                    </span>
+                  </button>
+                  {opened && <pre>{Trace.shown(row)}</pre>}
+                </li>
+              )
+            })}
           </ol>
         )}
         {streams.map(([name, stream]) => (
@@ -371,8 +393,11 @@ export function Traces(props: {
   word: Status.Word
 }) {
   const titleId = useId()
-  const [focus, setFocus] = useState<string | undefined>(props.focus)
+  const [selected, setSelected] = useState<string>(props.focus ?? agent)
+  const [second, setSecond] = useState<string | undefined>(undefined)
+  const [split, setSplit] = useState(false)
   const [finished, setFinished] = useState(false)
+  const [counts, setCounts] = useState<Record<string, number>>({})
   const bootLanes = useMemo(() => seeded<Lanes>(`traces:${props.id}`) ?? Local.value<Lanes>(`traces:${props.id}`), [props.id])
   const [batchRev, setBatchRev] = useState(0)
   const [batching, setBatching] = useState(false)
@@ -393,9 +418,12 @@ export function Traces(props: {
   const following = props.running && props.visible && shown
   const hub = useHub(props.id, following, initialTip)
   useEffect(() => {
-    setFocus(props.focus)
+    setSelected(props.focus ?? agent)
+    setSecond(undefined)
+    setSplit(false)
     setFinished(false)
-  }, [props.id])
+    setCounts({})
+  }, [props.id, props.focus])
   const crew = (props.branches ?? []).filter((branch) => branch.parent === null)
   const fallbackModel = props.setup?.model ?? Setup.fable
   const lane = (branch: Branch): Lane => ({
@@ -417,8 +445,16 @@ export function Traces(props: {
   const active = crew.filter((branch) => moving(branch.state)).map(lane)
   const done = crew.filter((branch) => !moving(branch.state)).map(lane)
   const all = [lead, ...active, ...done]
-  const picked = focus === undefined ? undefined : all.find((item) => item.who === focus)
-  const lanes = picked ? [picked] : [lead, ...active, ...(finished ? done : [])]
+  const tabs = [lead, ...active, ...(finished ? done : [])]
+  const primary = all.find((item) => item.who === selected) ?? lead
+  const pair = split
+    ? (all.find((item) => item.who === second && item.who !== primary.who) ??
+      active.find((item) => item.who !== primary.who) ??
+      done.find((item) => item.who !== primary.who))
+    : undefined
+  const lanes = pair ? [primary, pair] : [primary]
+  const layout = lanes.length > 1 ? 'split' : 'single'
+  const canSplit = !props.focus && all.length > 1
   const wantedWhos = useMemo(() => [...new Set(lanes.map((item) => item.who))], [lanes.map((item) => item.who).join(',')])
   const wantedKey = wantedWhos.join(',')
   const missingBatch = wantedWhos.some((who) => !keptLanes.has(laneCacheKey(props.id, who)))
@@ -450,55 +486,131 @@ export function Traces(props: {
       alive = false
     }
   }, [props.id, wantedKey])
+  const recordCount = useCallback((who: string, count: number) => {
+    setCounts((current) => (current[who] === count ? current : { ...current, [who]: count }))
+  }, [])
+  const loadedCount = (who: string) => {
+    if (counts[who] !== undefined) return counts[who]
+    const cached = keptLanes.get(laneCacheKey(props.id, who))?.entries
+    if (cached) return Trace.rows(cached).length
+    const seededEntries = bootLanes?.lanes[who]
+    return seededEntries ? Trace.rows(seededEntries).length : undefined
+  }
+  const pickTab = (who: string) => {
+    if (!split) {
+      setSelected(who)
+      return
+    }
+    if (who === primary.who) return
+    if (pair && who === pair.who) {
+      setSelected(pair.who)
+      setSecond(primary.who)
+      return
+    }
+    setSecond(primary.who)
+    setSelected(who)
+  }
   return (
-    <section aria-labelledby={titleId} className="traces" data-lanes={lanes.length}>
+    <section aria-labelledby={titleId} className="traces" data-lanes={lanes.length} data-layout={layout}>
       <header className="traces-head">
-        <h2 id={titleId}>{picked ? picked.title : 'Threads'}</h2>
-        <span className="traces-state" data-mood={state(props.word)}>
-          {props.label ?? Status.pill(props.word)}
-        </span>
-        <nav aria-label="Threads" className="traces-who">
-          {picked && all.length > 1 && (
-            <button onClick={() => setFocus(undefined)} type="button">
-              ← All {all.length} threads
-            </button>
-          )}
-          {!picked && done.length > 0 && (
-            <button aria-pressed={finished} data-quiet onClick={() => setFinished(!finished)} type="button">
+        <div className="traces-title">
+          <h2 id={titleId}>{pair ? `${primary.title} · ${pair.title}` : primary.title}</h2>
+          <span className="traces-state" data-mood={state(props.word)}>
+            {props.label ?? Status.pill(props.word)}
+          </span>
+        </div>
+        <div className="traces-controls">
+          {!props.focus && done.length > 0 && (
+            <button aria-pressed={finished} className="traces-toggle" data-quiet onClick={() => setFinished(!finished)} type="button">
               {finished ? 'Hide finished' : `Show ${done.length} finished`}
             </button>
           )}
-        </nav>
-      </header>
-      <div className="trace-lanes">
-        {lanes.map((item) => (
-          <article className="trace-lane" data-state={item.state} key={item.key}>
+          {canSplit && (
             <button
-              aria-pressed={picked !== undefined}
-              className="trace-lane-head"
-              onClick={() => setFocus(picked ? undefined : item.who)}
-              title={picked ? 'Back to every thread' : 'Open this thread on its own'}
+              aria-pressed={split}
+              className="traces-toggle"
+              onClick={() => {
+                if (!split && !second) {
+                  const other = active.find((item) => item.who !== primary.who) ?? done.find((item) => item.who !== primary.who)
+                  if (other) setSecond(other.who)
+                }
+                setSplit(!split)
+              }}
               type="button"
             >
-              <i aria-hidden="true" />
-              <b>{item.title}</b>
-              {item.spec && <span>{item.spec}</span>}
-              {item.spent && Number(item.spent) > 0 && <em>{spent(item.spent)}</em>}
+              Split (2-up)
             </button>
-            <Trail
-              following={following && moving(item.state)}
-              hub={hub}
-              id={props.id}
-              defer={batching || missingBatch}
-              kept={keptLanes}
-              key={`${props.id}:${item.who}`}
-              lane
-              rev={batchRev}
-              stir={props.stir}
-              who={item.who}
-            />
-          </article>
-        ))}
+          )}
+        </div>
+      </header>
+      {!props.focus && tabs.length > 1 && (
+        <nav aria-label="Threads" className="traces-who">
+          {tabs.map((item) => {
+            const isPrimary = item.who === primary.who
+            const isSecondary = pair !== undefined && item.who === pair.who
+            const count = loadedCount(item.who)
+            return (
+              <button
+                aria-pressed={isPrimary || isSecondary}
+                className="traces-tab"
+                data-secondary={isSecondary || undefined}
+                data-state={item.state}
+                key={item.key}
+                onClick={() => pickTab(item.who)}
+                type="button"
+              >
+                <i aria-hidden="true" />
+                <b>{item.title}</b>
+                {item.spec && <span className="traces-tab-spec">{item.spec}</span>}
+                {item.spent && Number(item.spent) > 0 && <em className="traces-tab-spent">{spent(item.spent)}</em>}
+                {count !== undefined && count > 0 && <small className="traces-tab-count">{count}</small>}
+              </button>
+            )
+          })}
+        </nav>
+      )}
+      <div className="trace-lanes">
+        {lanes.map((item) => {
+          const count = loadedCount(item.who)
+          return (
+            <article className="trace-lane" data-state={item.state} key={item.key}>
+              <header className="trace-lane-head">
+                <i aria-hidden="true" />
+                <b>{item.title}</b>
+                {item.spec && <span className="trace-lane-spec">{item.spec}</span>}
+                <span className="trace-lane-meta">
+                  {item.spent && Number(item.spent) > 0 && <em>{spent(item.spent)}</em>}
+                  {count !== undefined && count > 0 && <small>{count} steps</small>}
+                  {pair && (
+                    <button
+                      className="trace-lane-focus"
+                      onClick={() => {
+                        setSelected(item.who)
+                        setSplit(false)
+                      }}
+                      type="button"
+                    >
+                      Focus
+                    </button>
+                  )}
+                </span>
+              </header>
+              <Trail
+                defer={batching || missingBatch}
+                following={following && moving(item.state)}
+                hub={hub}
+                id={props.id}
+                kept={keptLanes}
+                key={`${props.id}:${item.who}`}
+                lane
+                onCount={(next) => recordCount(item.who, next)}
+                rev={batchRev}
+                stir={props.stir}
+                who={item.who}
+              />
+            </article>
+          )
+        })}
       </div>
     </section>
   )

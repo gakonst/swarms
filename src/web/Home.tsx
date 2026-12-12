@@ -1,9 +1,10 @@
 import { type KeyboardEvent, lazy, type ReactNode, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Config, Hall, Listing, Said, Summary, Thought } from '../shared/Api.ts'
 import * as Ask from '../shared/Ask.ts'
+import * as Limits from '../shared/Limits.ts'
 import * as Mention from '../shared/Mention.ts'
-import type { Problem } from '../shared/ResearchBrief.ts'
 import * as Nickname from '../shared/Nickname.ts'
+import type { Problem } from '../shared/ResearchBrief.ts'
 import * as Setup from '../shared/Setup.ts'
 import * as Status from '../shared/Status.ts'
 import * as Topic from '../shared/Topic.ts'
@@ -20,13 +21,11 @@ import { code } from './pay.ts'
 import { open as openProblems, problems } from './research.ts'
 import { Avatar, tint } from './Room.tsx'
 import { href, Link } from './router.tsx'
-import * as Now from './now.ts'
-import { Account, channels, Mark } from './Shell.tsx'
+import { Account, channels, Mark, swarmStatus } from './Shell.tsx'
 import { SignIn } from './SignIn.tsx'
 import { Username } from './Username.tsx'
 import * as Wallet from './wallet.ts'
 import * as Wire from './wire.ts'
-import * as Limits from '../shared/Limits.ts'
 import './home.css'
 
 const filters = [
@@ -43,6 +42,43 @@ const aliases: Record<string, Filter> = { fuel: 'money', live: 'running', new: '
 const least = 1
 
 type Doing = { at: number; text: string }
+
+const internalPath = /(`?)\/(?:workspace|w|tmp|var\/tmp|private\/tmp|sandbox|root|home\/[^/\s`]+|Users\/[^/\s`]+)(?:\/[^\s`'"()[\]{}<>,;]+)*\/?(`?)/g
+
+const hashSegment = /^(?:[a-z][a-z0-9_-]*-)?[0-9a-f]{6,}$/i
+
+function humanPath(raw: string) {
+  const parts = raw.replace(/\/+$/, '').split('/').filter(Boolean)
+  const drop = parts[0] === 'home' || parts[0] === 'Users' || parts[0] === 'var' || parts[0] === 'private' ? 2 : 1
+  const rest = parts.slice(drop)
+  const kept = rest.filter((part, index) => !(hashSegment.test(part) && index < rest.length - 1))
+  if (!kept.length || (kept.length === 1 && hashSegment.test(kept[0]!))) return 'the workspace'
+  return kept.slice(-2).join('/')
+}
+
+function cleanPaths(text: string) {
+  return text
+    .replace(internalPath, (match, open: string, close: string) => {
+      const inner = match.slice(open.length, close.length ? -close.length : undefined)
+      const trailing = /[.:;!?]+$/.exec(inner)?.[0] ?? ''
+      const body = trailing ? inner.slice(0, -trailing.length) : inner
+      const label = humanPath(body)
+      return open && close ? open + label + close + trailing : label + trailing
+    })
+    .replace(/\s+([.,;:!?])/g, '$1')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+}
+
+function previewOf(swarm: Summary) {
+  const source = swarm.answer?.text ? cleanPaths(swarm.answer.text) : swarm.goal ? cleanPaths(swarm.goal) : ''
+  if (!source) return null
+  const split = Topic.splitTitle(source)
+  if (!split.title) return source
+  if (!split.detail) return split.title
+  const joiner = /[.!?…]$/.test(split.title) ? ' ' : ' — '
+  return split.title + joiner + split.detail.replace(/\s+/g, ' ').trim()
+}
 
 function asked() {
   const query = here().searchParams
@@ -105,7 +141,7 @@ function useDoing(swarms: readonly Summary[]) {
 function told(swarm: Summary, head: Tree.Headline | undefined, said: Doing | undefined): Doing | null {
   if (said) return said
   if (head) return { at: head.lastProvenAt ?? swarm.updatedAt, text: `${head.proven} proven · ${head.inFlight} in flight` }
-  return swarm.answer && !swarm.answer.done ? { at: swarm.answer.at, text: lead(swarm.answer.text, swarm.title) } : null
+  return swarm.answer && !swarm.answer.done ? { at: swarm.answer.at, text: cleanPaths(lead(swarm.answer.text, swarm.title)) } : null
 }
 
 function Activity(props: { doing: Doing | undefined; head: Tree.Headline | undefined; now: number; swarm: Summary }) {
@@ -359,19 +395,19 @@ function Found(props: { head: Tree.Headline | undefined; swarm: Summary }) {
   const swarm = props.swarm
   const [detail] = usePoll(() => Api.swarm(swarm.id, false), null, swarm.id)
   const counts = detail.data?.board?.counts
-  const brief = Now.summary(swarm, props.head)
-  const money = Status.money(swarm)
-  const showMoney = brief.phase !== 'needs-money' || money !== 'Out of money'
+  const state = swarmStatus(swarm, detail.data, props.head)
   const tally = props.head ? Ask.tally(props.head.proven, props.head.deadEnds) : counts ? Ask.tally(counts.done, counts.dead) : undefined
   return (
     <Link className="home-card" to={Nickname.path(swarm)}>
-      <Inline className="home-card-name" text={swarm.title} />
-      <span className="home-meta home-card-meta">
-        <span className="home-state" data-mood={brief.mood}>
-          <i aria-hidden="true" className="mood-dot" data-mood={brief.mood} />
-          {brief.badge}
+      <span className="home-card-top">
+        <Inline className="home-card-name" text={swarm.title} />
+        <span className="home-pill" data-tone={state.tone}>
+          <i aria-hidden="true" className="home-pill-dot" />
+          {state.badge}
         </span>
-        {showMoney && <span>{money}</span>}
+      </span>
+      <span className="home-meta home-card-meta">
+        {state.accounts && <span>{state.accounts}</span>}
         {tally && <span>{tally}</span>}
       </span>
     </Link>
@@ -380,32 +416,42 @@ function Found(props: { head: Tree.Headline | undefined; swarm: Summary }) {
 
 function LiveCard(props: { head: Tree.Headline | undefined; swarm: Summary }) {
   const swarm = props.swarm
-  const brief = Now.summary(swarm, props.head)
-  const money = Status.money(swarm)
-  const showMoney = brief.phase !== 'needs-money' || money !== 'Out of money'
-  const tally = props.head ? Ask.tally(props.head.proven, props.head.deadEnds) : undefined
+  const [detail] = usePoll(() => Api.swarm(swarm.id, false), null, swarm.id)
+  const state = swarmStatus(swarm, detail.data, props.head)
+  const counts = detail.data?.board?.counts
+  const doneCount = props.head ? props.head.proven : counts?.done
   const model = Setup.shortModel(swarm.setup?.model)
-  const latest = swarm.answer?.text ? Topic.splitTitle(swarm.answer.text).title : null
+  const riders = swarm.contributors > 0 ? String(swarm.contributors) + (swarm.contributors === 1 ? ' rider' : ' riders') : null
+  const preview = previewOf(swarm)
+  const footer = [model, riders, state.accounts, doneCount && doneCount > 0 ? String(doneCount) + ' done' : null].filter(Boolean)
   return (
     <Link className="home-live-card" to={Nickname.path(swarm)}>
       <span className="home-live-top">
-        <span className="home-state" data-mood={brief.mood}>
-          <i aria-hidden="true" className="mood-dot" data-mood={brief.mood} />
-          {brief.badge}
-        </span>
-        <span className="home-live-money">
-          {[model, showMoney ? money : null, swarm.contributors > 0 ? String(swarm.contributors) + (swarm.contributors === 1 ? ' rider' : ' riders') : null]
-            .filter(Boolean)
-            .join(' · ')}
+        <Inline className="home-live-title" text={swarm.title} />
+        <span className="home-pill" data-tone={state.tone}>
+          <i aria-hidden="true" className="home-pill-dot" />
+          {state.badge}
         </span>
       </span>
-      <Inline className="home-live-title" text={swarm.title} />
-      {latest && (
+      {preview && (
         <span className="home-live-said">
-          <Inline text={latest} />
+          <Inline text={preview} />
         </span>
       )}
-      {tally && <span className="home-meta home-live-tally">{tally}</span>}
+      {footer.length > 0 && (
+        <span className="home-live-foot">
+          {footer.map((item, index) => (
+            <span className="home-live-stat" key={item}>
+              {index > 0 && (
+                <i aria-hidden="true" className="home-live-sep">
+                  ·
+                </i>
+              )}
+              {item}
+            </span>
+          ))}
+        </span>
+      )}
     </Link>
   )
 }
@@ -706,46 +752,45 @@ export function Home(props: { config: Config | undefined }) {
         </header>
         <div className="home-hero">
           <div className="home-center">
-            <div className="home-head">
-              <h1 className="home-title">Pool your idle AI on a breakthrough</h1>
-              <p className="home-lede">SETI@home for unused AI tokens. Lend your plan, your agent or $1+, and a swarm takes on one hard problem in public.</p>
+            <div className="home-composer">
+              <div className="home-head">
+                <h1 className="home-title">Pool your idle AI on a breakthrough</h1>
+                <p className="home-lede">SETI@home for unused AI tokens. Lend your plan, your agent or $1+, and a swarm takes on one hard problem in public.</p>
+              </div>
+              {bar}
+              {typed ? <Hints listing={listing} onSend={send} onStart={start} text={text} /> : <Ideas ideas={Ask.ideas(listing, '')} onStart={fill} />}
             </div>
-            {bar}
-            {typed ? (
-              <Hints listing={listing} onSend={send} onStart={start} text={text} />
-            ) : (
-              <>
-                <Ideas ideas={Ask.ideas(listing, '')} onStart={fill} />
-                {active.length > 0 && (
-                  <section aria-label="Active swarms right now" className="home-live">
-                    <div className="home-live-head">
-                      <h2>Active swarms</h2>
-                      <Link className="home-live-all" to="/ideas">
-                        All swarms <span aria-hidden="true">→</span>
-                      </Link>
-                    </div>
-                    <div className="home-live-grid">
-                      {active.map((swarm) => (
-                        <LiveCard head={heads[swarm.id]} key={swarm.id} swarm={swarm} />
-                      ))}
-                    </div>
-                  </section>
-                )}
-              </>
+            {!typed && active.length > 0 && (
+              <section aria-label="Active swarms right now" className="home-live">
+                <div className="home-live-head">
+                  <h2>Active swarms</h2>
+                  <Link className="home-live-all" to="/ideas">
+                    All swarms <span aria-hidden="true">→</span>
+                  </Link>
+                </div>
+                <div className="home-live-grid">
+                  {active.map((swarm) => (
+                    <LiveCard head={heads[swarm.id]} key={swarm.id} swarm={swarm} />
+                  ))}
+                </div>
+              </section>
             )}
-            <footer className="home-foot">
-              <p className="home-meta home-foot-line">
-                {listing && <span>{Ask.totals(listing)}</span>}
-                {latest && (
-                  <>
-                    {listing && <span aria-hidden="true">·</span>}
-                    <button className="home-link" onClick={() => setChatting(true)} type="button">
-                      #general: {quoted(latest.text)}
-                    </button>
-                  </>
-                )}
-              </p>
-            </footer>
+            {(listing || latest) && (
+              <footer className="home-foot">
+                <div className="home-foot-bar">
+                  {listing && <span className="home-foot-stats">{Ask.totals(listing)}</span>}
+                  {latest && (
+                    <>
+                      {listing && <span aria-hidden="true" className="home-foot-sep" />}
+                      <button className="home-foot-link" onClick={() => setChatting(true)} type="button">
+                        <span className="home-foot-chan">#general</span>
+                        <span className="home-foot-msg">{quoted(latest.text)}</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              </footer>
+            )}
           </div>
         </div>
         {opening.at === 'start' && (

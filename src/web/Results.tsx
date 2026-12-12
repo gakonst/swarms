@@ -116,8 +116,30 @@ export function Results(props: {
 
   if (!props.artifacts)
     return (
-      <div aria-busy="true" className="results">
-        <p className="result-quiet">Loading results…</p>
+      <div aria-busy="true" className="results result-loading">
+        <span className="sr-only">Loading results…</span>
+        <div aria-hidden="true" className="result-metrics result-skeleton-metrics">
+          <div className="result-skeleton-cell">
+            <span className="result-skeleton-bar" data-w="short" />
+            <span className="result-skeleton-bar" data-w="value" />
+          </div>
+          <div className="result-skeleton-cell">
+            <span className="result-skeleton-bar" data-w="short" />
+            <span className="result-skeleton-bar" data-w="value" />
+          </div>
+          <div className="result-skeleton-cell">
+            <span className="result-skeleton-bar" data-w="short" />
+            <span className="result-skeleton-bar" data-w="value" />
+          </div>
+          <div className="result-skeleton-cell">
+            <span className="result-skeleton-bar" data-w="short" />
+            <span className="result-skeleton-bar" data-w="value" />
+          </div>
+        </div>
+        <div aria-hidden="true" className="result-skeleton-cards">
+          <div className="result-skeleton-card" />
+          <div className="result-skeleton-card" />
+        </div>
       </div>
     )
 
@@ -147,9 +169,10 @@ export function Results(props: {
       </dl>
 
       <section aria-labelledby="made-title" className="result-section">
-        <h2 className={made.length ? undefined : 'sr-only'} id="made-title">
-          {made.length ? `Artifacts (${made.length})` : 'Results'}
-        </h2>
+        <div className="result-section-head">
+          <h2 id="made-title">Artifacts</h2>
+          {made.length > 0 && <span className="result-count">{made.length}</span>}
+        </div>
         {pictured.length > 0 && (
           <ul className="made">
             {pictured.map((artifact) => (
@@ -186,19 +209,29 @@ export function Results(props: {
             ))}
           </ul>
         )}
-        {!made.length && <p className="result-quiet">Results show up here as the AI makes them.</p>}
+        {!made.length && (
+          <div className="result-empty">
+            <b>No artifacts yet</b>
+            <span>Pages, tables, and notes show up here as the swarm publishes them.</span>
+          </div>
+        )}
       </section>
 
       {(props.branches?.length ?? 0) > 0 && (
         <section aria-labelledby="explored-title" className="result-section">
-          <h2 id="explored-title">How it got here</h2>
+          <div className="result-section-head">
+            <h2 id="explored-title">How it got here</h2>
+          </div>
           <Explored branches={props.branches} progress={props.progress} running={swarm.status === 'running'} />
         </section>
       )}
 
       {asked.length > 0 && (
         <section className="result-section">
-          <h2>Backers want</h2>
+          <div className="result-section-head">
+            <h2>Backers want</h2>
+            <span className="result-count">{asked.length}</span>
+          </div>
           <ul className="asked">
             {asked.map((note) => (
               <li key={note.id}>
@@ -220,7 +253,10 @@ export function Results(props: {
       )}
 
       <section className="result-section">
-        <h2>Updates</h2>
+        <div className="result-section-head">
+          <h2>Updates</h2>
+          {items.length > 0 && <span className="result-count">{items.length}</span>}
+        </div>
         {items.length ? (
           <ol className="news">
             {shown.map((item) => (
@@ -243,7 +279,10 @@ export function Results(props: {
             ))}
           </ol>
         ) : (
-          <p className="result-quiet">No updates yet.</p>
+          <div className="result-empty">
+            <b>No updates yet</b>
+            <span>Progress notes and backing activity will appear here as the swarm runs.</span>
+          </div>
         )}
         {items.length > Limits.WebResults.shown && (
           <button className="result-link" onClick={() => setMore((current) => !current)} type="button">
@@ -254,7 +293,9 @@ export function Results(props: {
 
       {props.wishes.length > 0 && (
         <section className="result-section">
-          <h2>It needs</h2>
+          <div className="result-section-head">
+            <h2>It needs</h2>
+          </div>
           <ul className="needs">
             {props.wishes.slice(0, Limits.WebResults.wishes).map((wish, index) => (
               <li key={index}>{wish.want}</li>

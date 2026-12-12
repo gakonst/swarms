@@ -2,7 +2,6 @@ import { type KeyboardEvent, memo, type ReactNode, useCallback, useEffect, useLa
 import type { Branch, Config, Detail, Me, Member, Reaction, Replies, Room as RoomState, Said } from '../shared/Api.ts'
 import * as Answer from '../shared/Answer.ts'
 import * as Chatter from '../shared/Chatter.ts'
-import * as Crew from '../shared/Crew.ts'
 import * as Drive from '../shared/Drive.ts'
 import * as Mention from '../shared/Mention.ts'
 import type * as Tree from '../shared/Tree.ts'
@@ -170,8 +169,6 @@ type Row =
 type Entry = { at: number; said: Outbox.Shown } | { at: number; todo: Drive.Item }
 
 const todoWords: Record<Drive.ItemState, string> = { dead: 'Dead end', done: 'Done', flying: 'Working', held: 'Taken', open: 'Next' }
-
-const agentWords: Record<Crew.State, string> = { done: 'done', failed: 'failed', starved: 'out of money', stopped: 'stopped', working: 'working' }
 
 function rows(messages: readonly Outbox.Shown[], now: number, todos: readonly Drive.Item[] = [], hidden: (item: Said) => boolean = () => false): Row[] {
   const shown = messages.filter((item) => !hidden(item) && (item.author || item.artifact || item.text.startsWith('Update: ') || backing(item.text)))
@@ -825,7 +822,6 @@ export const Room = memo(function Room(props: {
   const halt = board?.halt
   const hidden = (item: Said) => !!board && (item.id === board.root || (halt?.why === 'stuck' && item.text.trim() === halt.question.trim()))
   const listed = rows(outbox.shown, now, board ? shownItems : undefined, hidden)
-  const crew = props.agents ? Crew.board(props.agents).filter((member) => member.state === 'working') : []
   const peers = board?.peers ?? []
   const cutAt = listed.map((row) => row.kind !== 'day').lastIndexOf(true)
   const folded = props.board !== undefined && !all && props.thread === undefined && cutAt > 0
@@ -1003,12 +999,25 @@ export const Room = memo(function Room(props: {
   }, [props.focus, loaded, messages.length])
   const stuck = halt?.why === 'stuck' && !archived ? Drive.plain(Drive.reason(halt)).replace(/^Stuck, here's why:\s*/, '') : undefined
   const active = Activity.activeThreads(props.swarm, props.agents)
+  const waitingReset = statusNow.phase === 'rate-limited'
+  const crewPaused =
+    waitingReset ||
+    statusNow.phase === 'needs-money' ||
+    statusNow.phase === 'paused' ||
+    statusNow.phase === 'stuck' ||
+    statusNow.phase === 'plan-signed-out' ||
+    statusNow.phase === 'capped' ||
+    statusNow.phase === 'not-started' ||
+    statusNow.phase === 'goal-met'
+  const threadStatus = waitingReset ? 'waiting' : crewPaused ? 'paused' : 'live'
+  const threadStatusWord = waitingReset ? 'Waiting for reset' : crewPaused ? 'Paused' : 'Working'
+  const showCrewBar = !archived && props.board === undefined && (active.threads.length > 0 || active.done > 0 || active.queued > 0)
   const workerByItem = new Map((props.swarm.board?.workers ?? []).map((worker) => [worker.item, worker]))
   const peerById = new Map(peers.map((peer) => [peer.id, peer]))
   const todoLabel = (item: Drive.Item) => {
     const worker = workerByItem.get(item.id)
-    if (worker) return 'Worker thread · ' + duration(Math.max(0, now - worker.startedAt))
-    if (item.state === 'flying') return item.turn === null ? 'Worker thread' : 'Lead AI · working'
+    if (worker) return crewPaused ? threadStatusWord : 'Worker thread · ' + duration(Math.max(0, now - worker.startedAt))
+    if (item.state === 'flying') return crewPaused ? threadStatusWord : item.turn === null ? 'Worker thread' : 'Lead AI · working'
     if (item.state === 'held' && item.holder) {
       const peer = peerById.get(item.holder.agent)
       const owner = peer ? ' (' + named(peer.owner) + ')' : ''
@@ -1179,20 +1188,41 @@ export const Room = memo(function Room(props: {
   return (
     <section aria-label="Chat" className="chat">
       {props.now && props.now.phase !== 'archived' && (
-        <div className="nowbar" data-mood={props.now.mood} role="status">
-          <div className="nowbar-shell">
-            <div className="nowbar-row">
-              <i aria-hidden="true" className="nowbar-dot" />
-              <p className="nowbar-text">{props.now.headline}</p>
-              <div className="nowbar-acts">
+        <div className="room-notice" data-mood={props.now.mood} data-phase={props.now.phase} role="status">
+          <div className="room-notice-inner">
+            <div className="room-notice-row">
+              <div className="room-notice-main">
+                <i aria-hidden="true" className="room-notice-dot" />
+                <p className="room-notice-text" title={props.now.headline}>
+                  {props.now.headline}
+                </p>
+                {props.now.pool && props.now.pool.length > 0 && (
+                  <div aria-label="Subscription pool" className="room-notice-pool">
+                    {props.now.pool.map((slot) => (
+                      <span
+                        className="room-notice-chip"
+                        data-state={slot.state}
+                        key={slot.rider}
+                        title={slot.state === 'resting' && slot.until ? 'Limit resets at ' + minute(slot.until) : undefined}
+                      >
+                        <i aria-hidden="true" />
+                        {slot.label === 'You' ? 'You' : named(slot.rider)}
+                        {' · '}
+                        {slot.state === 'resting' && slot.until ? minute(slot.until) : slot.state === 'active' ? 'running' : 'ready'}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <div className="room-notice-acts">
                 {(props.now.detail || props.now.secondaryCta) && (
-                  <button aria-expanded={detailOpen} className="nowbar-more" onClick={() => setDetailOpen((open) => !open)} type="button">
+                  <button aria-expanded={detailOpen} className="room-notice-more" onClick={() => setDetailOpen((open) => !open)} type="button">
                     {detailOpen ? 'Hide' : 'Details'}
                   </button>
                 )}
                 {props.now.cta && (
                   <button
-                    className="nowbar-cta"
+                    className="room-notice-cta"
                     onClick={(event) => {
                       const action = props.now?.cta?.action
                       if (!action) return
@@ -1208,19 +1238,12 @@ export const Room = memo(function Room(props: {
                 )}
               </div>
             </div>
-            {props.now.pool && props.now.pool.length > 0 && (
-              <div aria-label="Subscription pool" className="nowbar-pool">
-                {props.now.pool.map((slot) => (
-                  <span className="nowbar-slot" data-state={slot.state} key={slot.rider}>
-                    <i aria-hidden="true" />
-                    {slot.label === 'You' ? 'You' : named(slot.rider)}
-                    {' · '}
-                    {slot.state === 'resting' && slot.until ? 'resets ' + minute(slot.until) : slot.state === 'active' ? 'running now' : 'ready next'}
-                  </span>
-                ))}
-                {detailOpen && props.now.secondaryCta && (
+            {detailOpen && (props.now.detail || props.now.secondaryCta) && (
+              <div className="room-notice-extra">
+                {props.now.detail && <pre className="room-notice-detail">{props.now.detail}</pre>}
+                {props.now.secondaryCta && (
                   <button
-                    className="nowbar-cta-secondary"
+                    className="room-notice-secondary"
                     onClick={(event) => {
                       const action = props.now?.secondaryCta?.action
                       if (action) props.onAction?.(action, event.currentTarget)
@@ -1232,97 +1255,99 @@ export const Room = memo(function Room(props: {
                 )}
               </div>
             )}
-            {detailOpen && !props.now.pool?.length && props.now.secondaryCta && (
-              <div className="nowbar-pool">
-                <button
-                  className="nowbar-cta-secondary"
-                  onClick={(event) => {
-                    const action = props.now?.secondaryCta?.action
-                    if (action) props.onAction?.(action, event.currentTarget)
-                  }}
-                  type="button"
-                >
-                  {props.now.secondaryCta.label}
+          </div>
+        </div>
+      )}
+      {showCrewBar && (
+        <div aria-label="Active crew" className="crew-bar" data-status={threadStatus}>
+          <div className="crew-card">
+            <div className="crew-head">
+              {active.threads.length > 0 ? (
+                <button aria-expanded={allThreads} className="crew-toggle" onClick={() => setAllThreads((open) => !open)} type="button">
+                  <i aria-hidden="true" className="crew-dot" data-status={threadStatus} />
+                  <b>
+                    {active.threads.length === 1 ? '1 thread ' : String(active.threads.length) + ' threads '}
+                    {waitingReset ? 'waiting for reset' : crewPaused ? 'paused' : 'running'}
+                  </b>
+                  {active.queued > 0 && <span>· {active.queued} queued</span>}
+                  {active.done > 0 && <span>· {active.done} done</span>}
                 </button>
-              </div>
-            )}
-            {active.threads.length === 0 && !archived && (active.done > 0 || active.queued > 0) && (
-              <div aria-label="Agent status" className="nowbar-threads">
-                <div className="nowbar-threads-head">
-                  <span className="nowbar-threads-title">
-                    <b>No agents running</b>
-                    {active.queued > 0 && <span>· {active.queued} queued</span>}
-                    {active.done > 0 && <span>· {active.done} done</span>}
-                  </span>
-                  {props.onAction && (
-                    <span className="nowbar-threads-acts">
-                      <button className="nowbar-threads-link" onClick={(event) => props.onAction?.('traces', event.currentTarget)} type="button">
-                        Past traces →
-                      </button>
-                    </span>
-                  )}
-                </div>
-              </div>
-            )}
-            {active.threads.length > 0 && (
-              <div aria-label="Running threads" className="nowbar-threads">
-                <div className="nowbar-threads-head">
-                  <span className="nowbar-threads-title">
-                    <b>{active.threads.length === 1 ? '1 thread running' : String(active.threads.length) + ' threads running'}</b>
-                    {active.queued > 0 && <span>· {active.queued} queued</span>}
-                    {active.done > 0 && <span>· {active.done} done</span>}
-                  </span>
-                  <span className="nowbar-threads-acts">
-                    <button aria-expanded={allThreads} className="nowbar-threads-link" onClick={() => setAllThreads((open) => !open)} type="button">
-                      {allThreads ? 'Hide' : 'List'}
-                    </button>
-                    {props.onAction && (
-                      <button className="nowbar-threads-link" onClick={(event) => props.onAction?.('traces', event.currentTarget)} type="button">
-                        Watch them →
-                      </button>
-                    )}
-                  </span>
-                </div>
-                {allThreads && (
-                  <ul className="nowbar-threads-list">
-                    {active.threads.map((entry) => (
-                      <li key={entry.kind + ':' + String(entry.id)}>
-                        <button
-                          className="thread-row"
-                          data-kind={entry.kind}
-                          onClick={() => {
-                            if (entry.kind === 'worker') props.onItem?.(entry.item)
-                            else if (entry.kind === 'lead') entry.item ? props.onItem?.(entry.item) : props.onLead?.()
-                            else if (entry.kind === 'peer') entry.item ? props.onItem?.(entry.item) : props.onPeer?.(entry.peer.id)
-                            else props.onAgent?.(entry.branch.id)
-                          }}
-                          type="button"
-                        >
-                          <i aria-hidden="true" className="thread-dot" />
-                          <span className="thread-kind">
-                            {entry.kind === 'peer' ? 'Peer · ' + entry.runner : entry.kind === 'branch' ? 'Subagent · ' + entry.runner : entry.runner}
-                          </span>
-                          {entry.kind === 'peer' && <span className="thread-who">{named(entry.owner)}</span>}
-                          <span className="thread-title">
-                            {entry.kind === 'worker' || (entry.kind === 'lead' && entry.id > 0) ? (
-                              <small>#{entry.id}</small>
-                            ) : entry.kind === 'peer' && entry.itemId !== null ? (
-                              <small>#{entry.itemId}</small>
-                            ) : null}
-                            <Inline text={entry.title} />
-                          </span>
-                          <span className="thread-spec">{Setup.agentSpec(entry.model, entry.thinking) ?? entry.model}</span>
-                          <span className="thread-meta">
-                            {entry.kind === 'branch' ? spent(String(entry.spent)) : entry.startedAt ? duration(Math.max(0, now - entry.startedAt)) : ''}
-                          </span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
+              ) : (
+                <span className="crew-summary">
+                  <i aria-hidden="true" className="crew-dot" data-status="paused" />
+                  <b>No agents running</b>
+                  {active.queued > 0 && <span>· {active.queued} queued</span>}
+                  {active.done > 0 && <span>· {active.done} done</span>}
+                </span>
+              )}
+              <span className="crew-acts">
+                {active.threads.length > 0 && (
+                  <button aria-expanded={allThreads} className="crew-link" onClick={() => setAllThreads((open) => !open)} type="button">
+                    {allThreads ? 'Hide' : 'Show'}
+                  </button>
                 )}
-              </div>
+                {props.onAction && (
+                  <button className="crew-link" onClick={(event) => props.onAction?.('traces', event.currentTarget)} type="button">
+                    {active.threads.length > 0 ? 'Watch them →' : 'Past traces →'}
+                  </button>
+                )}
+              </span>
+            </div>
+            {active.threads.length > 0 && allThreads && (
+              <ul className="crew-list">
+                {active.threads.map((entry) => {
+                  const isLit =
+                    (entry.kind === 'branch' && props.agent === entry.branch.id) ||
+                    (entry.kind === 'worker' && props.item === entry.item.id) ||
+                    (entry.kind === 'peer' && (entry.item ? props.item === entry.item.id : props.peer === entry.peer.id))
+                  const rowTitle =
+                    entry.kind === 'branch'
+                      ? entry.branch.summary || (waitingReset ? 'Waiting for limit reset' : crewPaused ? 'Paused' : 'Open live trace')
+                      : entry.title
+                  return (
+                    <li key={entry.kind + ':' + String(entry.id)}>
+                      <button
+                        className="crew-item"
+                        data-kind={entry.kind}
+                        data-lit={isLit || undefined}
+                        data-status={threadStatus}
+                        onClick={() => {
+                          if (entry.kind === 'worker') props.onItem?.(entry.item)
+                          else if (entry.kind === 'lead') entry.item ? props.onItem?.(entry.item) : props.onLead?.()
+                          else if (entry.kind === 'peer') entry.item ? props.onItem?.(entry.item) : props.onPeer?.(entry.peer.id)
+                          else props.onAgent?.(entry.branch.id)
+                        }}
+                        type="button"
+                      >
+                        <i aria-hidden="true" className="crew-item-dot" data-status={threadStatus} />
+                        <span className="crew-item-kind">
+                          {entry.kind === 'peer' ? 'Peer · ' + entry.runner : entry.kind === 'branch' ? 'Subagent · ' + entry.runner : entry.runner}
+                        </span>
+                        {entry.kind === 'peer' && <span className="crew-item-who">{named(entry.owner)}</span>}
+                        <span className="crew-item-title">
+                          {entry.kind === 'worker' || (entry.kind === 'lead' && entry.id > 0) ? (
+                            <small>#{entry.id}</small>
+                          ) : entry.kind === 'peer' && entry.itemId !== null ? (
+                            <small>#{entry.itemId}</small>
+                          ) : null}
+                          <Inline text={rowTitle} />
+                        </span>
+                        <span className="crew-item-state" data-status={threadStatus}>
+                          {threadStatusWord}
+                        </span>
+                        <span className="crew-item-spec">{Setup.agentSpec(entry.model, entry.thinking) ?? entry.model}</span>
+                        <span className="crew-item-meta">
+                          {entry.kind === 'branch' ? spent(String(entry.spent)) : entry.startedAt ? duration(Math.max(0, now - entry.startedAt)) : ''}
+                        </span>
+                        <span aria-hidden="true" className="crew-item-open">
+                          →
+                        </span>
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
             )}
-            {detailOpen && props.now.detail && <pre className="nowbar-detail">{props.now.detail}</pre>}
           </div>
         </div>
       )}
@@ -1572,32 +1597,6 @@ export const Room = memo(function Room(props: {
               </div>
             )
           })}
-          {crew.map((member) => (
-            <div className="msg msg-agent" data-first="true" data-last="true" data-lit={props.agent === member.id || undefined} key={`a${member.id}`}>
-              <Avatar address={`agent:${member.id}`} handle={member.title} />
-              <div className="msg-col">
-                <button
-                  className="msg-todo msg-agent-open"
-                  data-state={member.state}
-                  disabled={!props.onAgent}
-                  onClick={() => props.onAgent?.(member.id)}
-                  type="button"
-                >
-                  <span className="msg-agent-who">
-                    <span className="msg-who">
-                      <b>{member.title}</b>
-                      <span>{Setup.agentSpec(member.model ?? props.swarm.setup?.model ?? Setup.fable, member.thinking) ?? 'agent'}</span>
-                      <span>{agentWords[member.state]}</span>
-                      <span>{spent(String(member.spent))} spent</span>
-                    </span>
-                  </span>
-                  <span className="msg-todo-title">
-                    <Inline text={member.summary || 'Working · open live trace →'} />
-                  </span>
-                </button>
-              </div>
-            </div>
-          ))}
         </div>
         <NavigatorPill
           current={railIndex}
@@ -1626,56 +1625,60 @@ export const Room = memo(function Room(props: {
           </p>
         )}
         {props.out}
-        {!archived && spoken.line && door.at !== 'loading' && (
-          <p className="door-say" data-door={door.at} role="status">
-            <span>{spoken.line}</span>
-            {spoken.act && spoken.act !== 'name' && (
-              <button className="door-act" data-quiet={door.at === 'reading' || undefined} onClick={act} type="button">
-                {spoken.label}
-              </button>
-            )}
-          </p>
-        )}
-        {steerable && (
-          <div className="compose-target">
-            <div aria-label="Message target" className="compose-switch" role="group">
-              <button
-                aria-pressed={ai}
-                className="compose-seg"
-                onClick={() => {
-                  setAi(true)
-                  focus(text.length)
-                }}
-                type="button"
-              >
-                <span aria-hidden="true">✦</span> To AI
-              </button>
-              <button
-                aria-pressed={!ai}
-                className="compose-seg"
-                onClick={() => {
-                  setAi(false)
-                  focus(text.length)
-                }}
-                type="button"
-              >
-                Chat
-              </button>
-            </div>
-            <span className="compose-hint">
-              {ai
-                ? stuck
-                  ? 'Wakes the AI with your direction'
-                  : asks
-                    ? 'Adds a board item'
-                    : 'Queues a task for the AI'
-                : Mention.steers(text)
-                  ? 'Mentions @AI — steers the AI'
-                  : 'Chat with riders only'}
-            </span>
-          </div>
-        )}
         <div className="chat-compose">
+          {((!archived && spoken.line && door.at !== 'loading') || steerable) && (
+            <div className="compose-meta">
+              {steerable && (
+                <div className="compose-target">
+                  <div aria-label="Message target" className="compose-switch" role="group">
+                    <button
+                      aria-pressed={ai}
+                      className="compose-seg"
+                      onClick={() => {
+                        setAi(true)
+                        focus(text.length)
+                      }}
+                      type="button"
+                    >
+                      <span aria-hidden="true">✦</span> To AI
+                    </button>
+                    <button
+                      aria-pressed={!ai}
+                      className="compose-seg"
+                      onClick={() => {
+                        setAi(false)
+                        focus(text.length)
+                      }}
+                      type="button"
+                    >
+                      Chat
+                    </button>
+                  </div>
+                  <span className="compose-hint">
+                    {ai
+                      ? stuck
+                        ? 'Wakes the AI with your direction'
+                        : asks
+                          ? 'Adds a board item'
+                          : 'Queues a task for the AI'
+                      : Mention.steers(text)
+                        ? 'Mentions @AI — steers the AI'
+                        : 'Chat with riders only'}
+                  </span>
+                </div>
+              )}
+              {!archived && spoken.line && door.at !== 'loading' && (
+                <p className="door-say" data-door={door.at} role="status">
+                  <span>{spoken.line}</span>
+                  {spoken.act && spoken.act !== 'name' && (
+                    <button className="door-act" data-quiet={door.at === 'reading' || undefined} onClick={act} type="button">
+                      {spoken.label}
+                    </button>
+                  )}
+                </p>
+              )}
+            </div>
+          )}
           {props.tray?.({
             ai: steerable
               ? () => {
