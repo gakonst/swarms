@@ -466,5 +466,20 @@ export function flush(self: Swarm) {
 
 export function crewed(self: Swarm): Crew {
   const kept = self.kv.get<unknown>('crew')
-  return kept && typeof kept === 'object' && 'ended' in kept && 'names' in kept ? (kept as Crew) : crew()
+  const current = kept && typeof kept === 'object' && 'ended' in kept && 'names' in kept ? (kept as Crew) : crew()
+  const listed = self.ctx.storage.kv.get<{ agent?: string; list?: readonly Runtime.Subagent[] }>('subagents')
+  if (listed?.agent && listed.list?.length) {
+    const counts = new Map<string, number>()
+    for (const branch of listed.list) {
+      const base = branch.role.trim() || `subagent ${branch.agent_id}`
+      counts.set(base, (counts.get(base) ?? 0) + 1)
+    }
+    for (const branch of listed.list) {
+      const key = `${listed.agent}:${branch.agent_id}`
+      if (current.names[key]) continue
+      const base = branch.role.trim() || `subagent ${branch.agent_id}`
+      current.names[key] = (counts.get(base) ?? 0) > 1 ? `${base} #${branch.agent_id}` : base
+    }
+  }
+  return current
 }

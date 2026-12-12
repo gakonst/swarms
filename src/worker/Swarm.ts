@@ -799,10 +799,7 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     const owner = this.kv.get<string>('owner')
     const turns = shape.pushed ? Feed.rows(this, Feed.pushedTurns) : this.turns()
     const shown = shape.pushed ? Feed.updates(turns).filter((update, index, all) => update.commits.length > 0 || index === all.length - 1) : Feed.updates(turns)
-    if (id && this.boardEnsured !== id && !this.kv.get<number>('archivedAt')) {
-      Drive.ensure(this)
-      this.boardEnsured = id
-    }
+    if (id && !this.kv.get<number>('archivedAt')) Drive.ensure(this)
     return {
       about: About.read(this),
       board: (() => {
@@ -899,7 +896,15 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
       ...(filter.before === undefined ? [] : ['seq < ?']),
       ...(filter.kind ? ['kind = ?'] : []),
       ...(filter.kinds?.length ? [`kind IN (${filter.kinds.map(() => '?').join(', ')})`] : []),
-      ...(filter.who === undefined ? [] : [filter.who === 'agent' ? 'who IS NULL' : 'who = ?']),
+      ...(filter.who === undefined
+        ? []
+        : [
+            filter.who === 'agent'
+              ? 'who IS NULL'
+              : `who IN (${this.whoAliases(filter.who)
+                  .map(() => '?')
+                  .join(', ')})`,
+          ]),
       ...(span ? ['seq > ?', ...(span.to === null ? [] : ['seq <= ?'])] : []),
     ]
     const values = [
@@ -907,7 +912,7 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
       ...(filter.before === undefined ? [] : [filter.before]),
       ...(filter.kind ? [filter.kind] : []),
       ...(filter.kinds ?? []),
-      ...(filter.who === undefined || filter.who === 'agent' ? [] : [filter.who]),
+      ...(filter.who === undefined || filter.who === 'agent' ? [] : this.whoAliases(filter.who)),
       ...(span ? [span.from, ...(span.to === null ? [] : [span.to])] : []),
     ]
     const rows = this.ctx.storage.sql
@@ -917,7 +922,8 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
         filter.limit ?? Limits.Swarm.feedDefault,
       )
       .toArray()
-    return (filter.before === undefined ? rows : rows.reverse()).map(Feed.entry)
+    const entries = (filter.before === undefined ? rows : rows.reverse()).map(Feed.entry)
+    return filter.who && filter.who !== 'agent' ? entries.map((entry) => ({ ...entry, who: filter.who! })) : entries
   }
 
   fleet(): Fleet.Machine[] {
@@ -984,12 +990,37 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     return { entries: this.feed(after, filter), last: Number(last) }
   }
 
+  private whoAliases(who: string): string[] {
+    const aliases = new Set<string>([who])
+    const cached = this.ctx.storage.kv.get<{ list?: readonly Runtime.Subagent[] }>('subagents')?.list
+    if (!cached?.length) return [...aliases]
+    const roles = new Map<string, number>()
+    for (const branch of cached) {
+      const base = branch.role.trim() || `subagent ${branch.agent_id}`
+      roles.set(base, (roles.get(base) ?? 0) + 1)
+    }
+    for (const branch of cached) {
+      const base = branch.role.trim() || `subagent ${branch.agent_id}`
+      const fallback = `subagent ${branch.agent_id}`
+      const numbered = `${base} #${branch.agent_id}`
+      const canonical = (roles.get(base) ?? 0) > 1 ? numbered : base
+      if (who === canonical || who === base || who === numbered || who === fallback) {
+        aliases.add(canonical)
+        aliases.add(base)
+        aliases.add(numbered)
+        aliases.add(fallback)
+      }
+    }
+    return [...aliases]
+  }
+
   lanes(whos: readonly string[], limit: number, detailCap: number = Limits.Operations.laneDetailChars): { lanes: Record<string, Entry[]>; last: number } {
     const sql = this.ctx.storage.sql
     const last = Number(sql.exec<{ seq: number | null }>('SELECT MAX(seq) AS seq FROM feed').one().seq ?? 0)
     const lanes: Record<string, Entry[]> = {}
     const unique = [...new Set(whos)].slice(0, Limits.Operations.lanesMost)
     for (const who of unique) {
+      const names = who === 'agent' ? [] : this.whoAliases(who)
       const rows = (
         who === 'agent'
           ? sql.exec<Record<string, SqlStorageValue>>(
@@ -998,13 +1029,14 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
               limit,
             )
           : sql.exec<Record<string, SqlStorageValue>>(
-              'SELECT seq, at, kind, text, substr(detail, 1, ?) AS detail, who, event FROM feed WHERE who = ? ORDER BY seq DESC LIMIT ?',
+              `SELECT seq, at, kind, text, substr(detail, 1, ?) AS detail, who, event FROM feed WHERE who IN (${names.map(() => '?').join(', ')}) ORDER BY seq DESC LIMIT ?`,
               detailCap,
-              who,
+              ...names,
               limit,
             )
       ).toArray()
-      lanes[who] = rows.reverse().map(Feed.entry)
+      const entries = rows.reverse().map(Feed.entry)
+      lanes[who] = who === 'agent' ? entries : entries.map((entry) => ({ ...entry, who }))
     }
     return { lanes, last }
   }

@@ -1184,6 +1184,28 @@ export async function feed(env: Cloudflare.Env, input: Input<'feed'>): Promise<P
   return read.ok ? Problem.ok(read.value.page) : read
 }
 
+async function pageFeed(
+  env: Cloudflare.Env,
+  query: Input<'feed'> & {
+    after: number
+    limit: number
+    swarm: string
+    before?: number | undefined
+    item?: number | undefined
+    kind?: Entry['kind'] | undefined
+    turn?: number | undefined
+    who?: string | undefined
+  },
+) {
+  return stub(env, query.swarm).page(query.after, {
+    before: query.before,
+    item: query.item,
+    kind: query.kind,
+    limit: query.limit,
+    turn: query.turn,
+    who: query.who,
+  })
+}
 export async function paged(env: Cloudflare.Env, input: Input<'feed'>): Promise<Problem.Result<{ last: number; page: Page }>> {
   const parsed = parse(schema.feed, input)
   if (!parsed.ok) return parsed
@@ -1191,27 +1213,16 @@ export async function paged(env: Cloudflare.Env, input: Input<'feed'>): Promise<
   if (!(await Store.exists(env, query.swarm))) return missing()
 
   const cacheable = query.after === 0 && query.before !== undefined && query.item === undefined && query.turn === undefined && query.kind === undefined
-  const read = () =>
-    Promise.resolve(
-      stub(env, query.swarm).page(query.after, {
-        before: query.before,
-        item: query.item,
-        kind: query.kind,
-        limit: query.limit,
-        turn: query.turn,
-        who: query.who,
-      }),
-    )
   const { entries, last } = cacheable
     ? await Edge.cached(
         env,
         `feed/${query.swarm}/${query.who ?? ''}/${query.before}/${query.limit}`,
         Limits.Operations.feedSeconds,
-        read,
+        () => pageFeed(env, query),
         Limits.Operations.feedStaleSeconds,
         Limits.Operations.feedPatienceMs,
       )
-    : await read()
+    : await pageFeed(env, query)
   return Problem.ok({ last, page: { entries, last, next: entries.at(-1)?.seq ?? query.after } })
 }
 

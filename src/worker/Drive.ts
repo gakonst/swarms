@@ -165,15 +165,22 @@ export function where(self: Swarm, clause: string, ...values: SqlStorageValue[])
 }
 
 export function ensure(self: Swarm): Machine.Stored | undefined {
+  const id = self.kv.get<string>('id')
+  if (id && self.boardEnsured === id) return undefined
   if (self.kv.get<string>('form') === 'tree') return undefined
   const found = lifecycle(self)
-  if (found.state !== 'unboarded') return found.board
+  if (found.state !== 'unboarded') {
+    if (id) self.boardEnsured = id
+    return found.board
+  }
   const existing = self.ctx.storage.sql
     .exec<{ id: number }>('SELECT id FROM chat WHERE node = ? AND parent IS NULL ORDER BY id LIMIT 1', Shared.node)
     .toArray()[0]
   const root = existing ? Number(existing.id) : Chat.speak(self, null, opening, [], null, null, { node: Shared.node }).id
   const now = live(self)
-  return Machine.write(store(self), now, Machine.fresh(root), now, 0)
+  const written = Machine.write(store(self), now, Machine.fresh(root), now, 0)
+  if (id) self.boardEnsured = id
+  return written
 }
 
 export function post(self: Swarm, text: string) {

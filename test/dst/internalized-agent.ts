@@ -774,7 +774,9 @@ async function internalizedAgent(seed: string): Promise<Outcome> {
       name: 'dst-crash-' + seed,
       setup: claudeSetup,
     })
-    if (crashAgent.ok) {
+    if (!crashAgent.ok) {
+      fail('crash recovery', 'Runtime.agent failed: ' + JSON.stringify(crashAgent))
+    } else {
       const crashSessionId = crashAgent.value.id
       const crashTurnId = 'crash-turn-' + seed
       const doId = sessionsNs.ids().find((id) => !idsBeforeCrashAgent.has(id)) ?? 'swarm-' + crashSwarm + ':' + crashSessionId

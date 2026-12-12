@@ -6,6 +6,7 @@
   "workers_dev": true,
   "preview_urls": true,
   "compatibility_date": "2026-10-01",
+  "limits": { "cpu_ms": 300000 },
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "observability": { "enabled": true, "traces": { "enabled": true, "head_sampling_rate": 0.05 } },
   "vars": {
