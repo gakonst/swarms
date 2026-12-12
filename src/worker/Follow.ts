@@ -467,7 +467,7 @@ export function flush(self: Swarm) {
 export function crewed(self: Swarm): Crew {
   const kept = self.kv.get<unknown>('crew')
   const current = kept && typeof kept === 'object' && 'ended' in kept && 'names' in kept ? (kept as Crew) : crew()
-  const listed = self.ctx.storage.kv.get<{ agent?: string; list?: readonly Runtime.Subagent[] }>('subagents')
+  const listed = self.kv.get<{ agent?: string; list?: readonly Runtime.Subagent[] }>('subagents')
   if (listed?.agent && listed.list?.length) {
     const counts = new Map<string, number>()
     for (const branch of listed.list) {

@@ -510,13 +510,11 @@ function AgentHead(props: { branch: Branch; helpers: readonly Crew.Member[]; mem
   const { goal, preamble } = splitPrompt(branch.task)
   return (
     <>
-      {(goal || preamble) && (
+      {goal && (
         <li className="agent-task" data-lead="true">
-          {goal && (
-            <div className="agent-task-goal">
-              <Markdown compact text={goal} />
-            </div>
-          )}
+          <div className="agent-task-goal">
+            <Markdown compact text={goal} />
+          </div>
           {preamble && (
             <details className="agent-context">
               <summary>Prompt context</summary>

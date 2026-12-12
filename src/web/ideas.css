@@ -3105,6 +3105,15 @@ button.traces-note {
   color: var(--soft);
   font: 12.5px/1.5 var(--mono);
 }
+.trace-rows [data-kind='tool']:not([data-open]) .trace-body {
+  flex-wrap: nowrap;
+  align-items: center;
+}
+.trace-rows [data-kind='tool']:not([data-open]) .trace-text {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .trace-rows [data-kind='output'] > button {
   padding-top: 3px;
   padding-bottom: 5px;

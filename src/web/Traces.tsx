@@ -235,8 +235,9 @@ function Trail(props: {
     element.scrollTop = element.scrollHeight
   }
 
+  const hideWho = Boolean(props.lane || who !== undefined)
   return (
-    <div className="traces-wrap" data-lane={props.lane || undefined}>
+    <div className="traces-wrap" data-lane={hideWho || undefined}>
       <div
         aria-busy={!loaded && !failed}
         className="traces-box"
@@ -290,7 +291,7 @@ function Trail(props: {
                     type="button"
                   >
                     <time>{clock(row.at).slice(0, Limits.WebTraces.clockChars)}</time>
-                    {!props.lane && <b>{named(row.who)}</b>}
+                    {!hideWho && <b>{named(row.who)}</b>}
                     <i aria-hidden="true">{marks[row.kind]}</i>
                     <span className="trace-body">
                       {shownRow.badge && <code className="trace-badge">{shownRow.badge}</code>}
@@ -313,7 +314,7 @@ function Trail(props: {
         )}
         {streams.map(([name, stream]) => (
           <p className="trace-live" data-channel={stream.thinking ? 'thinking' : stream.text ? 'text' : 'input'} key={name}>
-            {!props.lane && <b>{name === agent ? 'lead' : name}</b>}
+            {!hideWho && <b>{name === agent ? 'lead' : name}</b>}
             <span>
               {stream.thinking || stream.text || stream.input}
               <i aria-hidden="true" className="trace-caret" />

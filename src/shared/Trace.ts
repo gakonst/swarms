@@ -15,7 +15,7 @@ export function matchesLane(who: string | undefined, entryWho: string | null, le
   return who === leadKey ? entryWho === null : entryWho === who
 }
 
-const folded: ReadonlySet<Kind> = new Set(['error', 'status'])
+const folded: ReadonlySet<Kind> = new Set(['error', 'output', 'status'])
 
 const plumbing =
   /^(The agent has made no model call or tool call|The agent stopped with an error after spending|The agent's turn failed \d+ tries in a row|The agent's session was reset|The agent's session failed \d+ turns in a row|The swarm hit an error and will retry|The gateway did not|A model call failed|The run failed\.)/
