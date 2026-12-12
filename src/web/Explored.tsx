@@ -276,7 +276,14 @@ function Flat(props: { branches: readonly Branch[]; running: boolean }) {
       <ol className="flow-list">
         {branches.map((branch) => {
           const state = look(branch)
-          const said = state === 'done' ? (Crew.member(branch).told ?? '') : state === 'exploring' ? branch.task.replace(/^\s*CONTEXT\.[\s\S]*?\n\n/, '') : ''
+          const said =
+            state === 'done'
+              ? (Crew.member(branch).told ?? '')
+              : state === 'exploring'
+                ? branch.task
+                    .replace(/^\s*CONTEXT[:.][\s\S]*?(?:\n\n|\b(?:TASK|GOAL|ASSIGNMENT):\s*)/i, '')
+                    .replace(/^\s*CONTEXT:\s*You work in a public swarm repo[^\n]*(?:\n+|$)/i, '')
+                : ''
           return (
             <li className="flow-row" data-kind={state === 'exploring' ? 'live' : state === 'done' ? 'branch' : 'tried'} key={branch.id}>
               <i aria-hidden="true" className="flow-dot" />

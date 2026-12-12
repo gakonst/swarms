@@ -515,7 +515,7 @@ export function Traces(props: {
       <header className="traces-head">
         <div className="traces-title">
           <h2 id={titleId}>{pair ? `${primary.title} · ${pair.title}` : primary.title}</h2>
-          <span className="traces-state" data-mood={state(props.word)}>
+          <span className="traces-state" data-mood={props.label && /rate|rest|limit|wait|pause/i.test(props.label) ? 'stalled' : state(props.word)}>
             {props.label ?? Status.pill(props.word)}
           </span>
         </div>
