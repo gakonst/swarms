@@ -14,6 +14,7 @@ import * as Replica from './Replica.ts'
 import * as Rest from './Rest.ts'
 import * as Site from '../shared/Site.ts'
 import * as Sessions from './Sessions.ts'
+import * as Store from './Store.ts'
 import * as Telegram from './Telegram.ts'
 import * as Timing from './Timing.ts'
 import * as XFrames from './XFrames.ts'
@@ -219,13 +220,14 @@ app.post('/api/swarms', async (c) =>
 
 app.get('/api/swarms/:id', async (c) => {
   const id = c.req.param('id')
-  const salt = Edge.minute()
-  const first = Edge.asked(c.req.raw, 'sd') ? await within(Operations.stamp(c.env, id), Limits.Operations.viewPatienceMs) : undefined
-  const early = first && Edge.tag('sd', c.req.raw, first.version, salt)
+  const anonymous = Edge.anonymous(c.req.raw)
+  const salt = `${Edge.minute()}|${Store.revision(id)}`
+  const first = anonymous && Edge.asked(c.req.raw, 'sd') ? await within(Operations.stamp(c.env, id), Limits.Operations.viewPatienceMs) : undefined
+  const early = first?.quiet && Edge.tag('sd', c.req.raw, first.version, salt)
   if (early && Edge.matches(c.req.raw, early)) return Edge.unchanged(early)
-  const shown = await Operations.stamped(c.env, { swarm: id }, c.req.query('feed') !== '0')
+  const shown = await Operations.stamped(c.env, { swarm: id }, c.req.query('feed') !== '0', anonymous)
   if (!shown.ok) return Problem.json(shown)
-  return Edge.tagged(c.json(shown.value.detail), shown.value.stamp.quiet ? Edge.tag('sd', c.req.raw, shown.value.stamp.version, salt) : undefined)
+  return Edge.tagged(c.json(shown.value.detail), anonymous && shown.value.stamp.quiet ? Edge.tag('sd', c.req.raw, shown.value.stamp.version, salt) : undefined)
 })
 
 app.patch('/api/swarms/:id', async (c) =>
@@ -276,13 +278,15 @@ app.get('/api/swarms/:id/artifacts', async (c) => Problem.respond(await Operatio
 
 app.get('/api/swarms/:id/chat', async (c) => {
   const id = c.req.param('id')
-  const salt = `${Edge.minute()}|${c.req.header('authorization') ?? ''}`
-  const first = Edge.asked(c.req.raw, 'sc') ? await within(Operations.stamp(c.env, id), Limits.Operations.viewPatienceMs) : undefined
-  const early = first && Edge.tag('sc', c.req.raw, first.version, salt)
+  const anonymous = Edge.anonymous(c.req.raw)
+  const initial = anonymous && c.req.query('before') === undefined && (c.req.query('after') ?? '0') === '0'
+  const salt = `${Edge.minute()}|${Store.revision(id)}`
+  const first = initial && Edge.asked(c.req.raw, 'sc') ? await within(Operations.stamp(c.env, id), Limits.Operations.viewPatienceMs) : undefined
+  const early = first?.quiet && Edge.tag('sc', c.req.raw, first.version, salt)
   if (early && Edge.matches(c.req.raw, early)) return Edge.unchanged(early)
-  const heard = await Operations.listened(c.env, { ...c.req.query(), swarm: id }, await Sessions.who(c.env, c.req.raw))
+  const heard = await Operations.listened(c.env, { ...c.req.query(), swarm: id }, await Sessions.who(c.env, c.req.raw), anonymous)
   if (!heard.ok) return Problem.json(heard)
-  return Edge.tagged(c.json(heard.value.room), heard.value.stamp.quiet ? Edge.tag('sc', c.req.raw, heard.value.stamp.version, salt) : undefined)
+  return Edge.tagged(c.json(heard.value.room), initial && heard.value.stamp.quiet ? Edge.tag('sc', c.req.raw, heard.value.stamp.version, salt) : undefined)
 })
 
 app.post('/api/swarms/:id/chat', async (c) =>

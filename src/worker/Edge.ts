@@ -28,28 +28,33 @@ export async function cached<T>(
   const now = Date.now()
   const near = classify(memory.entry(key, now), now, freshMs, staleMs)
   if (near.kind === 'fresh' || (near.kind === 'stale' && refreshing.has(key, now))) return near.entry.value as T
-  if (near.kind === 'expired' || seconds > 0) {
+  const consult = async () => {
     const colo = await within(shared(new Request(new URL(`/__cache/${key}`, env.SWARMS_URL))), Limits.Operations.shownPatience)
     const local = memory.entry(key)
     if (colo && (!local || colo.at > local.at) && classify(colo, Date.now(), freshMs, staleMs).kind !== 'expired') memory.set(key, colo.value, colo.at)
   }
-  const before = memory.entry(key)
-  const kept = classify(before, Date.now(), freshMs, staleMs)
-  const refresh = async (previous?: T) => {
-    const value = await read(previous)
+  if (near.kind === 'expired') await consult()
+  const kept = classify(memory.entry(key), Date.now(), freshMs, staleMs)
+  const refresh = async () => {
+    if (near.kind === 'stale' && seconds > 0) await consult()
+    const before = memory.entry(key)
+    const found = classify(before, Date.now(), freshMs, staleMs)
+    if (found.kind === 'fresh') return found.entry.value as T
+    const value = await read(found.kind === 'stale' ? (found.entry.value as T) : undefined)
     const current = memory.entry(key)
-    if (!current || current === before) put(env, key, value, stale)
-    else if (kept.kind === 'stale') return current.value as T
+    if (!current || current === before) {
+      if (value !== undefined) put(env, key, value, stale)
+    } else if (kept.kind === 'stale') return current.value as T
     return value
   }
   if (kept.kind === 'expired') return refresh()
   if (kept.kind === 'fresh' || refreshing.has(key)) return kept.entry.value as T
   const token = refreshing.set(key, Symbol())
-  const task = refresh(kept.entry.value as T).finally(() => {
+  const task = refresh().finally(() => {
     if (refreshing.get(key) === token) refreshing.delete(key)
   })
   const raced =
-    patience > 0
+    patience > 0 && !(near.kind === 'stale' && seconds > 0)
       ? await within(
           task.then((value) => ({ value })),
           patience,

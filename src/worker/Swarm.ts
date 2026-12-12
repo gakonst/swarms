@@ -280,6 +280,7 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
   watchers = new Set<Relay.Watcher>()
   ring: Relay.Ring = { bytes: 0, frames: [] }
   window: { close: (at: number) => void; stop: AbortController } | undefined
+  workerPollAt: number | null | undefined
   stream: Follow.Stream = Follow.streaming
   cues = new Map<Follow.Cue, number>()
   polled = new Map<Follow.Cue, number>()
@@ -800,8 +801,9 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     const id = this.kv.get<string>('id')
     const repo = this.kv.get<string>('repo')
     const owner = this.kv.get<string>('owner')
-    const turns = shape.pushed ? Feed.rows(this, Feed.pushedTurns) : this.turns()
-    const shown = shape.pushed ? Feed.updates(turns).filter((update, index, all) => update.commits.length > 0 || index === all.length - 1) : Feed.updates(turns)
+    const texts = shape.texts ?? (limit > 0 || shape.excerpts)
+    const updates = texts ? Feed.updates(shape.pushed ? Feed.rows(this, Feed.pushedTurns) : this.turns()) : Feed.metadata(this, !!shape.pushed)
+    const shown = shape.pushed ? updates.filter((update, index, all) => update.commits.length > 0 || index === all.length - 1) : updates
     if (id && !this.kv.get<number>('archivedAt')) Drive.ensure(this)
     return {
       about: About.read(this),
@@ -838,12 +840,7 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
         .exec<{ ended_at: number; n: number }>('SELECT n, ended_at FROM turns WHERE ended_at IS NOT NULL ORDER BY n DESC LIMIT 20')
         .toArray()
         .map((row) => ({ endedAt: Number(row.ended_at), n: Number(row.n) })),
-      updates:
-        shape.texts === false
-          ? shown.map((update) => ({ ...update, text: '' }))
-          : shape.excerpts
-            ? shown.map((update) => ({ ...update, text: Answer.excerpt(update.text) }))
-            : shown,
+      updates: texts && shape.excerpts ? shown.map((update) => ({ ...update, text: Answer.excerpt(update.text) })) : shown,
       working: this.working(),
     }
   }
@@ -1115,10 +1112,15 @@ export class Swarm extends DurableObject<Cloudflare.Env> {
     const indexing = Feed.indexed(this)
     const id = this.kv.get<string>('id')
     const currentRow = id ? await this.found(id) : null
+    if (this.workerPollAt === undefined) this.workerPollAt = Workers.runningCount(this) > 0 ? now : null
     const stepped = await Turns.step(this).catch((error: unknown) => Turns.threw(this, error))
-    const workerPolled = currentRow ? await Workers.poll(this, currentRow, now).catch(() => null) : null
-    if (currentRow) await Workers.dispatch(this, currentRow, now).catch(() => 0)
-    const workerNext = workerPolled ?? (Workers.runningCount(this) > 0 ? now + Limits.Drive.workerPollMs : null)
+    const polledAt = Date.now()
+    if (currentRow) {
+      const dispatched = await Workers.poll(this, currentRow, polledAt).catch(() => false)
+      if (!dispatched) await Workers.dispatch(this, currentRow, polledAt).catch(() => 0)
+    }
+    const workerNext = Workers.runningCount(this) > 0 ? polledAt + Limits.Drive.workerPollMs : null
+    this.workerPollAt = workerNext
     const leased = Drive.soonestLease(this)
     const baseNext = indexing && this.run().state === 'paused' ? Math.min(stepped ?? Infinity, now + Feed.indexMs) : stepped
     const withWorkers = workerNext !== null ? (baseNext === null ? workerNext : Math.min(baseNext, workerNext)) : baseNext

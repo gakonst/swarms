@@ -63,7 +63,7 @@ export function running(self: Swarm): WorkerRow[] {
 }
 
 export function runningCount(self: Swarm): number {
-  return running(self).length
+  return self.ctx.storage.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM board_workers WHERE status = 'running'").one().n
 }
 
 function workerPrompt(row: Store.Row, item: OpenRow): string {
@@ -93,8 +93,9 @@ async function hasHostedCompute(self: Swarm, row: Store.Row, harness: Setup.Harn
 }
 
 async function startOne(self: Swarm, row: Store.Row, setup: Setup.Setup | null, item: OpenRow, now: number): Promise<boolean> {
-  self.ctx.storage.sql.exec("UPDATE board_items SET state = 'flying', turn = NULL WHERE id = ? AND state = 'open'", item.id)
-  const claimed = self.ctx.storage.sql.exec<{ id: number }>("SELECT id FROM board_items WHERE id = ? AND state = 'flying' AND turn IS NULL", item.id).toArray()
+  const claimed = self.ctx.storage.sql
+    .exec<{ id: number }>("UPDATE board_items SET state = 'flying', turn = NULL WHERE id = ? AND state = 'open' RETURNING id", item.id)
+    .toArray()
   if (!claimed.length) return false
   const created = await Runtime.agent(self.env, row.id, {
     instructions: 'Dedicated parallel worker thread for swarm ' + row.id + ' item #' + item.id + '.',
@@ -150,7 +151,6 @@ export async function dispatch(self: Swarm, row: Store.Row, now: number): Promis
 }
 
 function finishWorker(self: Swarm, worker: WorkerRow, output: string, succeeded: boolean, now: number) {
-  self.ctx.storage.sql.exec('DELETE FROM board_workers WHERE item = ?', worker.item)
   const clean = redact(output).trim()
   const outcomes = Machine.outcomes(clean)
   const said = outcomes.get(worker.item)
@@ -225,9 +225,9 @@ function finishWorker(self: Swarm, worker: WorkerRow, output: string, succeeded:
   }
 }
 
-export async function poll(self: Swarm, row: Store.Row, now: number): Promise<number | null> {
+export async function poll(self: Swarm, row: Store.Row, now: number): Promise<boolean> {
   const active = running(self)
-  if (!active.length) return null
+  if (!active.length) return false
   const checks = await Promise.all(
     active.map(async (worker) => {
       const timedOut = now - worker.started_at >= Limits.Turns.leaseMs
@@ -250,6 +250,11 @@ export async function poll(self: Swarm, row: Store.Row, now: number): Promise<nu
   let lastExcerpt: string | null = null
   for (const entry of checks) {
     if (entry.status === 'running' || entry.status === 'queued' || entry.status === 'pending') continue
+    const { item, agent, turn } = entry.worker
+    const claimed = self.ctx.storage.sql
+      .exec("DELETE FROM board_workers WHERE item = ? AND agent = ? AND turn = ? AND status = 'running' RETURNING item", item, agent, turn)
+      .toArray()
+    if (!claimed.length) continue
     finishWorker(self, entry.worker, entry.output, entry.status === 'completed', now)
     changed = true
     if (entry.status === 'completed' && entry.output) {
@@ -263,5 +268,5 @@ export async function poll(self: Swarm, row: Store.Row, now: number): Promise<nu
     if (lastExcerpt) await self.project(row, { answer: JSON.stringify({ at: now, done: false, text: lastExcerpt }) })
     await dispatch(self, row, now)
   }
-  return runningCount(self) > 0 ? now + Limits.Drive.workerPollMs : null
+  return changed
 }

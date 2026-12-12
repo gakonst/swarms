@@ -81,6 +81,7 @@ import * as Clock from './Clock.ts'
 import * as Edge from './Edge.ts'
 import * as Filled from './Filled.ts'
 import * as Nanoversion from './Nanoversion.ts'
+import * as Replica from './Replica.ts'
 import * as Runtime from './Runtime.ts'
 import * as Hands from './Hands.ts'
 import * as Lobby from './Lobby.ts'
@@ -861,18 +862,37 @@ async function load(env: Cloudflare.Env, id: string, shape: Shape = {}) {
   return { row, view }
 }
 
-async function ledgered(env: Cloudflare.Env, id: string, shape: Shape) {
-  const viewing = Store.seen(id) ? viewed(env, id, shape) : undefined
-  const ledger = await Store.ledger(env, id)
-  if (!ledger) return undefined
-  const row = ledger.row
-  const view = await (viewing ?? viewed(env, id, shape))
-  await backfill(env, row, view.updates.at(-1), shape)
-  if (Search.lags(view.ended, ledger.reports)) {
-    const after = Math.min(...view.ended.map((turn) => turn.n)) - 1
-    waitUntil(logged(Promise.resolve(stub(env, id).turns(after)).then((turns) => Search.sync(env, id, turns, after))))
+async function ledgered(env: Cloudflare.Env, id: string, shape: Shape, access: 'public' | 'direct' | 'overview' = 'overview') {
+  const seen = Store.seen(id)
+  const revision = Store.revision(id)
+  const readView = () => (access === 'direct' ? stub(env, id).view(shape) : viewed(env, id, shape))
+  const [initial, started] = await Promise.all([seen && access === 'public' ? undefined : Store.ledger(env, id), seen ? readView() : undefined])
+  if (!seen && !initial) return undefined
+  const view = started ?? (await readView())
+  const read = async () => {
+    const ledger = initial ?? (await Store.ledger(env, id))
+    if (!ledger) return undefined
+    const row = ledger.row
+    await backfill(env, row, view.updates.at(-1), shape)
+    if (Search.lags(view.ended, ledger.reports)) {
+      const after = Math.min(...view.ended.map((turn) => turn.n)) - 1
+      waitUntil(logged(Promise.resolve(stub(env, id).turns(after)).then((turns) => Search.sync(env, id, turns, after))))
+    }
+    const handles = await rosterHandles(env, row, view, ledger.contributions)
+    return { contributions: ledger.contributions, handles, notes: ledger.notes(new Set(view.steered)), row }
   }
-  return { ledger, row, view }
+  const projection =
+    access === 'public'
+      ? await Edge.cached(
+          env,
+          `ledger/${id}/${revision}/${view.stamp.version}`,
+          Limits.Operations.viewSeconds,
+          read,
+          Limits.Operations.viewStaleSeconds,
+          Limits.Operations.viewPatienceMs,
+        )
+      : await read()
+  return projection && { ...projection, view }
 }
 
 async function backfill(env: Cloudflare.Env, row: Store.Row, latest: Update | undefined, shape: Shape) {
@@ -922,8 +942,12 @@ export async function list(env: Cloudflare.Env, input: Input<'list'>): Promise<P
   if (!parsed.ok) return parsed
 
   const status = parsed.value.status
-  const [swarms, riding] = await Promise.all([summaries(env, status), Edge.cached(env, 'riding', listSeconds, () => Store.riding(env), idleSeconds)])
-  const heads = await Edge.cached(env, `heads?status=${status ?? 'active'}`, listSeconds, () => headlines(env, swarms), idleSeconds)
+  const listing = summaries(env, status)
+  const [swarms, riding, heads] = await Promise.all([
+    listing,
+    Edge.cached(env, 'riding', listSeconds, () => Store.riding(env), idleSeconds),
+    Edge.cached(env, `heads?status=${status ?? 'active'}`, listSeconds, async () => headlines(env, await listing), idleSeconds),
+  ])
   resume(env, swarms)
   Store.know(swarms)
   return Problem.ok({
@@ -1050,32 +1074,37 @@ function coded(env: Cloudflare.Env, row: Store.Row, code: Detail['code']) {
   }
 }
 
-export async function detail(env: Cloudflare.Env, input: Input<'swarm'>, feed = true): Promise<Problem.Result<Detail>> {
-  const shown = await stamped(env, input, feed)
+export async function detail(env: Cloudflare.Env, input: Input<'swarm'>, feed = true, anonymous = !Replica.replicated(env)): Promise<Problem.Result<Detail>> {
+  const shown = await stamped(env, input, feed, anonymous)
   return shown.ok ? Problem.ok(shown.value.detail) : shown
 }
 
-export async function stamped(env: Cloudflare.Env, input: Input<'swarm'>, feed = true): Promise<Problem.Result<{ detail: Detail; stamp: Stamp }>> {
+export async function stamped(
+  env: Cloudflare.Env,
+  input: Input<'swarm'>,
+  feed = true,
+  anonymous = !Replica.replicated(env),
+): Promise<Problem.Result<{ detail: Detail; stamp: Stamp }>> {
   const parsed = parse(schema.swarm, input)
   if (!parsed.ok) return parsed
-  const loaded = await ledgered(env, parsed.value.swarm, { feed: feed ? firstFeed : 0, pushed: true, texts: false })
+  const loaded = await ledgered(env, parsed.value.swarm, { feed: feed ? firstFeed : 0, pushed: true, texts: false }, anonymous ? 'public' : 'direct')
   if (!loaded) return missing()
 
-  const { ledger, row, view } = loaded
+  const { contributions, handles, notes, row, view } = loaded
   resume(env, [Store.summary(row)])
-  const [wallet, handles] = await Promise.all([Runtime.swarmWallet(env, row.id), rosterHandles(env, row, view, ledger.contributions)])
+  const wallet = await Runtime.swarmWallet(env, row.id)
   const detail: Detail = {
     ...Store.summary(row),
     ...(wallet ? { wallet } : {}),
     about: view.about,
     ...boarded(view, row.ai),
     code: coded(env, row, view.code),
-    contributions: ledger.contributions,
+    contributions,
     failure: view.failure ?? null,
     feed: view.feed,
     ...(handles ? { handles } : {}),
     hands: view.hands,
-    notes: ledger.notes(new Set(view.steered)),
+    notes,
     reason: Store.reasoned(row, view.reason ?? null),
     waiting: Standing.waiting({
       ...Store.summary(row),
@@ -1096,19 +1125,19 @@ export async function get(env: Cloudflare.Env, input: Input<'swarm'>): Promise<P
   const loaded = await ledgered(env, parsed.value.swarm, { excerpts: true, feed: 0 })
   if (!loaded) return missing()
 
-  const { ledger, row, view } = loaded
-  const [wallet, handles] = await Promise.all([Runtime.swarmWallet(env, row.id), rosterHandles(env, row, view, ledger.contributions)])
+  const { contributions, handles, notes, row, view } = loaded
+  const wallet = await Runtime.swarmWallet(env, row.id)
   return Problem.ok({
     ...Store.summary(row),
     ...(wallet ? { wallet } : {}),
     about: view.about,
     ...boarded(view, row.ai),
     code: coded(env, row, view.code),
-    contributions: ledger.contributions,
+    contributions,
     failure: view.failure ?? null,
     ...(handles ? { handles } : {}),
     hands: view.hands,
-    notes: ledger.notes(new Set(view.steered)),
+    notes,
     reason: Store.reasoned(row, view.reason ?? null),
     waiting: Standing.waiting({
       ...Store.summary(row),
@@ -1396,19 +1425,25 @@ async function exploring(env: Cloudflare.Env, swarm: string, names: readonly { n
 
 const progressSeconds = Limits.Operations.progressSeconds
 
-export async function room(env: Cloudflare.Env, input: Input<'room'>, address?: Address): Promise<Problem.Result<Room>> {
-  const heard = await listened(env, input, address)
+export async function room(env: Cloudflare.Env, input: Input<'room'>, address?: Address, anonymous = !Replica.replicated(env)): Promise<Problem.Result<Room>> {
+  const heard = await listened(env, input, address, anonymous)
   return heard.ok ? Problem.ok(heard.value.room) : heard
 }
 
-export async function listened(env: Cloudflare.Env, input: Input<'room'>, address?: Address): Promise<Problem.Result<{ room: Room; stamp: Stamp }>> {
+export async function listened(
+  env: Cloudflare.Env,
+  input: Input<'room'>,
+  address?: Address,
+  anonymous = !Replica.replicated(env),
+): Promise<Problem.Result<{ room: Room; stamp: Stamp }>> {
   const parsed = parse(schema.room, input)
   if (!parsed.ok) return parsed
   const query = parsed.value
   const seen = Store.seen(query.swarm)
-  const listing = Store.members(env, query.swarm)
   const asked = { after: query.after, before: query.before, items: query.items, limit: query.limit }
-  const cacheable = query.after === 0 && query.before === undefined && !address
+  const cacheable = anonymous && !address && query.after === 0 && query.before === undefined
+  const revision = Store.revision(query.swarm)
+  const readMembers = () => Store.members(env, query.swarm)
   const readChat = async () => {
     if (!cacheable) return stub(env, query.swarm).chat(asked)
     return Edge.cached(
@@ -1420,13 +1455,20 @@ export async function listened(env: Cloudflare.Env, input: Input<'room'>, addres
       Limits.Operations.shownPatience,
     )
   }
-  const chatting = seen ? readChat() : undefined
-  if (!seen && !(await Store.exists(env, query.swarm))) {
-    listing.catch(() => undefined)
-    return missing()
-  }
-
-  const [{ items, messages, stamp }, members] = await Promise.all([chatting ?? readChat(), listing])
+  if (!seen && !(await Store.exists(env, query.swarm))) return missing()
+  const [{ items, messages, stamp }, listing] = await Promise.all([readChat(), cacheable && query.items === undefined ? undefined : readMembers()])
+  const members =
+    listing ??
+    (stamp
+      ? await Edge.cached(
+          env,
+          `members/${query.swarm}/${revision}/${stamp.version}`,
+          Limits.Operations.roomSeconds,
+          readMembers,
+          Limits.Operations.roomStaleSeconds,
+          Limits.Operations.shownPatience,
+        )
+      : await readMembers())
   return Problem.ok({
     room: { ...(items ? { items } : {}), me: address ? await self(env, members, address) : null, members, messages, next: messages.at(-1)?.id ?? query.after },
     stamp,

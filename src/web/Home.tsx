@@ -391,15 +391,31 @@ function Person(props: { address: string; failed?: string | undefined; name: str
   )
 }
 
+function useCard(swarm: Summary, head: Tree.Headline | undefined) {
+  const top = useRef<HTMLSpanElement>(null)
+  const [visible, setVisible] = useState(false)
+  useEffect(() => {
+    if (swarm.form !== 'agent' || !top.current) return
+    if (typeof IntersectionObserver === 'undefined') return setVisible(true)
+    const observer = new IntersectionObserver(([entry]) => setVisible(!!entry?.isIntersecting))
+    observer.observe(top.current)
+    return () => observer.disconnect()
+  }, [swarm.form])
+  const [detail, reload] = usePoll(() => Api.swarm(swarm.id, false), null, swarm.id, visible)
+  const current = detail.data && detail.data.updatedAt >= swarm.updatedAt ? detail.data : undefined
+  useEffect(() => {
+    if (visible && detail.data && !current) reload()
+  }, [visible, swarm.updatedAt, reload])
+  return { counts: current?.board?.counts, state: swarmStatus(swarm, current, head), top }
+}
+
 function Found(props: { head: Tree.Headline | undefined; swarm: Summary }) {
   const swarm = props.swarm
-  const [detail] = usePoll(() => Api.swarm(swarm.id, false), null, swarm.id)
-  const counts = detail.data?.board?.counts
-  const state = swarmStatus(swarm, detail.data, props.head)
+  const { counts, state, top } = useCard(swarm, props.head)
   const tally = props.head ? Ask.tally(props.head.proven, props.head.deadEnds) : counts ? Ask.tally(counts.done, counts.dead) : undefined
   return (
     <Link className="home-card" to={Nickname.path(swarm)}>
-      <span className="home-card-top">
+      <span className="home-card-top" ref={top}>
         <Inline className="home-card-name" text={swarm.title} />
         <span className="home-pill" data-tone={state.tone}>
           <i aria-hidden="true" className="home-pill-dot" />
@@ -416,9 +432,7 @@ function Found(props: { head: Tree.Headline | undefined; swarm: Summary }) {
 
 function LiveCard(props: { head: Tree.Headline | undefined; swarm: Summary }) {
   const swarm = props.swarm
-  const [detail] = usePoll(() => Api.swarm(swarm.id, false), null, swarm.id)
-  const state = swarmStatus(swarm, detail.data, props.head)
-  const counts = detail.data?.board?.counts
+  const { counts, state, top } = useCard(swarm, props.head)
   const doneCount = props.head ? props.head.proven : counts?.done
   const model = Setup.shortModel(swarm.setup?.model)
   const riders = swarm.contributors > 0 ? String(swarm.contributors) + (swarm.contributors === 1 ? ' rider' : ' riders') : null
@@ -426,7 +440,7 @@ function LiveCard(props: { head: Tree.Headline | undefined; swarm: Summary }) {
   const footer = [model, riders, state.accounts, doneCount && doneCount > 0 ? String(doneCount) + ' done' : null].filter(Boolean)
   return (
     <Link className="home-live-card" to={Nickname.path(swarm)}>
-      <span className="home-live-top">
+      <span className="home-live-top" ref={top}>
         <Inline className="home-live-title" text={swarm.title} />
         <span className="home-pill" data-tone={state.tone}>
           <i aria-hidden="true" className="home-pill-dot" />

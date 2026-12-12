@@ -1,6 +1,7 @@
 import type { CodeHighlighterPlugin, Components, HtmlOptions, PluginConfig } from '@pierre/words/html'
 import { use, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { normalize } from '../shared/Math.ts'
+import { plain } from '../shared/Prose.ts'
 
 type Words = typeof import('@pierre/words/html')
 
@@ -193,19 +194,29 @@ export function Markdown(props: { base?: string; compact?: boolean; marks?: bool
   )
 }
 
+const rich = /[\r\n\t\\`*_~\[<$&]|^\s*(?:[#>+-]|\d+[.)]\s)/
+
 export function Inline(props: { className?: string; links?: boolean; text: string }) {
+  const className = props.className ? `inline ${props.className}` : 'inline'
+  if (!props.links && !rich.test(props.text)) return <span className={className}>{props.text.trim()}</span>
+  return <Formatted {...props} className={className} />
+}
+
+function Formatted(props: { className: string; links?: boolean; text: string }) {
   const hydrating = useHydrating()
   const module = useSyncExternalStore(subscribe, loaded, loaded)
-  const asked = `${props.links ? 'a' : 's'}${props.text}`
-  const kept = useRef(!module && hydrating ? asked : undefined)
-  if (module) kept.current = undefined
-  if (!module && kept.current === undefined) use(read())
+  const [initial] = useState(() => (!module && hydrating ? props : undefined))
+  const kept = initial?.text === props.text && initial.links === props.links
   useLayoutEffect(() => {
-    if (!module) void read().catch(() => {})
-  }, [module])
-  const html = useMemo(
-    () => (module ? (props.links ? lines(module).linked : lines(module).line).render(normalize(props.text, true, true), false).html.trim() : ''),
+    if (!module && !kept) void read().catch(() => {})
+  }, [module, kept])
+  const markup = useMemo(
+    () =>
+      module
+        ? { __html: (props.links ? lines(module).linked : lines(module).line).render(normalize(props.text, true, true), false).html.trim() }
+        : { __html: '' },
     [module, props.links, props.text],
   )
-  return <span className={props.className ? `inline ${props.className}` : 'inline'} dangerouslySetInnerHTML={{ __html: html }} suppressHydrationWarning />
+  if (!module && !kept) return <span className={props.className}>{plain(props.text)}</span>
+  return <span className={props.className} dangerouslySetInnerHTML={markup} suppressHydrationWarning />
 }

@@ -21,7 +21,7 @@ const modules: Record<string, string> = {
   'cloudflare:workers': 'export const waitUntil = () => {}',
   '#ssr': 'export async function render() { return new ReadableStream({ start(c) { c.close() } }) }',
   './Artifacts.ts': 'export async function read() { return undefined }',
-  './Edge.ts': 'export async function page() { throw new Error("unused") }',
+  './Edge.ts': 'export const anonymous = () => true; export async function page() { throw new Error("unused") }',
   './Og.ts': 'export async function warm() {} export async function head() { return undefined }',
   './Operations.ts': ['config', 'list', 'listed', 'general', 'rider', 'updates', 'artifacts', 'progress', 'code', 'team', 'tree', 'node', 'burn', 'proofs']
     .map((name) => 'export async function ' + name + '() { return ' + (name === 'config' ? '{}' : failed) + ' }')
@@ -223,11 +223,15 @@ const cursor = 'a busy room returns the requested Board cursor and tags the vers
 const burst = 'warm overlapping reads issue one refresh, but an expired fallback never answers'
 const forms = 'warm branches use the settled swarm form without masking missing, tree or archived swarms'
 const newer = 'a late refresh cannot overwrite a newer explicit result'
+const local = 'a stale L1 hit does not wait for the shared cache'
+const warm = 'warm public projections skip D1 and a write invalidates them'
+const direct = 'personal, bookmarked and paginated reads never borrow a public projection'
 
 async function hot(seed: string): Promise<Outcome> {
   const random = rng('hot-reads', seed)
   const { holds, same, steps, violations } = recorder()
-  const { id, world } = await load<typeof Run>('test/run.ts')
+  const { id, rider, world } = await load<typeof Run>('test/run.ts')
+  const Store = await load<typeof import('../../src/worker/Store.ts')>('src/worker/Store.ts')
   const site = (await load<typeof Site>('src/worker/site.ts')).default
   const ops = await load<typeof Operations>('src/worker/Operations.ts')
   const Edge = await load<typeof M3>('src/worker/Edge.ts')
@@ -311,11 +315,66 @@ async function hot(seed: string): Promise<Outcome> {
     data.sqlite.exec("update swarms set archived_at = 1 where id = 'plain'")
     const stopped = await ops.stop(env, { branch: 1, swarm: 'plain' })
     same(forms, stopped.ok ? Limits.Http.ok : stopped.status, Limits.Http.gone, 'archived write')
+    down = false
+    const view = w.swarm.view({ feed: 0 })
+    const viewed = async () => ({ ...view, stamp: room.version() })
+    Object.assign(room, { view: viewed, viewed })
+    Object.assign(env.DB, { withSession: () => env.DB })
+    const swarm = 'funded'
+    await Store.insert(env, { creator: rider, goal: swarm, id: swarm, problem: null, title: swarm })
+    const fetch = (path: string, headers: Record<string, string> = {}) =>
+      site.fetch(new Request('https://swarms.test/api/swarms/' + swarm + path, { headers }), env, { waitUntil() {} } as never)
+    const detail = '?feed=0'
+    const chat = '/chat'
+    const tags = async () => {
+      const shown = await fetch(detail)
+      const heard = await fetch(chat)
+      return [shown.headers.get('etag') ?? '', heard.headers.get('etag') ?? ''] as const
+    }
+    const initial = await tags()
+    data.log.length = 0
+    same(warm, await tags(), initial, 'warm tags')
+    same(warm, data.log.length, 0, 'warm D1 reads')
+    same(warm, (await fetch(detail, { 'if-none-match': initial[0] })).status, Limits.Http.notModified, 'conditional detail')
+    same(warm, (await fetch(chat, { 'if-none-match': initial[1] })).status, Limits.Http.notModified, 'conditional chat')
+    same(warm, data.log.length, 0, 'conditional D1 reads')
+    await Store.give(env, { amount: '1', channel: null, contributor: rider, id: swarm, note: 'go', note_id: 'go', swarm, token: 'pathusd' })
+    const shown = await fetch(detail, { 'if-none-match': initial[0] })
+    const heard = await fetch(chat, { 'if-none-match': initial[1] })
+    same(warm, shown.status, Limits.Http.ok, 'detail after contribution')
+    same(warm, heard.status, Limits.Http.ok, 'chat after contribution')
+    if (shown.ok) same(warm, (await shown.json<{ notes: unknown[] }>()).notes.length, 1, 'new note')
+    if (heard.ok) same(warm, (await heard.json<{ members: unknown[] }>()).members.length, 1, 'new member')
+    await Store.rename(env, rider, 'ada')
+    const named = await tags()
+    same(warm, (await fetch(detail)).status, Limits.Http.ok, 'detail after rename')
+    same(warm, (await (await fetch(detail)).json<{ handles: Record<string, string> }>()).handles?.[rider], 'ada', 'roster handle')
+    same(warm, (await (await fetch(chat)).json<{ members: { handle: string }[] }>()).members[0]?.handle, 'ada', 'chat handle')
+    data.sqlite.exec("update names set name = 'grace'")
+    const marked = { 'x-d1-bookmark': '01234567-01234567-01234567-01234567' }
+    const booked = await fetch(detail, { ...marked, 'if-none-match': named[0] })
+    same(direct, booked.status, Limits.Http.ok, 'bookmarked detail')
+    if (booked.ok) same(direct, (await booked.json<{ handles: Record<string, string> }>()).handles[rider], 'grace', 'bookmarked handle')
+    const heardAgain = await fetch(chat, { ...marked, 'if-none-match': named[1] })
+    same(direct, heardAgain.status, Limits.Http.ok, 'bookmarked chat')
+    if (heardAgain.ok) same(direct, (await heardAgain.json<{ members: { handle: string }[] }>()).members[0]?.handle, 'grace', 'bookmarked member')
+    const own = await ops.room(env, { swarm }, rider)
+    same(direct, own.ok && own.value.me?.handle, 'grace', 'signed in')
+    const page = await ops.room(env, { after: 1, swarm })
+    same(direct, page.ok && page.value.members[0]?.handle, 'grace', 'paginated')
     data.sqlite.close()
     const key = 'branches/' + id
     Edge.put(w.env, key, 'old', 60)
     w.pass(2500)
-    await Edge.cached(
+    const tick = () => new Promise<void>((resolve) => setImmediate(resolve))
+    const shared = caches.default.match
+    let matched = false
+    caches.default.match = async () => {
+      await tick()
+      matched = true
+      return undefined
+    }
+    const stale = await Edge.cached(
       w.env,
       key,
       1,
@@ -326,6 +385,10 @@ async function hot(seed: string): Promise<Outcome> {
       60,
       100,
     )
+    same(local, [stale, matched], ['old', false], 'before the shared cache responds')
+    await tick()
+    caches.default.match = shared
+    same(local, matched, true, 'background cache lookup')
     same(newer, await Edge.cached(w.env, key, 1, async () => 'miss', 60), 'new', 'after refresh')
   } finally {
     w.restore()
@@ -336,6 +399,32 @@ async function hot(seed: string): Promise<Outcome> {
 export const scenarios: Record<string, (seed: string) => Promise<Outcome>> = { edges, 'hot-reads': hot }
 
 export const canaries: { flip: () => () => void; invariant: string; name: string; scenario: string; seeds: string[] }[] = [
+  {
+    flip: mutant('edge.warm', 'src/worker/Operations.ts', 'cacheable && query.items === undefined', 'false'),
+    invariant: warm,
+    name: 'edge.warm',
+    scenario: 'hot-reads',
+    seeds: ['1'],
+  },
+  {
+    flip: mutant('edge.direct', 'src/worker/Operations.ts', 'anonymous && !address && query.after === 0', 'anonymous && query.after === 0'),
+    invariant: direct,
+    name: 'edge.direct',
+    scenario: 'hot-reads',
+    seeds: ['1'],
+  },
+  {
+    flip: mutant(
+      'edge.local',
+      'src/worker/Edge.ts',
+      "if (near.kind === 'expired') await consult()",
+      "if (near.kind === 'expired' || seconds > 0) await consult()",
+    ),
+    invariant: local,
+    name: 'edge.local',
+    scenario: 'hot-reads',
+    seeds: ['1'],
+  },
   {
     flip: mutant('edge.form', 'src/worker/Store.ts', 'const cached = known.get(id)', 'const cached = undefined'),
     invariant: forms,

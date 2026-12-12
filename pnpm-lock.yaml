@@ -33,8 +33,8 @@ importers:
         specifier: 0.21.1
         version: 0.21.1(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.6)(supports-color@10.2.2)(zod@4.6.7))(express@5.3.0(supports-color@10.2.2))(hono@4.13.14)(typescript@6.0.2)(viem@2.58.8)
       nanocode-ts:
-        specifier: https://github.com/nanocodexyz/nanocode-ts/releases/download/build-d414c7d/nanocode-ts-d414c7d.tgz
-        version: https://github.com/nanocodexyz/nanocode-ts/releases/download/build-d414c7d/nanocode-ts-d414c7d.tgz(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.6)(supports-color@10.2.2)(zod@4.6.7))(@pierre/highlights@0.5.2)(express@5.3.0(supports-color@10.2.2))(hono@4.13.14)(react@19.3.1)(supports-color@10.2.2)(typescript@6.0.2)(ws@8.21.0)(zod@4.6.7)
+        specifier: https://github.com/nanocodexyz/nanocode-ts/releases/download/build-cd7258b/nanocode-ts-cd7258b.tgz
+        version: https://github.com/nanocodexyz/nanocode-ts/releases/download/build-cd7258b/nanocode-ts-cd7258b.tgz(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.6)(supports-color@10.2.2)(zod@4.6.7))(@pierre/highlights@0.5.2)(express@5.3.0(supports-color@10.2.2))(hono@4.13.14)(react@19.3.1)(supports-color@10.2.2)(typescript@6.0.2)(ws@8.21.0)(zod@4.6.7)
       react:
         specifier: 19.3.1
         version: 19.3.1
@@ -873,11 +873,6 @@ packages:
 
   ajv-formats@3.0.1:
     resolution: {integrity: sha512-8iUql50EUR+uUcdRQ3HDqa6EVyo3docL8g5WJ3FNcWmu62IbkGUue/pEyLBW8VGKKucTPgqeks4fIU1DA4yowQ==}
-    peerDependencies:
-      ajv: ^8.0.0
-    peerDependenciesMeta:
-      ajv:
-        optional: true
 
   ajv@8.20.0:
     resolution: {integrity: sha512-Thbli+OlOj+iMPYFBVBfJ3OmCAnaSyNn4M1vz9T6Gka5Jt9ba/HIR56joy65tY6kx/FCF5VXNB819Y7/GUrBGA==}
@@ -1556,8 +1551,8 @@ packages:
       - nanocode-egress
       - undici
 
-  nanocode-ts@https://github.com/nanocodexyz/nanocode-ts/releases/download/build-d414c7d/nanocode-ts-d414c7d.tgz:
-    resolution: {integrity: sha512-ropcnhdMf3vREGM6ShOdVa6Nu/+7uPvSZfjWP0vCPotKtrQRQ2ZZo2GPhuLh2MUUw10KM0qBMo0N9+VI2oRDTg==, tarball: https://github.com/nanocodexyz/nanocode-ts/releases/download/build-d414c7d/nanocode-ts-d414c7d.tgz}
+  nanocode-ts@https://github.com/nanocodexyz/nanocode-ts/releases/download/build-cd7258b/nanocode-ts-cd7258b.tgz:
+    resolution: {integrity: sha512-L+r2GOdicT5ljfb/SLMd4nGjfw2oEuNR+VzLeYwZYGhGtTP8kS2PMVF/D+Ala9XsS1hsG+Kg/xO05XPbmarQeA==, tarball: https://github.com/nanocodexyz/nanocode-ts/releases/download/build-cd7258b/nanocode-ts-cd7258b.tgz}
     version: 0.1.0
     hasBin: true
     peerDependencies:
@@ -3516,7 +3511,7 @@ snapshots:
       - utf-8-validate
       - zod
 
-  nanocode-ts@https://github.com/nanocodexyz/nanocode-ts/releases/download/build-d414c7d/nanocode-ts-d414c7d.tgz(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.6)(supports-color@10.2.2)(zod@4.6.7))(@pierre/highlights@0.5.2)(express@5.3.0(supports-color@10.2.2))(hono@4.13.14)(react@19.3.1)(supports-color@10.2.2)(typescript@6.0.2)(ws@8.21.0)(zod@4.6.7):
+  nanocode-ts@https://github.com/nanocodexyz/nanocode-ts/releases/download/build-cd7258b/nanocode-ts-cd7258b.tgz(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.6)(supports-color@10.2.2)(zod@4.6.7))(@pierre/highlights@0.5.2)(express@5.3.0(supports-color@10.2.2))(hono@4.13.14)(react@19.3.1)(supports-color@10.2.2)(typescript@6.0.2)(ws@8.21.0)(zod@4.6.7):
     dependencies:
       '@yowasp/clang': 22.0.0-git20695-13
       accounts: 1.0.0-alpha.20261117214203-d38fbea(mppx@0.20.1)(react@19.3.1)(typescript@6.0.2)(viem@2.57.19)(zod@4.6.7)

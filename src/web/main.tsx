@@ -1,10 +1,12 @@
 import { createRoot, hydrateRoot } from 'react-dom/client'
+import type { Named } from '../shared/Api.ts'
 import * as Nickname from '../shared/Nickname.ts'
 import * as Site from '../shared/Site.ts'
-import { App } from './App.tsx'
+import { App, warmSwarm } from './App.tsx'
 import { fixture } from './api.ts'
+import { seeded } from './boot.ts'
 import * as Local from './local.ts'
-import { highlight, read } from './Markdown.tsx'
+import { highlight } from './Markdown.tsx'
 import { preload } from './pages.ts'
 import '@pierre/words/styles.css'
 import './style.css'
@@ -35,26 +37,22 @@ document.cookie = `swarms_tz=${encodeURIComponent(Intl.DateTimeFormat().resolved
 
 const path = Site.strip(location.pathname)
 const named = Nickname.parse(path)
-const free = !!named && globalThis.__SWARMS_BOOT__?.data[`name:${named.name}`] === null
-const route =
-  Nickname.direct(path) || (named && !free)
-    ? Promise.all([
-        import('./Swarm.tsx').then((module) => preload('swarm', module.Swarm)),
-        import('./TreePage.tsx').then((module) => preload('tree', module.TreePage)),
-      ])
-    : path === '/new' || free
-      ? import('./New.tsx').then((module) => preload('new', module.New))
-      : path === '/about'
-        ? import('./About.tsx').then((module) => preload('about', module.About))
-        : path === '/docs'
-          ? import('./Docs.tsx').then((module) => preload('docs', module.Docs))
-          : path === '/faq'
-            ? import('./Faq.tsx').then((module) => preload('faq', module.Faq))
-            : undefined
+const found = named && seeded<Named | null>(`name:${named.name}`)
+const swarm = Nickname.direct(path)?.id ?? found?.swarm
+const route = swarm
+  ? warmSwarm(swarm)
+  : path === '/new' || found === null
+    ? import('./New.tsx').then((module) => preload('new', module.New))
+    : path === '/about'
+      ? import('./About.tsx').then((module) => preload('about', module.About))
+      : path === '/docs'
+        ? import('./Docs.tsx').then((module) => preload('docs', module.Docs))
+        : path === '/faq'
+          ? import('./Faq.tsx').then((module) => preload('faq', module.Faq))
+          : undefined
 const coding = route && /\/code\/?$/.test(path) ? import('./Code.tsx').then((module) => preload('code', module.Code)) : undefined
 const root = document.getElementById('root')!
 if (root.querySelector('[data-markdown="code-block"]')) void highlight()
-void read().catch(() => {})
 
 if (root.firstChild && globalThis.__SWARMS_BOOT__)
   void Promise.all([route, coding])

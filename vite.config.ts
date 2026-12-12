@@ -34,11 +34,11 @@ function preloads(): Plugin {
         const { entry, page } = graph(context.bundle)
         const sub = '(/chat|/code|/results|/riders|/traces|/board|/about|/[ntci]/[^/]+(?:/m/[0-9]+)?|/m/[0-9]+)?'
         const routes: [string, string[]][] = [
-          [`^(?:${base})?/s/[^/]+${sub}/?$`, [...page('Swarm'), ...page('TreePage')]],
+          [`^(?:${base})?/s/[^/]+${sub}/?$`, page('Swarm')],
           [`^(?:${base})?/new/?$`, page('New')],
           [`^(?:${base})?/about/?$`, page('About')],
           [`^(?:${base})?/docs/?$`, page('Docs')],
-          [`^(?:${base})?/(?!(?:${[...reserved].join('|')})(?:/|$))[a-z0-9][a-z0-9-]{1,38}[a-z0-9]${sub}/?$`, [...page('Swarm'), ...page('TreePage')]],
+          [`^(?:${base})?/(?!(?:${[...reserved].join('|')})(?:/|$))[a-z0-9][a-z0-9-]{1,38}[a-z0-9]${sub}/?$`, page('Swarm')],
         ]
         const table = routes.map(([path, files]) => [path, files.filter((file) => !entry.includes(file))])
         return html.replace(

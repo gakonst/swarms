@@ -217,9 +217,23 @@ export async function follow(self: Swarm, row: Store.Row, run: Turning) {
 export async function listen(self: Swarm, row: Store.Row, agent: Lead, run: Turning): Promise<{ ended: boolean } | undefined> {
   const stop = new AbortController()
   const opened = Date.now()
-  let closing = Math.min(Math.max(until(self, opened), opened + Clock.refreshMs), opened + (self.listened() ? Clock.refreshMs : spacingMs))
-  const timer = setTimeout(() => stop.abort(), Math.min(closing - opened, Limits.Timer.ceilMs))
-  self.window = { close: (at) => (closing = Math.min(closing, Math.max(at, opened + Clock.refreshMs))), stop }
+  let closing = Math.min(
+    Math.max(until(self, opened), opened + Clock.refreshMs),
+    opened + (self.listened() ? Clock.refreshMs : spacingMs),
+    self.workerPollAt ?? Infinity,
+  )
+  if (closing <= opened) return { ended: false }
+  const arm = () => setTimeout(() => stop.abort(), Math.min(Math.max(0, closing - Date.now()), Limits.Timer.ceilMs))
+  let timer = arm()
+  self.window = {
+    close(at) {
+      if (at >= closing || stop.signal.aborted) return
+      closing = at
+      clearTimeout(timer)
+      timer = arm()
+    },
+    stop,
+  }
   let ended = false
   let cursor = self.observed?.turn === run.turn ? self.observed.cursor : 0
   try {

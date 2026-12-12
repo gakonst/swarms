@@ -43,6 +43,52 @@ export function updates(turns: readonly Search.Turn[]): Update[] {
   })
 }
 
+const whitespace = '\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff'
+
+const statusToken = `WITH RECURSIVE markers(pos) AS (
+  SELECT instr(lower(body), 'status:')
+  UNION ALL
+  SELECT pos + instr(lower(substr(body, pos + 1)), 'status:')
+  FROM markers WHERE pos > 0 AND instr(lower(substr(body, pos + 1)), 'status:') > 0
+)
+SELECT substr(ltrim(substr(body, pos + length('status:')), ?), 1, length('continue') + 1)
+FROM markers
+WHERE pos > 0 AND instr(substr(body, pos), char(10)) = 0
+AND substr(char(10) || rtrim(substr(body, 1, pos - 1), ?), -1) = char(10)
+LIMIT 1`
+
+export function metadata(self: Swarm, pushed: boolean): Update[] {
+  const where = pushed ? pushedTurns + ' AND' : 'WHERE n > 0 AND'
+  return self.ctx.storage.sql
+    .exec<{ base: string | null; commits: string; ended_at: number; spent: string; token: string | null; multiline: number }>(
+      `WITH reports AS (
+         SELECT ended_at, base, commits, spent, n, trim(message, ?) AS body
+         FROM turns ${where} status = 'completed' AND ended_at IS NOT NULL AND message IS NOT NULL
+       )
+       SELECT ended_at, base, commits, spent, instr(body, char(10)) > 0 AS multiline,
+         CASE WHEN body LIKE '%STATUS:%' THEN (${statusToken}) END AS token
+       FROM reports WHERE body != '' ORDER BY n`,
+      whitespace,
+      whitespace,
+      '*_>' + whitespace.replace('\n', ''),
+    )
+    .toArray()
+    .flatMap((row) => {
+      const answer = row.token === null ? undefined : Answer.parse('STATUS:' + row.token, row.ended_at)
+      if (!row.multiline && answer && !answer.text) return []
+      return [
+        {
+          at: row.ended_at,
+          base: row.base,
+          commits: JSON.parse(row.commits) as string[],
+          done: answer?.done ?? false,
+          spent: Memo.decimal(BigInt(row.spent)),
+          text: '',
+        },
+      ]
+    })
+}
+
 export function rows(self: Swarm, where: string, ...bindings: SqlStorageValue[]): Search.Turn[] {
   return self.ctx.storage.sql
     .exec<Record<string, SqlStorageValue>>(`SELECT n, started_at, ended_at, status, message, spent, commits, base FROM turns ${where} ORDER BY n`, ...bindings)

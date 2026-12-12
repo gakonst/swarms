@@ -1,6 +1,7 @@
-import { App, HandRelay, PlanVault } from 'nanocode-ts/cloudflare'
+import { create, HandRelay, PlanVault, RelayContainer } from 'nanocode-ts/cloudflare/app'
+import interpreter from 'nanocode-ts/interpreter.wasm'
 import resume from 'nanocode-ts/nanocode_resume.wasm'
-import { RelayContainer } from 'nanocode-ts/plans/cloudflare/container'
+import wasm from 'nanocode-ts/nanocode_wasm.wasm'
 import type { Contracts } from 'nanocode-ts'
 import * as Limits from '../shared/Limits.ts'
 import * as E2b from './E2b.ts'
@@ -30,14 +31,16 @@ function swarmOfAuthority(accountId: string) {
   return accountId.startsWith('swarm-') ? accountId.slice('swarm-'.length) : accountId
 }
 
-export function options(): App.create.Options<RuntimeEnv> {
+export function options(): create.Options<RuntimeEnv> {
   return {
     authenticate: (request) => request.headers.get('x-swarm-scope'),
     durableSubagents: guards.durableSubagents,
     egress: (env) => FairEgress.binding(env),
     ...(guards.hands ? { hands: 'attached' as const } : {}),
     harnesses: 'both',
+    module: wasm,
     resumeModule: resume,
+    workspace: { interpreter },
     limits: () => ({ max_tokens: Limits.Boundless.defaultMaxTokens }),
     plans: {
       account: (request) => request.headers.get('x-plan-subject') ?? '',
@@ -59,7 +62,7 @@ export function options(): App.create.Options<RuntimeEnv> {
 }
 
 export function createRuntime() {
-  return App.create<RuntimeEnv>(options())
+  return create<RuntimeEnv>(options())
 }
 
 export const runtime = createRuntime()

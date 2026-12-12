@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import type { Config, Detail, Me, Member, Room as RoomState, Said } from '../shared/Api.ts'
 import * as Site from '../shared/Site.ts'
 import * as Api from './api.ts'
@@ -30,8 +30,9 @@ import { JoinSheet } from './Join.tsx'
 import { Lead, prefetch as prefetchTraces, Traces } from './Traces.tsx'
 import * as Local from './local.ts'
 import * as Wire from './wire.ts'
-import { Edit } from './Edit.tsx'
 import * as Limits from '../shared/Limits.ts'
+
+const Edit = lazy(() => import('./Edit.tsx').then((module) => ({ default: module.Edit })))
 
 const detailMs = Limits.WebSwarm.detailMs
 
@@ -264,7 +265,11 @@ export function Swarm(props: {
         <button className="head-item" onClick={share} role="menuitem" type="button">
           Share
         </button>
-        <Edit swarm={swarm} />
+        {!archived && wallet.session && wallet.session.address.toLowerCase() === swarm.creator?.toLowerCase() && (
+          <Suspense fallback={null}>
+            <Edit swarm={swarm} />
+          </Suspense>
+        )}
       </Head>
       {view === 'chat' ? (
         <div className="swarm-body">

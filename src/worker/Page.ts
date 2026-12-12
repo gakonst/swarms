@@ -144,7 +144,12 @@ type Rooming = Promise<Awaited<ReturnType<typeof Operations.room>> | undefined>
 
 type Calling = Promise<Lookup> | undefined
 
-async function gather(env: Cloudflare.Env, url: URL, calling: Calling): Promise<{ data: Record<string, unknown>; head: Head; status: number; whole: boolean }> {
+async function gather(
+  env: Cloudflare.Env,
+  url: URL,
+  calling: Calling,
+  request: Request,
+): Promise<{ data: Record<string, unknown>; head: Head; status: number; whole: boolean }> {
   const path = url.pathname.replace(/\/$/, '') || '/'
   const site = Site.url(env, url)
   const lost = Share.share(site, Share.listing('home', []), { title: 'Not found · Swarms' })
@@ -222,8 +227,9 @@ async function gather(env: Cloudflare.Env, url: URL, calling: Calling): Promise<
   const needsRoom = !onTraces && !onResults && !onCode && !onAbout
   const needsBranches = !onCode && !onAbout && !onRiders
   const needsUpdates = onResults || !!tail?.startsWith('/t/')
-  const detailing = within(Operations.detail(env, { swarm: id }, false), Limits.Page.slowMs)
-  const rooming = needsRoom ? within(Operations.room(env, { swarm: id }), Limits.Page.slowMs) : undefined
+  const anonymous = Edge.anonymous(request)
+  const detailing = within(Operations.detail(env, { swarm: id }, false, anonymous), Limits.Page.slowMs)
+  const rooming = needsRoom ? within(Operations.room(env, { swarm: id }, undefined, anonymous), Limits.Page.slowMs) : undefined
   const row = await within(Store.find(env, id), Limits.Page.quickMs)
   if (row?.form === 'tree' && !row.archived_at) {
     const drawn = await grove(
@@ -235,7 +241,7 @@ async function gather(env: Cloudflare.Env, url: URL, calling: Calling): Promise<
       lost,
       data,
       detailing,
-      rooming ?? within(Operations.room(env, { swarm: id }), Limits.Page.slowMs),
+      rooming ?? within(Operations.room(env, { swarm: id }, undefined, anonymous), Limits.Page.slowMs),
     )
     await listing
     return drawn
@@ -410,7 +416,7 @@ async function draw(request: Request, env: Cloudflare.Env) {
   const writer = writable.getWriter()
   const named = Nickname.parse(url.pathname)
   const calling: Calling = named && lookup(env, request, named.name)
-  const gathering = gather(env, url, calling)
+  const gathering = gather(env, url, calling, request)
   const configuring = within(Operations.config(env), Limits.Page.slowMs)
   const top = before.replace(/<title>[^<]*<\/title>/, '').replace('</head>', '§HEAD§</head>')
   const [opening = '', closing = ''] = top.split('§HEAD§')

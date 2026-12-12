@@ -198,10 +198,14 @@ const known = new Held<SwarmForm>(limits.known)
 
 const writes = new Held<number>(limits.writes)
 
-const sequence = { last: 0 }
+const sequence = { last: 0, roster: 0 }
 
 export function epoch(swarm: string) {
   return writes.get(swarm) ?? 0
+}
+
+export function revision(swarm: string) {
+  return `${epoch(swarm)}.${sequence.roster}`
 }
 
 function wrote(swarm: string) {
@@ -522,6 +526,7 @@ export async function annotate(env: Cloudflare.Env, swarm: string, id: string, i
   )
     .bind(swarm, id.toLowerCase(), input.note, input.note_id)
     .first<Gift>()
+    .finally(() => wrote(swarm))
 }
 
 export function contribution(row: Gift): Contribution {
@@ -622,6 +627,7 @@ export async function host(env: Cloudflare.Env, swarm: string, rider: `0x${strin
   await env.DB.prepare('update swarms set ai = ? where id = ?')
     .bind(rider && rider.toLowerCase(), swarm)
     .run()
+    .finally(() => wrote(swarm))
 }
 export async function rehost(env: Cloudflare.Env, swarm: string, from: `0x${string}` | null, to: `0x${string}` | null) {
   const result = await env.DB.prepare('update swarms set ai = ?3 where id = ?1 and ai is ?2')
@@ -703,6 +709,7 @@ export async function rename(env: Cloudflare.Env, address: `0x${string}`, name: 
   const lower = address.toLowerCase()
   if (!name) {
     await env.DB.prepare('delete from names where address = ?').bind(lower).run()
+    sequence.roster += 1
     return true
   }
   try {
@@ -711,6 +718,7 @@ export async function rename(env: Cloudflare.Env, address: `0x${string}`, name: 
     )
       .bind(lower, name, Date.now())
       .run()
+    sequence.roster += 1
     return true
   } catch (error) {
     if (/unique/i.test(String(error))) return false
@@ -856,6 +864,7 @@ export async function unsteer(env: Cloudflare.Env, ids: readonly string[]) {
   )
     .bind(...ids)
     .run()
+  sequence.roster += 1
 }
 
 export async function shifted(env: Cloudflare.Env, swarm: string, id: string, contributor: string) {

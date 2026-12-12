@@ -1,7 +1,6 @@
 import { Component, lazy, type ReactNode, Suspense, useEffect } from 'react'
-import type { Config } from '../shared/Api.ts'
+import type { Config, Listing, Summary } from '../shared/Api.ts'
 import * as Nickname from '../shared/Nickname.ts'
-import * as Site from '../shared/Site.ts'
 import * as Limits from '../shared/Limits.ts'
 import { useConfig, usePoll } from './hooks.ts'
 import * as Api from './api.ts'
@@ -33,7 +32,15 @@ const TreePage = page('tree', () => import('./TreePage.tsx').then((module) => mo
 
 const Sandbox = lazy(() => import('./Sandbox.tsx').then((module) => ({ default: module.Sandbox })))
 
+export function warmSwarm(id: string) {
+  const swarm = Local.value<Summary>(id) ?? Local.value<Listing>('swarms')?.swarms.find((item) => item.id === id)
+  return swarm?.form === 'tree' && !swarm.archivedAt
+    ? import('./TreePage.tsx').then((module) => preload('tree', module.TreePage))
+    : import('./Swarm.tsx').then((module) => preload('swarm', module.Swarm))
+}
+
 function warmDetail(swarm: string, tail = '') {
+  void warmSwarm(swarm).catch(() => {})
   Local.warm(swarm, () => Api.swarm(swarm, false))
   if (!['/traces', '/code', '/results', '/about'].includes(tail)) Local.warm(`room:${swarm}`, () => Api.room(swarm))
   const nid = /^\/[ntc]\/([^/?#]+)/.exec(tail)?.[1]
@@ -41,13 +48,6 @@ function warmDetail(swarm: string, tail = '') {
   const node = decodeURIComponent(nid)
   Local.warm(`node:${swarm}:${node}`, () => Api.node(swarm, node))
   Local.warm(`updates:${swarm}:${node}`, () => Api.nodeUpdates(swarm, node))
-}
-
-function warmSwarm() {
-  return Promise.all([
-    import('./Swarm.tsx').then((module) => preload('swarm', module.Swarm)),
-    import('./TreePage.tsx').then((module) => preload('tree', module.TreePage)),
-  ])
 }
 
 if (typeof window !== 'undefined') {
@@ -60,7 +60,6 @@ if (typeof window !== 'undefined') {
     const direct = Nickname.direct(route)
     const named = Nickname.parse(route)
     if (!direct && !named) return
-    void warmSwarm().catch(() => {})
     if (direct) warmDetail(direct.id, direct.tail)
     else if (named)
       void Names.warm(named.name).then(
@@ -68,10 +67,6 @@ if (typeof window !== 'undefined') {
         () => {},
       )
   })
-  const idle =
-    (window as { requestIdleCallback?: (run: () => void) => void }).requestIdleCallback ?? ((run: () => void) => setTimeout(run, Limits.Client.idleMs))
-  if (['/', '/ideas'].includes(Site.strip(location.pathname)))
-    idle(() => void Promise.all([warmSwarm(), import('./New.tsx').then((module) => preload('new', module.New))]).catch(() => {}))
 }
 
 const About = page('about', () => import('./About.tsx').then((module) => module.About))

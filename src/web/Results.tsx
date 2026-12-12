@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Suspense, useState } from 'react'
 import * as Answer from '../shared/Answer.ts'
 import type { Artifact, Branch, Detail, Member, Update } from '../shared/Api.ts'
 import type { Progress } from '../shared/Progress.ts'
@@ -49,6 +49,7 @@ function Preview(props: { artifact: Artifact }) {
 }
 
 function UpdateRow(props: { count: number; text: string }) {
+  const [opened, setOpened] = useState(false)
   const gist = Answer.gist(props.text) || 'An update'
   const text = props.text.trim()
   const expandable = text !== gist.trim() && text.length > gist.length
@@ -60,14 +61,23 @@ function UpdateRow(props: { count: number; text: string }) {
       </p>
     )
   return (
-    <details className="news-fold">
+    <details
+      className="news-fold"
+      onToggle={(event) => {
+        if (event.currentTarget.open) setOpened(true)
+      }}
+    >
       <summary>
         <span>
           <Inline text={gist} />
           {props.count > 1 && <small className="news-count">×{props.count}</small>}
         </span>
       </summary>
-      <Markdown text={props.text} />
+      {opened && (
+        <Suspense fallback={<p>{text}</p>}>
+          <Markdown text={props.text} />
+        </Suspense>
+      )}
     </details>
   )
 }
@@ -93,34 +103,6 @@ export function Results(props: {
   const archived = !!swarm.archivedAt || swarm.status === 'archived'
   const now = useNow(Limits.Clock.minuteMs)
   const [more, setMore] = useState(false)
-  const handle = (address: string) => props.members.find((member) => member.address === address)?.handle ?? short(address)
-  const made = published(props.artifacts ?? [])
-  const pictured = made.filter((artifact) => artifact.form === 'page' || artifact.form === 'image')
-  const written = made.filter((artifact) => artifact.form !== 'page' && artifact.form !== 'image')
-  const asked = [...swarm.notes].sort((a, b) => Number(b.weight) - Number(a.weight)).slice(0, Limits.WebResults.asked)
-  const items = News.folded([
-    ...swarm.contributions.map((item, index): News.Item => ({
-      amount: item.amount,
-      at: item.at,
-      key: `c${index}`,
-      kind: 'backed',
-      note: item.note,
-      who: handle(item.contributor),
-    })),
-    ...(props.updates ?? [])
-      .filter((update) => update.text.trim())
-      .map((update, index): News.Item => ({
-        at: update.at,
-        count: 1,
-        key: `u${index}`,
-        kind: 'update',
-        text: update.text,
-      })),
-  ])
-  const shown = more ? items : items.slice(0, Limits.WebResults.shown)
-  const counts = swarm.board?.counts
-  const out = Status.broke(swarm)
-
   if (!props.artifacts)
     return (
       <div aria-busy="true" className="results result-loading">
@@ -149,6 +131,34 @@ export function Results(props: {
         </div>
       </div>
     )
+
+  const handle = (address: string) => props.members.find((member) => member.address === address)?.handle ?? short(address)
+  const made = published(props.artifacts)
+  const pictured = made.filter((artifact) => artifact.form === 'page' || artifact.form === 'image')
+  const written = made.filter((artifact) => artifact.form !== 'page' && artifact.form !== 'image')
+  const asked = [...swarm.notes].sort((a, b) => Number(b.weight) - Number(a.weight)).slice(0, Limits.WebResults.asked)
+  const items = News.folded([
+    ...swarm.contributions.map((item, index): News.Item => ({
+      amount: item.amount,
+      at: item.at,
+      key: `c${index}`,
+      kind: 'backed',
+      note: item.note,
+      who: handle(item.contributor),
+    })),
+    ...(props.updates ?? [])
+      .filter((update) => update.text.trim())
+      .map((update, index): News.Item => ({
+        at: update.at,
+        count: 1,
+        key: `u${index}`,
+        kind: 'update',
+        text: update.text,
+      })),
+  ])
+  const shown = more ? items : items.slice(0, Limits.WebResults.shown)
+  const counts = swarm.board?.counts
+  const out = Status.broke(swarm)
 
   return (
     <div className="results">
