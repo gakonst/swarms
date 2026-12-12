@@ -77,7 +77,9 @@ function Trail(props: {
   const cacheKey = `${id}:${who ?? ''}:${turn ?? ''}:${item ?? ''}`
   const scope = { ...(who === undefined ? {} : { who }), ...(turn === undefined ? {} : { turn }), ...(item === undefined ? {} : { item }) }
   const stepped = turn !== undefined || item !== undefined
-  const held = props.kept.get(cacheKey)
+  const localLane = !props.kept.has(cacheKey) && who !== undefined && !stepped ? Local.value<Lanes>(`traces:${id}`)?.lanes[who] : undefined
+  const localTip = localLane ? (Local.value<Lanes>(`traces:${id}`)?.last ?? 0) : 0
+  const held = props.kept.get(cacheKey) ?? (localLane ? { earlier: localLane.length >= first, entries: localLane, tip: localTip } : undefined)
   const [entries, setEntries] = useState<readonly Entry[] | undefined>(held?.entries)
   const [earlier, setEarlier] = useState(held?.earlier ?? false)
   const [busy, setBusy] = useState(false)
@@ -238,6 +240,7 @@ function Trail(props: {
           const bottom = element.scrollHeight - element.scrollTop - element.clientHeight < Limits.WebTraces.pinnedPx
           pinned.current = bottom
           setAway(!bottom && element.scrollHeight > element.clientHeight + Limits.WebTraces.pinnedPx)
+          if (earlier && !busy && element.scrollTop <= Limits.WebTraces.loadMorePx) back()
         }}
         ref={box}
       >

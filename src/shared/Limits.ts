@@ -1707,11 +1707,12 @@ export const WebSwarm = {
 export const WebTraces = {
   freshMs: 5000,
   clockChars: 5,
-  first: 60,
+  first: 40,
   far: 2_000_000_000,
   filledRows: 12,
-  fills: 3,
-  page: 200,
+  fills: 1,
+  loadMorePx: 160,
+  page: 100,
   pinnedPx: 40,
 } as const
 
